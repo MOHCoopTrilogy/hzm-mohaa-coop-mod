@@ -114,11 +114,49 @@ ox_arm local.i:{
 			local.t waittill trigger
 		}
 	}
+	if( local.w == "near" ){
+		// the squad comes within level.objx_nr[i] of level.objx_npos[i] (any living player), or something else has forced the objective already
+		while( level.objx_stat[local.i] == 1 ){
+			local.cn = waitthread coop_mod/objx2.scr::ox2_near level.objx_npos[local.i] level.objx_nr[local.i]
+			if( local.cn > 0 ){ break }
+			wait 1
+		}
+	}
 	if( local.w == "after" ){
 		local.j = waitthread ox_index local.arg
 		while( local.j > 0 && level.objx_stat[local.j] != 3 ){ wait 0.5 }
 	}
+	// an extra prerequisite: another objective must be done first (after_id), and an optional pause
+	local.aid = level.objx_after[local.i]
+	if( local.aid != NIL && local.aid != "" ){
+		local.j2 = waitthread ox_index local.aid
+		while( local.j2 > 0 && level.objx_stat[local.j2] != 3 && level.objx_stat[local.i] == 1 ){ wait 0.5 }
+	}
+	if( level.objx_delay[local.i] > 0 ){ wait level.objx_delay[local.i] }
 	waitthread ox_activate local.i
+}end
+
+
+// the HUD side line (3..5) an objective will use: a line no RUNNING objective owns, preferring one never used, then the one used longest ago
+ox_line_alloc local.i:{
+	local.pick = 0
+	local.pt = 999999
+	for( local.ln = 3; local.ln <= 5; local.ln++ ){
+		local.busy = 0
+		for( local.j = 1; local.j <= level.objx_n; local.j++ ){
+			if( local.j != local.i && level.objx_stat[local.j] == 2 && level.objx_line[local.j] == local.ln ){ local.busy = 1 }
+		}
+		if( local.busy == 1 ){ continue }
+		local.lt = level.objx_lineUse[local.ln]
+		if( local.lt == NIL ){ local.lt = 0 }
+		if( local.lt < local.pt ){
+			local.pt = local.lt
+			local.pick = local.ln
+		}
+	}
+	if( local.pick == 0 ){ local.pick = level.objx_line[local.i] }
+	level.objx_line[local.i] = local.pick
+	level.objx_lineUse[local.pick] = level.time
 }end
 
 
@@ -184,6 +222,7 @@ ox_activate local.i:{
 	level.objx_stat[local.i] = 2
 	level.objx_t0[local.i] = level.time
 	level.objx_lastProg = level.time
+	waitthread ox_line_alloc local.i
 	local.id = level.objx_id[local.i]
 	waitthread ox_log ( "ACTIVE " + local.id + " type=" + level.objx_type[local.i] + " t=" + level.time )
 	waitthread ox_set local.i 2 level.objx_text[local.i]
@@ -193,6 +232,8 @@ ox_activate local.i:{
 	local.ty = level.objx_type[local.i]
 	if( local.ty == "intel" ){ thread ox_intel_start local.i }
 	if( local.ty == "hold" ){ thread ox_hold_run local.i }
+	if( local.ty == "perform" ){ thread ox_hold_run local.i }
+	if( local.ty == "charge" ){ thread coop_mod/objx2.scr::ox2_charge_run local.i }
 	if( local.ty == "radio" ){ thread ox_radio_start local.i }
 	if( local.ty == "escort" ){ thread ox_escort_start local.i }
 }end
@@ -271,6 +312,7 @@ ox_spawn_model local.k:{
 	local.e.origin = level.objx_it_pos[local.k]
 	local.yw = level.objx_it_yaw[local.k]
 	local.e.angles = ( 0 local.yw 0 )
+	if( level.objx_it_scl[local.k] > 0 ){ local.e.scale = level.objx_it_scl[local.k] }	//[objectives2] optional prop scale (data: scale)
 }end local.e
 
 
@@ -416,6 +458,7 @@ ox_hold_run local.i:{
 	level.coop_czSrc = "objx"
 	waitthread ox_log ( "HOLD " + level.objx_id[local.i] + " zone=" + level.coop_czSelName + " at=" + level.coop_czSel + " r=" + level.coop_czSelR + " total=" + local.total + "s players=" + ( waitthread coop_mod/coop_counter.scr::counter_players ) )
 	thread coop_mod/coop_counter.scr::counter_marker_start
+	if( level.objx_type[local.i] == "perform" ){ waitthread coop_mod/objx2.scr::ox2_perf_start local.i }
 	waitthread coop_mod/feed.scr::feed_all 1 "objx_hold_go" ( "Reach " + level.coop_czSelName + " and hold it" )
 
 	// the clock starts when the first defender stands in the zone
@@ -450,7 +493,14 @@ ox_hold_run local.i:{
 
 		local.inside = waitthread coop_mod/coop_counter.scr::counter_inside
 		local.prev = local.state
-		if( local.inside > 0 ){
+		local.pfok = 1
+		if( level.objx_type[local.i] == "perform" && level.objx_pf_alive[local.i] != 1 ){ local.pfok = 0 }
+		if( local.inside > 0 && local.pfok == 0 ){
+			// the performer is down: the work (and so the clock) waits for his replacement
+			local.emptyT = 0
+			local.loseT = 0
+			local.state = "paused"
+		} else if( local.inside > 0 ){
 			local.emptyT = 0
 			local.loseT = 0
 			local.remaining = local.remaining - local.dt
@@ -531,56 +581,9 @@ ox_hold_run local.i:{
 	waitthread coop_mod/coop_counter.scr::counter_hud_off
 	waitthread coop_mod/coop_counter.scr::counter_marker_stop
 	waitthread ox_log ( "HOLD clock 0:00 elapsed=" + ( level.time - local.t0 ) + " waves=" + local.wave + " lost=" + local.lostN )
+	if( level.objx_type[local.i] == "perform" ){ thread coop_mod/objx2.scr::ox2_perf_finish local.i }
 	waitthread ox_done local.i
 }end
-
-
-//=========================================================================
-// CHARGE: hold-in-reach plant -> armed charge -> fuse -> blast. Returns 1 when the charge went off at local.pos, 0 when the
-// plant was abandoned or the target died first. local.k is the radio / target slot (level.objx_rd_dead[local.k]).
-//=========================================================================
-ox_plant local.planter local.pos local.k:{
-	if( local.planter == NULL || local.planter == NIL ){ end 0 }
-	if( local.planter.classname != "Player" ){ end 0 }
-	waitthread coop_mod/feed.scr::feed_player local.planter 0 "objx_plant" "Planting the charge - stay at the target"
-	local.hold = 3
-	// TODO(iconprompts-next): actprompt hold ring for local.hold seconds instead of the native stopwatch
-	local.planter stopwatch local.hold
-	local.t = 0
-	while( local.t < local.hold ){
-		wait 0.25
-		local.t = local.t + 0.25
-		if( local.planter == NULL ){ end 0 }
-		if( !isAlive local.planter ){ end 0 }
-		if( level.objx_rd_dead[local.k] == 1 ){
-			local.planter stopwatch 0
-			end 0
-		}
-		local.d = vector_length ( local.planter.origin - local.pos )
-		if( local.d > 150 ){
-			local.planter stopwatch 0
-			waitthread coop_mod/feed.scr::feed_player local.planter 0 "objx_plant" "Charge cancelled - stay within reach of the target"
-			end 0
-		}
-	}
-	local.charge = spawn script_model
-	local.charge model "models/items/explosive.tik"
-	local.charge.origin = local.pos + ( 0 0 4 )
-	local.charge notsolid
-	local.charge playsound plantbomb
-	local.charge loopsound bombtick
-	waitthread coop_mod/feed.scr::feed_all 1 "objx_planted" ( local.planter.netname + " planted a charge" )
-	local.fuse = 8
-	if( getcvar( "coop_objxFuse" ) != "" ){ local.fuse = int( getcvar( "coop_objxFuse" ) ) }
-	if( local.fuse < 2 ){ local.fuse = 2 }
-	for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
-		local.pp = $player[local.pi]
-		if( local.pp != NULL && local.pp != NIL ){ local.pp stopwatch local.fuse }
-	}
-	wait local.fuse
-	local.charge stoploopsound bombtick
-	local.charge remove
-}end 1
 
 
 // the blast + fire + smoke at a spot (the rnf_radio_destroy wreck)
@@ -667,17 +670,13 @@ ox_radio_one local.i local.k:{
 	if( level.objx_it_loop[local.k] != "" ){ local.radio loopsound level.objx_it_loop[local.k] }
 	level.objx_rd_ent[local.k] = local.radio
 
-	// the charge option: a pulsing marker + a use trigger beside the set
+	// the charge option: a pulsing marker + a hold-USE plant beside the set (objx2.scr::ox2_holduse, the HD hold ring)
 	local.pulse = spawn script_model
 	local.pulse model "models/items/pulse_explosive.tik"
 	local.pulse.origin = local.pos + ( 0 0 4 )
 	local.pulse notsolid
 	local.pulse anim start
-	local.tuse = spawn trigger_use
-	local.tuse.origin = local.pos + ( 0 0 10 )
-	local.tuse solid
-	local.tuse setsize ( -30 -30 -10 ) ( 30 30 60 )
-	thread ox_radio_charge local.i local.k local.tuse local.pos
+	thread coop_mod/objx2.scr::ox2_radio_charge local.i local.k local.pos
 	waitthread ox_log ( "RADIO set " + local.k + " armed at " + local.pos )
 
 	// gunfire / grenades: polled health (a script_model_realdamage takes damage; nothing relies on a kill event)
@@ -688,25 +687,6 @@ ox_radio_one local.i local.k:{
 	}
 	waitthread ox_radio_down local.i local.k local.pos "shot"
 	if( local.pulse != NULL ){ local.pulse delete }
-	if( local.tuse != NULL ){ local.tuse remove }
-}end
-
-
-// planted charge on a set: use -> plant -> fuse -> the set goes up
-ox_radio_charge local.i local.k local.tuse local.pos:{
-	while( level.objx_rd_dead[local.k] != 1 && local.tuse != NULL ){
-		local.tuse waittill trigger
-		local.planter = parm.other
-		if( local.planter == NULL || local.planter == NIL ){ continue }
-		if( level.objx_rd_planting[local.k] == 1 ){ continue }
-		level.objx_rd_planting[local.k] = 1
-		local.ok = waitthread ox_plant local.planter local.pos local.k
-		level.objx_rd_planting[local.k] = 0
-		if( local.ok == 1 ){
-			waitthread ox_radio_down local.i local.k local.pos "charge"
-			break
-		}
-	}
 }end
 
 
@@ -714,6 +694,8 @@ ox_radio_charge local.i local.k local.tuse local.pos:{
 ox_radio_down local.i local.k local.pos local.how:{
 	if( level.objx_rd_dead[local.k] == 1 ){ end }
 	level.objx_rd_dead[local.k] = 1
+	level.objx_huStop["rd" + local.k] = 1
+	thread coop_mod/carry.scr::carry_radio_down	//[objectives2] each silenced set slows the reinforcements of the next map (carry.scr relief, same-chapter rule)
 	local.radio = level.objx_rd_ent[local.k]
 	if( local.radio != NULL && local.radio != NIL ){
 		local.radio stoploopsound

@@ -1,0 +1,522 @@
+//=========================================================================
+// objx2.scr - HZM coop EXTRA MISSION OBJECTIVES, part 2 (objectives2-next, 2026-10-20; docs/proposals/objectives2_2026-10-20)
+//
+// New mechanics on top of objx.scr (which keeps the HUD side lines, the life cycle, the exit gate, intel / hold / radio / escort):
+//
+//   holduse   the ONE hold-USE routine every objective uses: an icon prompt + the HD hold ring (actprompt.scr + holdbar.scr), the
+//             same recipe as cover.scr / dbno.scr. A player stands within reach of a spot, holds USE for N seconds, the routine returns him.
+//   charge    find the demolition charges (a kit pickup), plant one on every target prop (fuel tanks, planes, equipment), then the targets
+//             blow - each on its own fuse, or ALL TOGETHER as a staged chain (chain 1). A wreck model replaces the target.
+//   perform   a hold zone with a PERFORMER: a friendly actor who really does the work (stock animations, voice, props) for the length of
+//             the hold while the squad defends him. Sequences are named (wrench, ...). The clock is objx.scr's hold clock.
+//
+// Actor rules (user 2026-10-18, DESIGN.md section 8): the performer is spawned by this file with its own threads and a private marker set
+// (flags coop_sceneActor + coop_aiDisabled via global/disable_ai.scr, so every global actor pass leaves him alone), never reuses a vanilla
+// targetname or thread, every wait is bounded and re-checks that he is alive, and if he dies a replacement arrives after 12 s and the clock
+// is wound back. The mission is never failed by an objective.
+//
+// Data lives in docs/tools/objx_points.json -> coop_mod/objx_points.scr (docs/tools/gen_objx.py). Nothing here names a map.
+//=========================================================================
+
+ox2_log local.txt:{
+	if( getcvar( "coop_objxDebug" ) != "0" ){ println( "^~^~^ OBJX2 " + local.txt ) }
+}end
+
+
+// every living, active, non-spectating player within local.reach of local.pos (3D); the count (the nearest is left in level.objx_nearP)
+ox2_near local.pos local.reach:{
+	local.n = 0
+	level.objx_nearP = NULL
+	local.bd = 999999
+	for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+		local.p = $player[local.pi]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( !isAlive local.p ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		if( local.p.flags["coop_isActive"] != 1 ){ continue }
+		local.d = vector_length ( local.p.origin - local.pos )
+		if( local.d <= local.reach ){
+			local.n++
+			if( local.d < local.bd ){
+				local.bd = local.d
+				level.objx_nearP = local.p
+			}
+		}
+	}
+}end local.n
+
+
+// all players: tidy a prompt + ring this routine raised
+ox2_hu_clear local.p local.owner:{
+	if( local.p == NULL || local.p == NIL ){ end }
+	waitthread coop_mod/actprompt.scr::holdend local.p
+	waitthread coop_mod/actprompt.scr::hide local.p local.owner
+	waitthread coop_mod/holdbar.scr::holdbar_close local.p 119
+	thread coop_mod/hudresend.scr::resend local.p 119 120 0
+}end
+
+
+// Wait until a player has held USE within local.reach of local.pos for local.secs; returns him. Returns NULL when level.objx_huStop[tok] == 1.
+// local.icon: actprompt icon (charge | papers | radio | door | hand | wheel ...), local.owner: the prompt owner name.
+ox2_holduse local.pos local.reach local.secs local.icon local.owner local.tok:{
+	local.res = NULL
+	local.ny = 0 - 55
+	while( local.res == NULL ){
+		wait 0.2
+		if( level.objx_huStop[local.tok] == 1 ){ break }
+		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+			local.p = $player[local.pi]
+			if( local.p == NULL || local.p == NIL ){ continue }
+			local.near = 0
+			if( isAlive local.p && local.p.dmteam != "spectator" && local.p.flags["coop_isActive"] == 1 ){
+				if( ( vector_length ( local.p.origin - local.pos ) ) <= local.reach ){ local.near = 1 }
+			}
+			if( local.near == 0 ){
+				if( local.p.flags["coop_oxHu"] == local.tok ){
+					waitthread ox2_hu_clear local.p local.owner
+					local.p.flags["coop_oxHu"] = NIL
+				}
+				continue
+			}
+			if( local.p.flags["coop_oxHu"] != local.tok ){
+				local.p.flags["coop_oxHu"] = local.tok
+				waitthread coop_mod/actprompt.scr::show local.p local.owner ( local.icon + ":hold" )
+			}
+			if( local.p.useheld != 1 ){ continue }
+			// the hold: progress is elapsed time, the ring is the HD hold ring round the crosshair
+			local.t0 = level.time
+			waitthread coop_mod/hudresend.scr::claim local.p 119 120
+			waitthread coop_mod/holdbar.scr::holdbar_open local.p 119 "objective" 270 local.ny 100 6
+			waitthread coop_mod/actprompt.scr::hold local.p ( local.secs * 1000 )
+			local.ok = 1
+			while( local.ok == 1 ){
+				wait 0.05
+				if( local.p == NULL ){ local.ok = 0; break }
+				if( local.p.flags["coop_isActive"] != 1 ){ local.ok = 0; break }
+				if( !isAlive local.p ){ local.ok = 0; break }
+				if( local.p.useheld != 1 ){ local.ok = 0; break }
+				if( level.objx_huStop[local.tok] == 1 ){ local.ok = 0; break }
+				if( ( vector_length ( local.p.origin - local.pos ) ) > ( local.reach + 25 ) ){ local.ok = 0; break }
+				local.fr = ( level.time - local.t0 ) / local.secs
+				if( local.fr > 1 ){ local.fr = 1 }
+				waitthread coop_mod/holdbar.scr::holdbar_set local.p 119 270 local.ny 100 6 local.fr
+				if( local.fr >= 1 ){ local.res = local.p; break }
+			}
+			if( local.p != NULL ){
+				waitthread ox2_hu_clear local.p local.owner
+				local.p.flags["coop_oxHu"] = NIL
+			}
+			if( local.res != NULL ){ break }
+		}
+	}
+	// leave no prompt behind (a stop while somebody still stood there)
+	for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+		local.p = $player[local.pi]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( local.p.flags["coop_oxHu"] == local.tok ){
+			waitthread ox2_hu_clear local.p local.owner
+			local.p.flags["coop_oxHu"] = NIL
+		}
+	}
+}end local.res
+
+
+//=========================================================================
+// charge fx: a fuel / equipment blast at a point. Pure effect + a bounded radius hit (the tik init blocks of the emitters used carry no
+// radiusdamage, TRAPS TIKI: read the tik before reusing an effect). local.lvl 1 = small, 2 = tank, 3 = big
+//=========================================================================
+ox2_blast local.pos local.lvl:{
+	local.e1 = spawn "models/emitters/explosion_tank.tik"
+	local.e1.origin = local.pos + ( 0 0 24 )
+	local.e1 notsolid
+	local.e1 anim start
+	if( local.lvl >= 2 ){
+		local.e2 = spawn "models/emitters/explosion_conflagration.tik"
+		local.e2.origin = local.pos + ( 0 0 16 )
+		local.e2 notsolid
+		local.e2 anim start
+	}
+	radiusdamage local.pos 170 220
+	local.fire = spawn "models/emitters/firegood.tik"
+	local.fire.origin = local.pos + ( 0 0 8 )
+	local.fire notsolid
+	local.fire anim start
+	local.fire loopsound fire_med
+	local.smoke = spawn "models/emitters/linger_smoke.tik"
+	local.smoke.origin = local.pos + ( 0 0 20 )
+	local.smoke anim start
+	if( local.lvl >= 3 ){
+		local.s2 = spawn "models/emitters/explosion_bombwall.tik"
+		local.s2.origin = local.pos + ( 0 0 40 )
+		local.s2 notsolid
+		local.s2 anim start
+	}
+}end
+
+
+//=========================================================================
+// CHARGE objective
+//   items (objective o): kind "kit" (model, pos, yaw, label)       the demolition charges - optional; the squad must take them first
+//                        kind "target" (model, pos, yaw, label, wreck = replacement model or "")
+//   objective fields: fuse (s of the chain fuse / each target's own fuse), chain (1 = every target blows together after the last plant)
+//=========================================================================
+ox2_charge_run local.i:{
+	local.kit = 0
+	local.nt = 0
+	for( local.k = 1; local.k <= level.objx_itn; local.k++ ){
+		if( level.objx_it_o[local.k] != local.i ){ continue }
+		if( level.objx_it_kind[local.k] == "kit" ){ local.kit = local.k }
+		if( level.objx_it_kind[local.k] == "target" ){
+			local.nt++
+			level.objx_tg_state[local.k] = 0
+		}
+	}
+	level.objx_need[local.i] = local.nt
+	level.objx_prog[local.i] = 0
+	level.objx_chPlanted[local.i] = 0
+	if( local.nt < 1 ){
+		waitthread coop_mod/objx.scr::ox_done local.i
+		end
+	}
+	// the target props stand from the start so the squad can see what the objective is about
+	for( local.k = 1; local.k <= level.objx_itn; local.k++ ){
+		if( level.objx_it_o[local.k] != local.i || level.objx_it_kind[local.k] != "target" ){ continue }
+		local.e = waitthread coop_mod/objx.scr::ox_spawn_model local.k
+		level.objx_it_ent[local.k] = local.e
+	}
+	// stage 1: take the charges
+	if( local.kit > 0 ){
+		waitthread coop_mod/objx.scr::ox_set local.i 2 ( level.objx_text[local.i] + " - find the charges first" )
+		local.kp = waitthread coop_mod/objx.scr::ox_spawn_model local.kit
+		local.pl = spawn script_model
+		local.pl model "models/items/pulse_explosive.tik"
+		local.pl.origin = level.objx_it_pos[local.kit] + ( 0 0 6 )
+		local.pl notsolid
+		local.pl anim start
+		waitthread coop_mod/feed.scr::feed_all 1 ( "objx_kit_" + level.objx_id[local.i] ) ( "Find " + level.objx_it_label[local.kit] + " - hold Use to take them" )
+		local.kt = "kit" + local.i
+		level.objx_huStop[local.kt] = 0
+		local.who = waitthread ox2_holduse level.objx_it_pos[local.kit] 120 1.2 "charge" "objxkit" local.kt
+		if( local.kp != NULL ){ local.kp remove }
+		if( local.pl != NULL ){ local.pl delete }
+		level.objx_prog[local.i] = 0
+		level.objx_lastProg = level.time
+		local.wn = "a soldier"
+		if( local.who != NULL ){ local.wn = local.who.netname }
+		waitthread coop_mod/objx.scr::ox_log ( "KIT taken by " + local.wn + " t=" + level.time )
+		waitthread coop_mod/feed.scr::feed_all 1 ( "objx_kitgot_" + level.objx_id[local.i] ) ( local.wn + " has the demolition charges" )
+		exec coop_mod/replace.scr::playsound pickup_papers
+	}
+	waitthread ox2_charge_text local.i
+	// stage 2: one watcher per target
+	for( local.k = 1; local.k <= level.objx_itn; local.k++ ){
+		if( level.objx_it_o[local.k] != local.i || level.objx_it_kind[local.k] != "target" ){ continue }
+		thread ox2_target_watch local.i local.k
+	}
+	thread ox2_charge_pressure local.i
+}end
+
+
+// "<text> [n of N planted]"
+ox2_charge_text local.i:{
+	waitthread coop_mod/objx.scr::ox_set local.i 2 ( level.objx_text[local.i] + " [" + level.objx_chPlanted[local.i] + " of " + level.objx_need[local.i] + " charges planted]" )
+}end
+
+
+// one target: wait for a hold-USE, plant, then fuse + blast (or wait for the chain)
+ox2_target_watch local.i local.k:{
+	local.pos = level.objx_it_pos[local.k]
+	local.tok = "tg" + local.k
+	level.objx_huStop[local.tok] = 0
+	// a pulsing marker so the target reads as "plant here"
+	local.pl = spawn script_model
+	local.pl model "models/items/pulse_explosive.tik"
+	local.pl.origin = local.pos + ( 0 0 110 )
+	local.pl notsolid
+	local.pl anim start
+	local.hp = local.pos + ( 0 0 30 )
+	local.who = waitthread ox2_holduse local.hp 200 3 "charge" "objxplant" local.tok
+	if( local.pl != NULL ){ local.pl delete }
+	if( local.who == NULL || local.who == NIL ){ end }
+	local.wn = local.who.netname
+	level.objx_tg_state[local.k] = 1
+	level.objx_chPlanted[local.i] = level.objx_chPlanted[local.i] + 1
+	level.objx_lastProg = level.time
+	local.ch = spawn script_model
+	local.ch model "models/items/explosive.tik"
+	local.ch.origin = local.pos + ( 0 0 34 )
+	local.ch notsolid
+	local.ch playsound plantbomb
+	local.ch loopsound bombtick
+	level.objx_tg_charge[local.k] = local.ch
+	waitthread coop_mod/objx.scr::ox_log ( "PLANT " + level.objx_chPlanted[local.i] + "/" + level.objx_need[local.i] + " target " + local.k + " by " + local.wn + " t=" + level.time )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "objx_planted_" + local.k ) ( local.wn + " planted a charge on " + level.objx_it_label[local.k] )
+	waitthread ox2_charge_text local.i
+	if( level.objx_chPlanted[local.i] >= level.objx_need[local.i] ){
+		// the last charge goes in: the whole chain is armed (an unchained objective blows each one on its own fuse)
+		level.objx_chArmed[local.i] = 1
+	}
+	if( level.objx_chain[local.i] != 1 ){
+		local.fz = level.objx_fuse[local.i]
+		if( local.fz < 3 ){ local.fz = 8 }
+		wait local.fz
+		waitthread ox2_target_blow local.i local.k
+		level.objx_prog[local.i] = level.objx_prog[local.i] + 1
+		if( level.objx_prog[local.i] >= level.objx_need[local.i] ){ waitthread coop_mod/objx.scr::ox_done local.i }
+		end
+	}
+	// chained: the thread that planted the LAST charge runs the chain once
+	if( level.objx_chArmed[local.i] == 1 && level.objx_chRun[local.i] != 1 ){
+		level.objx_chRun[local.i] = 1
+		waitthread ox2_chain local.i
+	}
+}end
+
+
+// the staged chain: a fuse everyone can see, then every target in order, then the objective is done
+ox2_chain local.i:{
+	local.fz = level.objx_fuse[local.i]
+	if( local.fz < 5 ){ local.fz = 12 }
+	waitthread coop_mod/feed.scr::feed_all 0 "objx_chain" ( "All charges set - GET CLEAR! " + local.fz + " seconds" )
+	for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+		local.pp = $player[local.pi]
+		if( local.pp != NULL && local.pp != NIL ){ local.pp stopwatch local.fz }
+	}
+	waitthread coop_mod/objx.scr::ox_log ( "CHAIN armed fuse=" + local.fz + " t=" + level.time )
+	wait local.fz
+	waitthread coop_mod/objx.scr::ox_log ( "CHAIN go t=" + level.time )
+	local.n = 0
+	for( local.k = 1; local.k <= level.objx_itn; local.k++ ){
+		if( level.objx_it_o[local.k] != local.i || level.objx_it_kind[local.k] != "target" ){ continue }
+		thread ox2_target_blow local.i local.k
+		local.n++
+		wait ( 0.55 + ( randomfloat 0.5 ) )
+	}
+	wait 1.5
+	level.objx_prog[local.i] = level.objx_need[local.i]
+	waitthread coop_mod/objx.scr::ox_done local.i
+}end
+
+
+// one target goes up: charge prop + marker away, the wreck model stands in, blast fx
+ox2_target_blow local.i local.k:{
+	if( level.objx_tg_state[local.k] == 2 ){ end }
+	level.objx_tg_state[local.k] = 2
+	local.tgk = "tg" + local.k
+	level.objx_huStop[local.tgk] = 1
+	local.pos = level.objx_it_pos[local.k]
+	local.ch = level.objx_tg_charge[local.k]
+	if( local.ch != NULL && local.ch != NIL ){
+		local.ch stoploopsound bombtick
+		local.ch remove
+	}
+	local.e = level.objx_it_ent[local.k]
+	waitthread ox2_blast local.pos 2
+	local.ex = level.objx_it_ent[local.k]
+	if( local.ex != NULL && local.ex != NIL ){
+		local.wm = level.objx_it_aux[local.k]
+		if( local.wm != "" ){
+			local.ex model local.wm
+			waitframe
+			local.ex notsolid
+			local.ex anim idle
+		} else {
+			local.ex hide
+			local.ex notsolid
+		}
+	}
+	waitthread coop_mod/objx.scr::ox_log ( "BLOW target " + local.k + " t=" + level.time )
+}end
+
+
+// the first plant alerts the garrison: authored-entry waves (objx.scr::ox_wave) every call_gap seconds until the job is done (call_gap 0 = none)
+ox2_charge_pressure local.i:{
+	local.gap = level.objx_gap[local.i]
+	if( local.gap < 20 ){ end }
+	while( level.objx_stat[local.i] == 2 && level.objx_chPlanted[local.i] < 1 ){ wait 1 }
+	if( level.objx_stat[local.i] != 2 ){ end }
+	waitthread coop_mod/feed.scr::feed_all 0 "objx_alert" "The charges have alerted the garrison - they are coming"
+	local.n = 0
+	local.next = level.time + 6
+	while( level.objx_stat[local.i] == 2 && level.objx_chArmed[local.i] != 1 ){
+		wait 2
+		if( level.time >= local.next ){
+			local.n++
+			waitthread coop_mod/objx.scr::ox_wave local.i local.n
+			local.next = level.time + local.gap + ( randomint 11 )
+		}
+	}
+}end
+
+
+//=========================================================================
+// PERFORM: a hold zone with a performer who really does the work. Called by ox_hold_run when the objective type is "perform".
+//   items (objective o): kind "actor" (model, pos = where he stands to work, yaw, label, seq = sequence name, aux = prop model he works on)
+//=========================================================================
+ox2_perf_start local.i:{
+	local.k = 0
+	for( local.q = 1; local.q <= level.objx_itn; local.q++ ){
+		if( level.objx_it_o[local.q] == local.i && level.objx_it_kind[local.q] == "actor" ){ local.k = local.q; break }
+	}
+	if( local.k < 1 ){ end }
+	level.objx_pf_k[local.i] = local.k
+	level.objx_pf_alive[local.i] = 0
+	level.objx_pf_loss[local.i] = 0
+	// the work prop (the generator / desk / set he works on)
+	if( level.objx_it_aux[local.k] != "" ){
+		local.pr = spawn script_model
+		local.pr model level.objx_it_aux[local.k]
+		local.pr.origin = level.objx_it_pos2[local.k]
+		local.yw2 = level.objx_it_yaw2[local.k]
+		local.pr.angles = ( 0 local.yw2 0 )
+		if( level.objx_it_scl[local.k] > 0 ){
+			local.pr.scale = level.objx_it_scl[local.k]
+			// the clip box does not follow the scale (TRAPS T9): the unscaled generator box (264 wide) blocked the m1l3c exit truck 85 u short
+			local.hx = 135 * level.objx_it_scl[local.k]
+			local.hz = 170 * level.objx_it_scl[local.k]
+			local.pr setsize ( 0 - local.hx 0 - local.hx 0 ) ( local.hx local.hx local.hz )
+		}
+		level.objx_pf_prop[local.i] = local.pr
+	}
+	thread ox2_perf_life local.i local.k
+}end
+
+
+// the performer's life: spawn, work until the objective ends, replace him if he dies
+ox2_perf_life local.i local.k:{
+	local.n = 0
+	while( level.objx_stat[local.i] == 2 ){
+		local.n++
+		local.a = waitthread ox2_pf_spawn local.k
+		if( local.a == NULL || local.a == NIL ){
+			waitthread coop_mod/objx.scr::ox_log ( "PERF spawn failed for " + level.objx_id[local.i] )
+			end
+		}
+		level.objx_pf_ent[local.i] = local.a
+		level.objx_pf_alive[local.i] = 1
+		waitthread coop_mod/objx.scr::ox_log ( "PERF " + level.objx_id[local.i] + " performer #" + local.n + " spawned at " + local.a.origin + " seq=" + level.objx_it_seq[local.k] )
+		waitthread ox2_pf_work local.i local.k local.a
+		level.objx_pf_alive[local.i] = 0
+		if( level.objx_stat[local.i] != 2 ){ break }
+		// he died mid-job: the clock winds back, another arrives after 12 s
+		level.objx_pf_loss[local.i] = level.objx_pf_loss[local.i] + 1
+		waitthread coop_mod/feed.scr::feed_all 0 "objx_pfdead" ( level.objx_it_label[local.k] + " was killed - another is on his way" )
+		waitthread coop_mod/objx.scr::ox_log ( "PERF performer died #" + level.objx_pf_loss[local.i] + " t=" + level.time )
+		wait 12
+	}
+}end
+
+
+// spawn the performer at his work spot: allied, AI off the combat track, protected from every global actor pass
+ox2_pf_spawn local.k:{
+	local.a = spawn level.objx_it_model[local.k]
+	if( local.a == NULL || local.a == NIL ){ end NULL }
+	local.a.origin = level.objx_it_pos[local.k]
+	local.yw = level.objx_it_yaw[local.k]
+	local.a.angles = ( 0 local.yw 0 )
+	local.a droptofloor
+	local.a american
+	local.a.flags["coop_sceneActor"] = 1
+	local.a.flags["coop_noDbno"] = 1
+	local.a.no_idle = 1
+	local.a exec global/disable_ai.scr
+	local.a.health = 500
+}end local.a
+
+
+// the work: one named sequence, looped until the objective is done or he dies. Every wait is a fixed time (never a waittill on the
+// actor) and each pass re-checks that he is alive.
+ox2_pf_work local.i local.k local.a:{
+	local.seq = level.objx_it_seq[local.k]
+	local.nextvo = level.time + 6
+	if( local.seq == "wrench" ){
+		waitthread coop_mod/feed.scr::feed_all 1 ( "objx_pfgo_" + local.i ) "Engineer: Cover me while I get this running!"
+		local.a anim working_wrench_pullout
+		wait 2.0
+		if( local.a == NULL ){ end }
+		if( !isAlive local.a ){ end }
+		local.a anim working_wrenching_getdown
+		wait 1.0
+		while( level.objx_stat[local.i] == 2 ){
+			if( local.a == NULL ){ end }
+			if( !isAlive local.a ){ end }
+			local.a anim working_wrenching
+			wait 1.15
+			// he calls out while the garrison is on the field
+			if( level.time >= local.nextvo ){
+				if( ( waitthread coop_mod/coop_counter.scr::counter_alive ) > 0 ){
+					local.a playsound coop_av_us_backup
+					local.nextvo = level.time + 14
+				}
+			}
+		}
+	}
+	// the objective ended: stand up, put the tool away (ox2_perf_finish plays the rest)
+}end
+
+
+// the job is done (called once by ox_hold_run before the objective closes): get up, put the tool away, a line, and he stays at the spot
+ox2_perf_finish local.i:{
+	local.a = level.objx_pf_ent[local.i]
+	if( local.a == NULL || local.a == NIL ){ end }
+	if( !isAlive local.a ){ end }
+	local.k = level.objx_pf_k[local.i]
+	local.seq = level.objx_it_seq[local.k]
+	local.a nodamage	// the job is done: the leftover wave must not kill the man the squad just saved
+	if( local.seq == "wrench" ){
+		local.a anim working_wrenching_getup
+		wait 0.9
+		if( local.a == NULL ){ end }
+		if( !isAlive local.a ){ end }
+		local.a anim working_wrenching_putaway
+		wait 2.0
+	}
+	// the generator comes alive: hum, sparks, a line
+	local.pr = level.objx_pf_prop[local.i]
+	if( local.pr != NULL && local.pr != NIL ){
+		local.pr loopsound machine_loop
+		local.sp = spawn "models/emitters/generic_spark.tik"
+		local.sp.origin = local.pr.origin + ( 0 0 50 )
+		local.sp notsolid
+		local.sp anim start
+	}
+	waitthread coop_mod/feed.scr::feed_all 1 ( "objx_pfend_" + local.i ) "Engineer: That should do it - the generator is running!"
+	if( local.a != NULL ){
+		// back to the engine's own idle (no_idle held it on the bind pose); he is protected from every global actor pass by his markers
+		if( isAlive local.a ){ local.a.no_idle = 0 }
+	}
+}end
+
+
+//=========================================================================
+// a radio set (objx.scr::ox_radio_one) silenced by a planted charge: hold USE at the set -> charge ticks for the fuse -> the set goes up
+//=========================================================================
+ox2_radio_charge local.i local.k local.pos:{
+	local.tok = "rd" + local.k
+	level.objx_huStop[local.tok] = 0
+	local.hp = local.pos + ( 0 0 12 )
+	while( level.objx_rd_dead[local.k] != 1 ){
+		local.who = waitthread ox2_holduse local.hp 110 3 "charge" "objxradio" local.tok
+		if( local.who == NULL || local.who == NIL ){ break }
+		if( level.objx_rd_dead[local.k] == 1 ){ break }
+		local.ch = spawn script_model
+		local.ch model "models/items/explosive.tik"
+		local.ch.origin = local.pos + ( 0 0 4 )
+		local.ch notsolid
+		local.ch playsound plantbomb
+		local.ch loopsound bombtick
+		waitthread coop_mod/feed.scr::feed_all 1 "objx_planted" ( local.who.netname + " planted a charge on the radio set" )
+		local.fz = 8
+		if( getcvar( "coop_objxFuse" ) != "" ){ local.fz = int( getcvar( "coop_objxFuse" ) ) }
+		if( local.fz < 2 ){ local.fz = 2 }
+		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+			local.pp = $player[local.pi]
+			if( local.pp != NULL && local.pp != NIL ){ local.pp stopwatch local.fz }
+		}
+		wait local.fz
+		local.ch stoploopsound bombtick
+		local.ch remove
+		waitthread coop_mod/objx.scr::ox_radio_down local.i local.k local.pos "charge"
+		break
+	}
+}end
