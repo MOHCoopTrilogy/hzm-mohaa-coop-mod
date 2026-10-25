@@ -2605,11 +2605,14 @@ state RELOAD_RIFLE
 	entrycommands
 	{
 		zoomoff
+		coopreloadpick
 		viewmodelanim reload
 	}
 
 	action
 	{
+		kar98_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Mauser KAR 98K"
+		kar98_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Mauser KAR 98K"
 		kar98_reload			: IS_WEAPON_ACTIVE "mainhand" "Gewehrgranate"
 		kar98_reload			: IS_WEAPON_ACTIVE "mainhand" "Mauser KAR 98K"
 		enfield_reload			: IS_WEAPON_ACTIVE "mainhand" "Lee-Enfield"
@@ -2631,6 +2634,8 @@ state RELOAD_RIFLE
 		//[reload audit phase B 2026-10-05] the M1 Carbine's 15-round box magazine: the G43 torso (bottom box,
 		//g43_clip prop, 2.93 s) under its own retargeted hands (coopr_m1_carbine_reload); was the Garand en-bloc.
 		g43_reload				: IS_WEAPON_ACTIVE "mainhand" "M1 Carbine"
+		rifle_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
+		rifle_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
 		rifle_reload			: default
 	}
 
@@ -2663,6 +2668,8 @@ state RELOAD_SMG
 		coop_reload_mp18			: IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
 		coop_reload_tommydrum50		: IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
 		coop_reload_tommydrum1928		: IS_WEAPON_ACTIVE "mainhand" "Thompson (1928 Tommy)"
+		mp40_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "MP40"
+		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "MP40"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "MP40"
 		sten_reload				: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
 		ppsh_reload				: IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
@@ -2699,12 +2706,15 @@ state RELOAD_MG
 
 	entrycommands
 	{
+		coopreloadpick
 		viewmodelanim reload
 	}
 
 	action
 	{
 	      vickers_reload		   	: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+		mp44_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		mp44_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		mp44_reload			      : IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		mp44_reload			      : IS_WEAPON_ACTIVE "mainhand" "StG44 Scoped"
 		//[reload audit 2026-10-05] was fg42_reload (= the BAR torso: 3.27 s, a BAR magazine held
@@ -2721,6 +2731,8 @@ state RELOAD_MG
 		coop_reload_m1919		      : IS_WEAPON_ACTIVE "mainhand" "M1919 30cal"
 		//[reload audit phase B 2026-10-05] the Lewis gun's top pan (was the BAR box-magazine torso)
 		coop_reload_lewis		      : IS_WEAPON_ACTIVE "mainhand" "Lewis Gun"
+		mg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "BAR"
+		mg_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "BAR"
 		mg_reload			      : default
 	}
 
@@ -2741,6 +2753,7 @@ state RELOAD_PISTOL
 
 	entrycommands
 	{
+		coopreloadpick
 		viewmodelanim reload
 	}
 
@@ -2755,12 +2768,16 @@ state RELOAD_PISTOL
 		// [user 2026-08-26] the one class with a NATIVE prone reload. Duration honestly changes to
 		// the animation's real 1.50s (standing colt reload is ~1.5s too - net wash, stated anyway).
 	      beretta_reload			  : IS_WEAPON_ACTIVE "mainhand" "Beretta"
+		p38_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
+		p38_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
 		p38_reload			        : IS_WEAPON_ACTIVE "mainhand" "Walther P38"
 		histandard_reload	              : IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
 		//[reload audit 2026-10-05] East's revolver hands; pistol_reload hung a Colt MAGAZINE in the hand
 		coop_reload_m10		        : IS_WEAPON_ACTIVE "mainhand" "S&W M10 .38"
 		//[reload audit phase B 2026-10-05] the C96 loads from the TOP with a stripper clip (was the P38 grip swap)
 		coop_reload_c96		        : IS_WEAPON_ACTIVE "mainhand" "Mauser C96"
+		pistol_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Colt 45"
+		pistol_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Colt 45"
 		pistol_reload		        : default
 	}
 
@@ -3508,11 +3525,16 @@ state RELOAD_SPRINGFIELD
 	entrycommands
 	{
 		zoomoff
+		coopreloadpick
 		viewmodelanim reload
 	}
 
 	action
 	{
+		springfield_reload_start_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Springfield '03 Sniper"
+		springfield_reload_start_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Springfield '03 Sniper"
+		springfield_reload_start_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Springfield M1903"
+		springfield_reload_start_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Springfield M1903"
 		springfield_reload_start	: default
 	}
 
