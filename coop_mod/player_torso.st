@@ -2636,6 +2636,10 @@ state RELOAD_RIFLE
 		g43_reload				: IS_WEAPON_ACTIVE "mainhand" "M1 Carbine"
 		rifle_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
 		rifle_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
+		rifle_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Silenced M1 Garand"
+		rifle_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Silenced M1 Garand"
+		rifle_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "M1 Garand Sniper"
+		rifle_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "M1 Garand Sniper"
 		rifle_reload			: default
 	}
 
@@ -2665,8 +2669,14 @@ state RELOAD_SMG
 	{
 		//[reload audit phase B 2026-10-05] DRUM guns (exact names - above the "MP40" row, which would match "MP40 (MP18)"
 		//through the skin-suffix strip): the drum comes off sideways, own drum props.
+		coop_reload_mp18_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
+		coop_reload_mp18_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
 		coop_reload_mp18			: IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
+		coop_reload_tommydrum50_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
+		coop_reload_tommydrum50_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
 		coop_reload_tommydrum50		: IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
+		coop_reload_tommydrum1928_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Thompson (1928 Tommy)"
+		coop_reload_tommydrum1928_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Thompson (1928 Tommy)"
 		coop_reload_tommydrum1928		: IS_WEAPON_ACTIVE "mainhand" "Thompson (1928 Tommy)"
 		mp40_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "MP40"
 		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "MP40"
