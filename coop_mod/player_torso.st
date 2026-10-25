@@ -2615,21 +2615,39 @@ state RELOAD_RIFLE
 		kar98_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Mauser KAR 98K"
 		kar98_reload			: IS_WEAPON_ACTIVE "mainhand" "Gewehrgranate"
 		kar98_reload			: IS_WEAPON_ACTIVE "mainhand" "Mauser KAR 98K"
+		enfield_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Lee-Enfield"
+		enfield_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Lee-Enfield"
 		enfield_reload			: IS_WEAPON_ACTIVE "mainhand" "Lee-Enfield"
+		svt_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "SVT 40"
+		svt_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "SVT 40"
 		svt_reload				: IS_WEAPON_ACTIVE "mainhand" "SVT 40"
+		mosin_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Mosin Nagant Rifle"
+		mosin_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Mosin Nagant Rifle"
 		mosin_reload			: IS_WEAPON_ACTIVE "mainhand" "Mosin Nagant Rifle"
+		g43_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "G 43"
+		g43_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "G 43"
 		g43_reload				: IS_WEAPON_ACTIVE "mainhand" "G 43"
 		//[g43 irons 2026-10-12] the iron-sight G43: the G43's own torso reload (no hand-over of the gun)
 		g43_reload				: IS_WEAPON_ACTIVE "mainhand" "G 43 Irons"
+		enfieldl42a1_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
+		enfieldl42a1_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
 		enfieldl42a1_reload		: IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
+		carcano_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Carcano"
+		carcano_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Carcano"
 		carcano_reload			: IS_WEAPON_ACTIVE "mainhand" "Carcano"
+		delisle_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "DeLisle"
+		delisle_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "DeLisle"
 		delisle_reload			: IS_WEAPON_ACTIVE "mainhand" "DeLisle"
 		//[reload audit 2026-10-05] each of these wears its BASE gun's first-person reload (cgame
 		//prefix) but fell through to rifle_reload: Garand en-bloc prop, gun handed back to the right
 		//hand at 1.9 s mid-clip, and the reload ended at 2.03 s while the hands clip ran 2.9-3.9 s.
+		kar98_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Arisaka Type 99"
+		kar98_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Arisaka Type 99"
 		kar98_reload			: IS_WEAPON_ACTIVE "mainhand" "Arisaka Type 99"
 		g43_reload				: IS_WEAPON_ACTIVE "mainhand" "G43 Sniper"
 		carcano_reload			: IS_WEAPON_ACTIVE "mainhand" "Carcano Sniper"
+		coop_reload_johnson_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Johnson M1941"
+		coop_reload_johnson_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Johnson M1941"
 		coop_reload_johnson		: IS_WEAPON_ACTIVE "mainhand" "Johnson M1941"
 		//[reload audit phase B 2026-10-05] the M1 Carbine's 15-round box magazine: the G43 torso (bottom box,
 		//g43_clip prop, 2.93 s) under its own retargeted hands (coopr_m1_carbine_reload); was the Garand en-bloc.
@@ -2681,18 +2699,28 @@ state RELOAD_SMG
 		mp40_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "MP40"
 		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "MP40"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "MP40"
+		sten_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
 		sten_reload				: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		ppsh_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
+		ppsh_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
 		ppsh_reload				: IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
+            moschetto_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Moschetto"
+            moschetto_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Moschetto"
             moschetto_reload          	: IS_WEAPON_ACTIVE "mainhand" "Moschetto"
 		//[reload audit 2026-10-05] guns that wear MP40 / Moschetto hands get that gun's torso too
 		//(its magazine prop and its exact clip length) instead of the Thompson default.
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "Silenced MP40"
+		mp40_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "M3 Grease Gun"
+		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "M3 Grease Gun"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "M3 Grease Gun"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "Silenced Grease Gun"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "Silenced PPS-43"
 		moschetto_reload			: IS_WEAPON_ACTIVE "mainhand" "Beretta M38"
 		smg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Thompson"
 		smg_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Thompson"
+		smg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		smg_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
 		smg_reload				: default
                 
 	}
@@ -2722,6 +2750,8 @@ state RELOAD_MG
 
 	action
 	{
+	      vickers_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+	      vickers_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
 	      vickers_reload		   	: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
 		mp44_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		mp44_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "StG 44"
@@ -2730,11 +2760,17 @@ state RELOAD_MG
 		//[reload audit 2026-10-05] was fg42_reload (= the BAR torso: 3.27 s, a BAR magazine held
 		//upright, shown together with the gun's own magazine 1.32-1.65 s). coop_reload_fg42 matches
 		//DaRKaNGeL's 2.34 s hands and carries the FG42's own magazine on the hand's away window.
+		coop_reload_fg42_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "FG 42"
+		coop_reload_fg42_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "FG 42"
 		coop_reload_fg42		      : IS_WEAPON_ACTIVE "mainhand" "FG 42"
 		coop_reload_fg42		      : IS_WEAPON_ACTIVE "mainhand" "FG 42 Irons"	// HZM coop [heavy lane 2026-10-13, patch_fg42irons_state.py] the iron-sight FG 42: the same reload
 		//[reload audit 2026-10-05] the Breda's own TA torso (whole-reload hand swap, 5.73 s) existed
 		//in anims_breda.txt but was never selected: mg_reload cut its hands clip at 57 %.
+		breda_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Breda"
+		breda_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Breda"
 		breda_reload			      : IS_WEAPON_ACTIVE "mainhand" "Breda"
+		coop_reload_dp28_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "DP-28"
+		coop_reload_dp28_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "DP-28"
 		coop_reload_dp28		      : IS_WEAPON_ACTIVE "mainhand" "DP-28"
 		//[reload audit phase B 2026-10-05] BELT reloads with an opening top cover (were the BAR box-magazine torso)
 		coop_reload_mg42		      : IS_WEAPON_ACTIVE "mainhand" "MG42"
@@ -2777,10 +2813,14 @@ state RELOAD_PISTOL
 		coop_prone_reload_pistol	: POSITION_TYPE "prone"
 		// [user 2026-08-26] the one class with a NATIVE prone reload. Duration honestly changes to
 		// the animation's real 1.50s (standing colt reload is ~1.5s too - net wash, stated anyway).
+	      beretta_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Beretta"
+	      beretta_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Beretta"
 	      beretta_reload			  : IS_WEAPON_ACTIVE "mainhand" "Beretta"
 		p38_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
 		p38_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
 		p38_reload			        : IS_WEAPON_ACTIVE "mainhand" "Walther P38"
+		histandard_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
+		histandard_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
 		histandard_reload	              : IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
 		//[reload audit 2026-10-05] East's revolver hands; pistol_reload hung a Colt MAGAZINE in the hand
 		coop_reload_m10		        : IS_WEAPON_ACTIVE "mainhand" "S&W M10 .38"
@@ -2788,6 +2828,12 @@ state RELOAD_PISTOL
 		coop_reload_c96		        : IS_WEAPON_ACTIVE "mainhand" "Mauser C96"
 		pistol_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Colt 45"
 		pistol_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Colt 45"
+		pistol_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "TT-33 Tokarev"
+		pistol_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "TT-33 Tokarev"
+		pistol_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Luger P08"
+		pistol_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Luger P08"
+		pistol_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Walther PPK"
+		pistol_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Walther PPK"
 		pistol_reload		        : default
 	}
 
