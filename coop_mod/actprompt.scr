@@ -47,6 +47,7 @@ hide local.player local.owner:{
 	local.player.flags["coop_actOwner"] = NIL
 	local.player stufftext "set coop_act 0"
 	local.player stufftext "set coop_actH 0"
+	thread resendClear local.player
 }end
 
 
@@ -57,6 +58,7 @@ hideAll local.player:{
 	local.player.flags["coop_actOwner"] = NIL
 	local.player stufftext "set coop_act 0"
 	local.player stufftext "set coop_actH 0"
+	thread resendClear local.player
 }end
 
 
@@ -77,4 +79,77 @@ holdFrames local.player local.frames:{
 holdend local.player:{
 	if( local.player == NIL || local.player == NULL ){ end }
 	local.player stufftext "set coop_actH 0"
+}end
+
+//=========================================================================
+// resendClear local.player - [bug-4210] the clear is two stufftexts; if the client missed them (map-load window,
+// reconnect) the icon stays. Re-send at +0.5 / +1.5 / +3 s, only while the server still shows NOTHING for this
+// player, so it can never blank a prompt raised afterwards. Idempotent on the client.
+//=========================================================================
+resendClear local.player:{
+	local.t = 0
+	while( local.t < 3 ){
+		if( local.t == 0 ){ wait 0.5 }
+		if( local.t == 1 ){ wait 1 }
+		if( local.t == 2 ){ wait 1.5 }
+		if( local.player == NIL || local.player == NULL ){ end }
+		if( local.player.flags["coop_actSpec"] != NIL ){ end }
+		local.player stufftext "set coop_act 0"
+		local.player stufftext "set coop_actH 0"
+		local.t++
+	}
+}end
+
+//=========================================================================
+// watch local.player - per-player WATCHDOG that drops a prompt whose owner can no longer be showing it
+//=========================================================================
+// [2026-10-25, bug-4210] "the heal / revive-yourself icon sometimes gets stuck on screen". bug-4013 turned the
+// text prompts into this icon channel, but the hardening the text got (bug-1679 candidates teardown, bug-2906
+// re-sends) was never carried over: show/hide are change-only and a prompt is cleared only by the code that
+// raised it. medkit.scr::dbno_selfrevive's SUCCESS path ends its thread without a hide (the self-revive "revive"
+// icon stayed up until the player died or spectated), and any other exit that skips its hide - a thread that
+// dies on a NULL, a lost stufftext, an owner that is replaced - strands the icon the same way. This loop is the
+// backstop for ALL of them: every 0.25 s, if the prompt on screen belongs to an owner whose condition is gone,
+// two checks running (0.5 s) -> hideAll. It only ever REMOVES a prompt that is provably stale, so it cannot
+// fight a live owner:
+//   selfrev   valid only while the player is downed (coop_dbno_active)
+//   dbnoheal / teamheal   valid only while the player is alive, up, and in the game
+//   anything else   valid while the player is alive and in the game
+//=========================================================================
+watch local.player:{
+	if( local.player == NIL || local.player == NULL ){ end }
+	local.tok = level.time
+	local.player.flags["coop_actWatch"] = local.tok
+	local.bad = 0
+	while( local.player != NULL && local.player.flags["coop_actWatch"] == local.tok ){
+		wait 0.25
+		if( local.player == NULL ){ end }
+		if( local.player.flags["coop_actWatch"] != local.tok ){ end }
+		if( local.player.flags["coop_actSpec"] == NIL ){
+			local.bad = 0
+			continue
+		}
+		local.own = local.player.flags["coop_actOwner"]
+		local.ok = 1
+		if( !isAlive local.player ){ local.ok = 0 }
+		if( local.player.flags["coop_isActive"] != 1 ){ local.ok = 0 }
+		if( local.ok == 1 ){
+			if( local.own == "selfrev" ){
+				if( local.player.flags["coop_dbno_active"] != 1 ){ local.ok = 0 }
+			}
+			if( local.own == "dbnoheal" || local.own == "teamheal" ){
+				if( local.player.flags["coop_dbno_active"] == 1 ){ local.ok = 0 }
+			}
+		}
+		if( local.ok == 1 ){
+			local.bad = 0
+			continue
+		}
+		local.bad++
+		if( local.bad >= 2 ){
+			local.bad = 0
+			println ( "^~^~^ ACTPROMPT watchdog dropped stale '" + local.own + "' p=" + local.player.netname )
+			waitthread hideAll local.player
+		}
+	}
 }end
