@@ -54,11 +54,45 @@ def_alive:{
 	local.s = waitthread coop_mod/alarmsnipers.scr::asn_alive
 }end ( local.n + local.s )
 
+// ONE scaling table for the whole m2l3 defence. Tier from the mod's living-player helper
+// (coop_counter::counter_players); coop_finPlayers N overrides it for tests. Sampled again at every wave,
+// sniper pick and halftrack/MG decision, so joins and leaves mid-defence re-scale the next spawn.
+// returns tier 1 (1 player), 2 (2), 3 (3-4), 4 (5+) and fills level.fd_sc_*
+def_scale:{
+	local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+	if( getcvar( "coop_finPlayers" ) != "" && getcvar( "coop_finPlayers" ) != "0" ){ local.pc = int( getcvar( "coop_finPlayers" ) ) }
+	local.t = 1
+	if( local.pc >= 2 ){ local.t = 2 }
+	if( local.pc >= 3 ){ local.t = 3 }
+	if( local.pc >= 5 ){ local.t = 4 }
+	level.fd_sc_pc = local.pc
+	level.fd_sc_tier = local.t
+	level.fd_sc_wave = waitthread coop_mod/coop_counter.scr::counter_wavesize local.pc
+	level.fd_sc_gap = 26
+	level.fd_sc_cap = 10
+	level.fd_sc_roof = 2
+	level.fd_sc_hill = 1
+	level.fd_sc_mg = 1
+	level.fd_sc_ht = 1
+	if( local.t == 2 ){ level.fd_sc_gap = 24
+		level.fd_sc_cap = 12
+		level.fd_sc_roof = 3 }
+	if( local.t == 3 ){ level.fd_sc_gap = 22
+		level.fd_sc_cap = 14
+		level.fd_sc_roof = 4
+		level.fd_sc_hill = 2
+		level.fd_sc_mg = 2 }
+	if( local.t == 4 ){ level.fd_sc_gap = 20
+		level.fd_sc_cap = 18
+		level.fd_sc_roof = 5
+		level.fd_sc_hill = 3
+		level.fd_sc_mg = 3
+		level.fd_sc_ht = 2 }
+}end local.t
+
 def_cap:{
-	local.cap = 14
-	if( getcvar( "coop_counterCap" ) != "" ){ local.cap = int( getcvar( "coop_counterCap" ) ) }
-	if( local.cap < 1 ){ local.cap = 14 }
-	if( ( waitthread coop_mod/coop_counter.scr::counter_players ) >= 5 ){ local.cap = local.cap + 4 }
+	waitthread def_scale
+	local.cap = level.fd_sc_cap
 }end local.cap
 
 
@@ -296,6 +330,11 @@ def_setup:{
 
 
 // counter_squad's ground search put some east-lane men on a surface 540 u above the track: any man made at more than 120 u above the lane point is put back on it
+def_gate_close_in local.hold local.g:{
+	wait local.hold
+	waitthread def_gate local.g 0 1.6
+}end
+
 def_fixmen local.pos local.made:{
 	if( level.coop_counterN == NIL ){ end }
 	local.lo = level.coop_counterN - local.made + 1
@@ -311,6 +350,48 @@ def_fixmen local.pos local.made:{
 			local.a.origin = local.np
 			local.a droptofloor
 			waitthread def_log ( "fixed a man spawned at z " + local.ao[2] )
+		}
+	}
+}end
+
+
+// ---- GROUNDING (every spawn is validated: the floating-enemies bug of the first station runs) -----------------------------------------------------------
+// def_ground: the floor under a lane / sniper / team point (trace down from 64 above, 700 down), rejecting a point that starts inside solid, has no floor, or whose
+// standing hull (30 x 30 x 72) does not fit on that floor. Returns the point ON the floor (feet), or NIL.
+def_ground local.p:{
+	local.t = traced ( local.p + ( 0 0 64 ) ) ( local.p + ( 0 0 -700 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+	if( local.t["startSolid"] == 1 || local.t["allSolid"] == 1 ){ end NIL }
+	if( local.t["fraction"] >= 1.0 ){ end NIL }
+	local.g = local.t["endpos"]
+	local.h = traced ( local.g + ( 0 0 2 ) ) ( local.g + ( 0 0 3 ) ) 1023 ( -15 -15 0 ) ( 15 15 72 ) 1
+	if( local.h["startSolid"] == 1 || local.h["allSolid"] == 1 ){ end NIL }
+}end local.g
+
+// a man standing more than 28 u above his floor (or with no floor within 400) is put on it; returns 1 when moved
+def_ground_man local.a:{
+	if( local.a == NULL || local.a == NIL ){ end 0 }
+	if( !( isAlive local.a ) ){ end 0 }
+	local.ao = local.a.origin
+	local.t = traced ( local.ao + ( 0 0 8 ) ) ( local.ao + ( 0 0 -400 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+	if( local.t["startSolid"] == 1 ){ end 0 }
+	if( local.t["fraction"] >= 1.0 ){ end 0 }
+	local.g = local.t["endpos"]
+	local.dz = local.ao[2] - local.g[2]
+	if( local.dz > 28 ){
+		local.np = local.g + ( 0 0 2 )
+		local.a.origin = local.np
+		local.a droptofloor
+		end 1
+	}
+}end 0
+
+// watch a fresh squad for 8 s: any man in the air is put on the ground (logged)
+def_ground_watch local.lo local.hi:{
+	for( local.k = 0; local.k < 8; local.k++ ){
+		wait 1
+		for( local.q = local.lo; local.q <= local.hi; local.q++ ){
+			local.a = level.coop_counterActors[local.q]
+			if( ( waitthread def_ground_man local.a ) == 1 ){ waitthread def_log ( "GROUNDED a floating man (squad slot " + local.q + ")" ) }
 		}
 	}
 }end
@@ -361,9 +442,36 @@ def_wave local.wave local.nmen:{
 		level.def_bank = level.def_bank + local.nmen
 		end 0
 	}
-	if( local.gate > 0 ){ thread def_gate_cycle local.gate 7 }
+	// men never spawn into a closed gate: the gate is fully open first, then the point is traced to the real floor
+	if( local.gate > 0 ){ waitthread def_gate local.gate 1 1.6 }
+	local.gp = waitthread def_ground local.pos
+	if( local.gp == NIL ){
+		// this point has no standing room: try the other points of the same lane
+		local.ns = level.fd_ln_n
+		if( local.gate > 0 ){ local.ns = level.fd_gate_sn[local.gate] }
+		for( local.j = 1; local.j <= local.ns && local.gp == NIL; local.j++ ){
+			local.cand = level.fd_ln_sp[local.j]
+			if( local.gate > 0 ){ local.cand = level.fd_gate_sp[( local.gate * 10 ) + local.j] }
+			local.gp = waitthread def_ground local.cand
+			if( local.gp != NIL ){ local.pos = local.cand }
+		}
+	}
+	if( local.gp == NIL ){
+		waitthread def_log ( "wave " + local.wave + " lane " + local.lane + " has no point with ground, banked" )
+		level.def_bank = level.def_bank + local.nmen
+		if( local.gate > 0 ){ thread def_gate_close_in 7 local.gate }
+		end 0
+	}
+	if( ( local.gp[2] - local.pos[2] ) > 90 || ( local.pos[2] - local.gp[2] ) > 90 ){
+		waitthread def_log ( "wave " + local.wave + " point " + local.pos + " ground " + local.gp + " differs >90, spawning on the ground anyway" )
+	}
+	local.pos = local.gp + ( 0 0 2 )
 	local.made = waitthread coop_mod/coop_counter.scr::counter_squad local.pos local.nmen local.wave "counter"
 	waitthread def_fixmen local.pos local.made
+	local.lo = level.coop_counterN - local.made + 1
+	if( local.lo < 1 ){ local.lo = 1 }
+	thread def_ground_watch local.lo level.coop_counterN
+	if( local.gate > 0 ){ thread def_gate_close_in 7 local.gate }
 	waitthread def_log ( "WAVE " + local.wave + " lane=" + local.lane + " size=" + local.nmen + " made=" + local.made + " at=" + local.pos + " alive=" + ( waitthread def_alive ) )
 }end local.made
 
@@ -377,8 +485,9 @@ def_waves local.total:{
 		if( level.def_clockOn != 1 ){ continue }
 		if( level.time >= ( level.def_nextWave ) ){
 			local.wave++
-			local.pc = waitthread coop_mod/coop_counter.scr::counter_players
-			local.n = waitthread coop_mod/coop_counter.scr::counter_wavesize local.pc
+			waitthread def_scale
+			local.gap = level.fd_sc_gap
+			local.n = level.fd_sc_wave
 			local.n = local.n + level.def_bank
 			level.def_bank = 0
 			// escalation: the last push doubles the wave
@@ -417,10 +526,8 @@ def_snipers:{
 		wait 3
 		if( level.def_running != 1 ){ break }
 		if( level.def_clockOn != 1 || level.time < local.next ){ continue }
-		local.pc = waitthread coop_mod/coop_counter.scr::counter_players
-		local.want = 2 + ( local.pc - 1 )
-		if( local.want > 5 ){ local.want = 5 }
-		if( local.want < 2 ){ local.want = 2 }
+		waitthread def_scale
+		local.want = level.fd_sc_roof
 		local.have = waitthread coop_mod/alarmsnipers.scr::asn_alive
 		local.i = 0
 		if( local.have < local.want && ( waitthread def_alive ) < ( waitthread def_cap ) ){
@@ -472,8 +579,8 @@ def_halftrack:{
 	local.due = 150
 	if( getcvar( "coop_finHtAt" ) != "" && getcvar( "coop_finHtAt" ) != "0" ){ local.due = int( getcvar( "coop_finHtAt" ) ) }
 	while( level.def_running == 1 && ( level.def_total - level.def_remaining ) < local.due ){ wait 1 }
-	local.n = 1
-	if( local.pc >= 4 ){ local.n = 2 }
+	waitthread def_scale
+	local.n = level.fd_sc_ht
 	for( local.h = 1; local.h <= local.n; local.h++ ){
 		if( level.def_running != 1 ){ end }
 		local.tries = 0
@@ -618,6 +725,8 @@ def_hold:{
 	thread def_snipers
 	thread def_halftrack
 	waitthread def_log ( "HOLD start total=" + local.total + " players=" + ( waitthread coop_mod/coop_counter.scr::counter_players ) )
+	waitthread def_scale
+	waitthread def_log ( "SCALE tier=" + level.fd_sc_tier + " pc=" + level.fd_sc_pc + " wave=" + level.fd_sc_wave + " gap=" + level.fd_sc_gap + " cap=" + level.fd_sc_cap + " roof=" + level.fd_sc_roof + " hill=" + level.fd_sc_hill + " mg=" + level.fd_sc_mg + " ht=" + level.fd_sc_ht )
 	local.last = level.time
 	local.nextlog = level.time
 	local.state = "hold"
