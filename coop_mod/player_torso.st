@@ -2527,7 +2527,7 @@ state COOP_RELOAD_PRONE
 
 	entrycommands
 	{
-		zoomoff
+		exec coop_mod/scopekeep.scr //[scopes1025] zoomoff unless coop_scopeKeepZoom 1 (a scoped rifle keeps the scope up through the reload)
 		viewmodelanim reload
 	}
 
@@ -2604,7 +2604,7 @@ state RELOAD_RIFLE
 
 	entrycommands
 	{
-		zoomoff
+		exec coop_mod/scopekeep.scr //[scopes1025] zoomoff unless coop_scopeKeepZoom 1 (a scoped rifle keeps the scope up through the reload)
 		viewmodelanim reload
 	}
 
@@ -3504,7 +3504,7 @@ state RELOAD_SPRINGFIELD
 
 	entrycommands
 	{
-		zoomoff
+		exec coop_mod/scopekeep.scr //[scopes1025] zoomoff unless coop_scopeKeepZoom 1 (a scoped rifle keeps the scope up through the reload)
 		viewmodelanim reload
 	}
 
