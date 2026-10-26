@@ -33,6 +33,8 @@ m2_data:{
 	// panel = the switch (the hold-use point), load = rests on the walkway (not solid), park = where the hook waits (x y z),
 	// drop = point above the U-boat deck the hook carries the load to, hz = deck z the load lands on.
 	level.m2_name[1] = "A"
+	level.m2_boat[1] = "U-622"
+	level.m2_boat[2] = "U-355"
 	level.m2_panel[1] = ( 792.0 -3740.0 -452.0 )
 	level.m2_panelyaw[1] = 0
 	level.m2_load[1] = ( 738.0 -3800.0 -486.0 )
@@ -133,8 +135,8 @@ m2_load:{
 		level.objx_main[local.i] = local.i
 		level.objx_mloc[local.i] = level.m2_panel[local.i]
 		level.objx_line[local.i] = 0
-		level.objx_text[local.i] = "Operate control panel " + level.m2_name[local.i] + " - the crane drops a load on the U-boat in slip " + level.m2_name[local.i]
-		level.objx_donetext[local.i] = "U-boat " + level.m2_name[local.i] + " is hit and burning"
+		level.objx_text[local.i] = "Destroy " + level.m2_boat[local.i] + " - use the crane at control panel " + level.m2_name[local.i]
+		level.objx_donetext[local.i] = level.m2_boat[local.i] + " is destroyed"
 		level.objx_when[local.i] = "auto"
 		level.objx_arg[local.i] = ""
 		level.objx_after[local.i] = ""
@@ -325,7 +327,7 @@ m2_crane_run local.i:{
 	waitthread m2_pose local.c 0
 	level.m2_state[local.c] = "idle"
 	waitthread m2_log ( "crane " + level.m2_name[local.c] + " ready: panel=" + local.panel )
-	waitthread coop_mod/feed.scr::feed_all 1 ( "m2_panel_" + local.c ) ( "Control panel " + level.m2_name[local.c] + " - hold Use to start the crane" )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "m2_panel_" + local.c ) ( "Use the crane on " + level.m2_boat[local.c] + " - hold Use at the control panel" )
 
 	// stage 1: somebody operates the panel
 	local.tok = "m2panel" + local.c
@@ -350,7 +352,7 @@ m2_panel_press local.c local.who:{
 	local.wn = "a soldier"
 	if( local.who != NULL && local.who != NIL ){ local.wn = local.who.netname }
 	waitthread m2_log ( "PANEL " + level.m2_name[local.c] + " used by " + local.wn + " t=" + level.time )
-	waitthread coop_mod/feed.scr::feed_all 1 ( "m2_run_" + local.c ) ( local.wn + " started crane " + level.m2_name[local.c] + " - defend the panel until the load is dropped" )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "m2_run_" + local.c ) ( local.wn + " started the crane on " + level.m2_boat[local.c] + " - defend the panel until the load is dropped" )
 	level.m2_state[local.c] = "run"
 	level.objx_lastProg = level.time
 }end
@@ -490,6 +492,10 @@ m2_hud_off:{
 			ihuddraw_alpha local.p 122 0
 			ihuddraw_string local.p 121 ""
 			ihuddraw_string local.p 122 ""
+			ihuddraw_alpha local.p 124 0
+			ihuddraw_alpha local.p 125 0
+			ihuddraw_alpha local.p 127 0
+			ihuddraw_alpha local.p 128 0
 			local.p.flags["coop_m2T1"] = NIL
 			local.p.flags["coop_m2T2"] = NIL
 			thread coop_mod/hudresend.scr::resend local.p 121 122 0
@@ -498,43 +504,105 @@ m2_hud_off:{
 }end
 
 
-// the HUD for every running crane (one thread; ends when none runs)
+// one progress bar (same plate + fill shader as the m3l1a QTE bar): slots plate / fill, y from the top, fraction 0..1, colour by state
+m2_bar local.p local.sp local.sf local.y local.fr local.jam:{
+	if( local.p.flags["coop_m2Bar" + local.sp] != 1 ){
+		local.p.flags["coop_m2Bar" + local.sp] = 1
+		waitthread coop_mod/hudresend.scr::claim local.p local.sp local.sf
+		ihuddraw_virtualsize local.p local.sp 1
+		ihuddraw_align local.p local.sp center top
+		ihuddraw_shader local.p local.sp "textures/hud/coop_bar_white"
+		ihuddraw_color local.p local.sp 0.06 0.07 0.08
+		ihuddraw_virtualsize local.p local.sf 1
+		ihuddraw_align local.p local.sf center top
+		ihuddraw_shader local.p local.sf "textures/hud/coop_bar_white"
+	}
+	if( local.fr > 1 ){ local.fr = 1 }
+	if( local.fr < 0 ){ local.fr = 0 }
+	local.w = int( local.fr * 200 )
+	ihuddraw_rect local.p local.sp 0 local.y 200 10
+	ihuddraw_alpha local.p local.sp 0.85
+	if( local.jam == 1 ){ ihuddraw_color local.p local.sf 0.95 0.55 0.12 } else { ihuddraw_color local.p local.sf 0.35 0.78 0.42 }
+	ihuddraw_rect local.p local.sf ( ( local.w - 200 ) / 2 ) local.y local.w 10
+	ihuddraw_alpha local.p local.sf 1
+}end
+
+
+// the compass / HUD marker: current_objectives is the ONLY call that re-reads the location of a main objective (m3l1a recipe, coopified.scr), so it is
+// re-issued after every change: the first main objective that is not done (crane A, crane B, radio in that order - either crane order works, the marker
+// goes to the remaining one). Only objectives that have been published (status 2) count.
+m2_marker:{
+	wait 0.6
+	local.cur = 0
+	for( local.i = 1; local.i <= 3; local.i++ ){
+		if( level.objx_stat[local.i] == 2 ){ local.cur = level.objx_main[local.i]; break }
+	}
+	if( local.cur < 1 ){ end }
+	if( level.m2_curMark == local.cur && level.m2_curMarkSeq == level.objx_doneN ){ end }
+	level.m2_curMark = local.cur
+	level.m2_curMarkSeq = level.objx_doneN
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.p = $player[local.k]
+		if( local.p != NULL && local.p != NIL ){ local.p.flags["coop_objToastSeenm" + local.cur] = NIL }
+	}
+	waitthread global/objectives.scr::current_objectives local.cur
+	local.loc = level.objx_mloc[local.cur - 0]
+	waitthread m2_log ( "marker -> main objective " + local.cur + " (" + level.objx_id[local.cur] + ") location " + local.loc )
+}end
+
+
+// the HUD for every running crane (one thread; ends when none runs): title, the boat(s), one progress bar per running crane
 m2_hud:{
 	if( level.m2_hudRun == 1 ){ end }
 	level.m2_hudRun = 1
 	while( level.m2_hudRun == 1 ){
 		local.any = 0
-		local.txt = "CRANE"
-		local.sub = "DEFEND THE PANEL"
 		local.jam = 0
+		local.res = 0
+		local.boats = ""
 		for( local.c = 1; local.c <= 2; local.c++ ){
 			local.st = level.m2_state[local.c]
+			local.show[local.c] = 0
 			if( local.st == "run" || local.st == "jam" ){
 				local.any = 1
-				if( level.m2_resumeUntil[local.c] != NIL && level.time < level.m2_resumeUntil[local.c] && local.st == "run" ){ local.sub = "CRANE " + level.m2_name[local.c] + " RESUMING" }
-				local.pct = int( level.m2_prog[local.c] * 100 )
-				if( local.pct > 100 ){ local.pct = 100 }
-				if( local.any == 1 && local.txt != "CRANE" ){ local.txt = local.txt + "    CRANE" }
-				local.txt = local.txt + " " + level.m2_name[local.c] + " " + local.pct + " PCT"
-				if( local.st == "jam" ){
-					local.jam = 1
-					local.sub = "CRANE " + level.m2_name[local.c] + " JAMMED"
-				}
+				local.show[local.c] = 1
+				if( local.boats != "" ){ local.boats = local.boats + "  " }
+				local.boats = local.boats + level.m2_boat[local.c]
+				if( level.m2_resumeUntil[local.c] != NIL && level.time < level.m2_resumeUntil[local.c] && local.st == "run" ){ local.res = 1 }
+				if( local.st == "jam" ){ local.jam = 1 }
+				local.frac[local.c] = level.m2_prog[local.c] / 0.84
 			}
 		}
 		if( local.any == 0 ){ break }
-		if( local.jam == 1 ){ local.txt = local.txt + " - CLEAR THE AREA" }
+		local.t1 = "DEFEND THE PANEL"
+		local.t2 = local.boats
+		if( local.res == 1 ){ local.t1 = "CRANE RESUMING" }
+		if( local.jam == 1 ){ local.t1 = "CRANE JAMMED"; local.t2 = "CLEAR THE AREA" }
 		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
 			local.pp = $player[local.pi]
 			if( local.pp == NULL || local.pp == NIL ){ continue }
 			if( local.pp.dmteam == "spectator" ){ continue }
 			if( local.jam == 1 ){
-				waitthread m2_hud_draw local.pp local.sub local.txt 1 0.3 0.2
+				waitthread m2_hud_draw local.pp local.t1 local.t2 1 0.55 0.2
 			} else {
-				waitthread m2_hud_draw local.pp local.sub local.txt 0.6 1 0.6
+				waitthread m2_hud_draw local.pp local.t1 local.t2 0.6 1 0.6
+			}
+			local.y = 124
+			if( local.show[1] == 1 ){
+				waitthread m2_bar local.pp 124 125 local.y local.frac[1] ( level.m2_state[1] == "jam" )
+				local.y = local.y + 14
+			} else {
+				ihuddraw_alpha local.pp 124 0
+				ihuddraw_alpha local.pp 125 0
+			}
+			if( local.show[2] == 1 ){
+				waitthread m2_bar local.pp 127 128 local.y local.frac[2] ( level.m2_state[2] == "jam" )
+			} else {
+				ihuddraw_alpha local.pp 127 0
+				ihuddraw_alpha local.pp 128 0
 			}
 		}
-		wait 0.5
+		wait 0.2
 	}
 	level.m2_hudRun = 0
 	waitthread m2_hud_off
@@ -551,34 +619,42 @@ m2_crane_cycle local.c:{
 	local.last = level.time
 	local.loopOn = 0
 	local.nextlog = level.time
+	local.nextFoe = level.time
+	local.lastFoe = level.time
+	local.foes = 0
 	waitthread m2_log ( "crane " + level.m2_name[local.c] + " cycle start T=" + local.cyc + "s players=" + ( waitthread coop_mod/coop_counter.scr::counter_players ) )
 	while( level.m2_prog[local.c] < 0.84 ){
-		wait 0.1
+		waitframe
 		local.now = level.time
 		local.dt = local.now - local.last
 		local.last = local.now
-		// jam: LIVING Axis men within 400 u of the panel WITH a line to it, for 4 s. Resume: none of them for 3 s (automatic), or after 60 s regardless.
-		local.foes = waitthread m2_foes_los local.panel 400
-		if( local.foes > 0 ){ level.m2_jamT[local.c] = level.m2_jamT[local.c] + local.dt } else { level.m2_jamT[local.c] = 0 }
-		if( level.m2_state[local.c] == "jam" ){
-			if( local.foes == 0 ){ level.m2_clearT[local.c] = level.m2_clearT[local.c] + local.dt } else { level.m2_clearT[local.c] = 0 }
-			if( level.m2_clearT[local.c] >= 3 || ( level.time - level.m2_jamAt[local.c] ) >= 60 ){
-				level.m2_state[local.c] = "run"
-				level.m2_jamT[local.c] = 0
-				level.m2_clearT[local.c] = 0
-				level.m2_resumeUntil[local.c] = level.time + 3
-				waitthread m2_log ( "crane " + level.m2_name[local.c] + " RESUMED (auto) after " + ( level.time - level.m2_jamAt[local.c] ) + "s t=" + level.time )
-				waitthread coop_mod/feed.scr::feed_all 0 ( "m2_rerun_" + local.c ) ( "Crane " + level.m2_name[local.c] + " resuming" )
+		if( level.time >= local.nextFoe ){
+			local.fdt = level.time - local.lastFoe
+			local.lastFoe = level.time
+			local.nextFoe = level.time + 0.2
+			// jam: LIVING Axis men within 400 u of the panel WITH a line to it, for 4 s. Resume: none of them for 3 s (automatic), or after 60 s regardless.
+			local.foes = waitthread m2_foes_los local.panel 400
+			if( local.foes > 0 ){ level.m2_jamT[local.c] = level.m2_jamT[local.c] + local.fdt } else { level.m2_jamT[local.c] = 0 }
+			if( level.m2_state[local.c] == "jam" ){
+				if( local.foes == 0 ){ level.m2_clearT[local.c] = level.m2_clearT[local.c] + local.fdt } else { level.m2_clearT[local.c] = 0 }
+				if( level.m2_clearT[local.c] >= 3 || ( level.time - level.m2_jamAt[local.c] ) >= 60 ){
+					level.m2_state[local.c] = "run"
+					level.m2_jamT[local.c] = 0
+					level.m2_clearT[local.c] = 0
+					level.m2_resumeUntil[local.c] = level.time + 3
+					waitthread m2_log ( "crane " + level.m2_name[local.c] + " RESUMED (auto) after " + ( level.time - level.m2_jamAt[local.c] ) + "s t=" + level.time )
+					waitthread coop_mod/feed.scr::feed_all 0 ( "m2_rerun_" + local.c ) ( "Crane " + level.m2_name[local.c] + " resuming" )
+				}
 			}
-		}
-		if( level.m2_state[local.c] == "run" && level.m2_jamT[local.c] >= 4 ){
-			level.m2_state[local.c] = "jam"
-			if( local.loopOn == 1 ){ local.trol stoploopsound; local.loopOn = 0 }
-			local.trol playsound gate_iron_locked
-			waitthread m2_log ( "crane " + level.m2_name[local.c] + " JAMMED at " + level.m2_prog[local.c] + " t=" + level.time )
-			level.m2_jamAt[local.c] = level.time
-			level.m2_clearT[local.c] = 0
-			waitthread coop_mod/feed.scr::feed_all 0 ( "m2_jam_" + local.c ) ( "Crane " + level.m2_name[local.c] + " jammed - clear the area" )
+			if( level.m2_state[local.c] == "run" && level.m2_jamT[local.c] >= 4 ){
+				level.m2_state[local.c] = "jam"
+				if( local.loopOn == 1 ){ local.trol stoploopsound; local.loopOn = 0 }
+				local.trol playsound gate_iron_locked
+				waitthread m2_log ( "crane " + level.m2_name[local.c] + " JAMMED at " + level.m2_prog[local.c] + " t=" + level.time )
+				level.m2_jamAt[local.c] = level.time
+				level.m2_clearT[local.c] = 0
+				waitthread coop_mod/feed.scr::feed_all 0 ( "m2_jam_" + local.c ) ( "Crane " + level.m2_name[local.c] + " jammed - clear the area" )
+			}
 		}
 		if( level.m2_state[local.c] == "run" ){
 			level.m2_prog[local.c] = level.m2_prog[local.c] + ( local.dt / local.cyc )
@@ -717,7 +793,7 @@ m2_crane_drop local.c:{
 	local.ld = level.m2_ld[local.c]
 	local.hook = level.m2_hook[local.c]
 	waitthread m2_log ( "crane " + level.m2_name[local.c] + " RELEASE t=" + level.time )
-	waitthread coop_mod/feed.scr::feed_all 1 ( "m2_rel_" + local.c ) ( "The load is away - U-boat " + level.m2_name[local.c] )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "m2_rel_" + local.c ) ( "The load is away - " + level.m2_boat[local.c] + " is hit!" )
 	local.hook playsound gate_iron_open1
 	local.v = 0
 	local.lo = local.ld.origin
@@ -912,13 +988,16 @@ m2_ub_sink local.c:{
 	if( local.c == 2 ){ local.listSign = 0 - 1 }
 	wait 5
 	waitthread m2_log ( "u-boat " + level.m2_name[local.c] + " SINKING starts t=" + level.time + " over " + local.tt + "s" )
-	waitthread coop_mod/feed.scr::feed_all 0 ( "m2_sink_" + local.c ) ( "U-boat " + level.m2_name[local.c] + " is breaking up and going down!" )
+	waitthread coop_mod/feed.scr::feed_all 0 ( "m2_sink_" + local.c ) ( level.m2_boat[local.c] + " is going down!" )
 	local.g playsound king_vehicle_crash1
-	local.steps = int( local.tt / 0.2 )
 	local.lastsnd = 0
-	for( local.k = 1; local.k <= local.steps; local.k++ ){
-		wait 0.2
-		local.fr = local.k / ( local.steps + 0.0 )
+	local.t0 = level.time
+	local.nextClr = level.time
+	// every server frame (20 Hz, clients interpolate between snapshots) with a time-based fraction, so the hull glides instead of stepping at 5 Hz
+	while( ( level.time - local.t0 ) < local.tt ){
+		waitframe
+		local.fr = ( level.time - local.t0 ) / local.tt
+		if( local.fr > 1 ){ local.fr = 1 }
 		local.e = waitthread m2_ease local.fr
 		// first 25 % mostly the list, then the bow drops and she goes down
 		local.fl = waitthread m2_ease ( local.fr * 4 )
@@ -928,7 +1007,10 @@ m2_ub_sink local.c:{
 		local.rl = 4 * local.e
 		local.g.angles = ( local.pl 0 local.rl )
 		waitthread m2_ub_vis local.c local.pl local.rl local.dz
-		waitthread m2_ub_clear local.c
+		if( level.time >= local.nextClr ){
+			local.nextClr = level.time + 0.25
+			waitthread m2_ub_clear local.c
+		}
 		if( ( level.time - local.lastsnd ) >= 3.5 ){
 			local.lastsnd = level.time
 			local.sn = randomint 5
