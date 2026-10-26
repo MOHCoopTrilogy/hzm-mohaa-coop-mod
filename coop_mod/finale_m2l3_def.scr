@@ -1,0 +1,658 @@
+//=========================================================================
+// finale_m2l3_def.scr - HOLD THE STATION (step 4) of the m2l3 finale. docs/proposals/kickoff_2026-10-18/norway_finale_1025/DESIGN.md s.5
+//
+//   def_main       entry (threaded by finale_m2l3.scr once the compound is rigged)
+//   roadblocks     player-only hard clip lines (engine event coop_playerclip: AI, bullets, grenades pass) + two sliding barbed-wire
+//                  gates that visibly OPEN for each wave and close again; the clip stays up while a gate is open
+//   waves          lanes W (west gate), E (east gate), N (yard); size / cap = coop_counter rules; never spawned in a player's view
+//   snipers        roof platforms through alarmsnipers.scr (asn_pick / asn_spawn, same proven floor + hidden-arrival rules)
+//   halftrack      mid-defence MG halftrack through alarmveh.scr (av_launch), hidden entry, drives in through the west gate; a
+//                  rocket crate (atsupply) is placed by the same module
+//   clock          300 s, counts only while a defender stands in the zone (counter_* helpers)
+//
+//   coop_finDefSecs <n>   TEST: defence length override (0 = 300)
+//   coop_finNoHt 1        TEST: no halftrack
+//   coop_finNoSn 1        TEST: no snipers
+//=========================================================================
+
+def_log local.t:{
+	if( getcvar( "coop_finDebug" ) != "0" ){ println( "^~^~^ FIN DEF " + local.t ) }
+}end
+
+
+// ---- helpers ------------------------------------------------------------
+// 1 when a living player could see local.pos appear (a world line to it within 1800 u, or a line inside his forward cone out to 4500 u)
+def_seen local.pos:{
+	if( $player == NULL || $player == NIL ){ end 0 }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( local.p.flags["coop_isActive"] != 1 ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		if( !isAlive local.p ){ continue }
+		local.d = vector_length ( local.p.origin - local.pos )
+		if( local.d > 4500 ){ continue }
+		local.eye = local.p.origin + ( 0 0 56 )
+		local.tr = traced local.eye ( local.pos + ( 0 0 48 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		if( local.tr["fraction"] < 1.0 ){ continue }
+		if( local.d < 1800 ){ end 1 }
+		local.dir = local.pos - local.eye
+		local.dir[2] = 0
+		if( ( vector_length local.dir ) < 1 ){ continue }
+		local.dir = vector_normalize local.dir
+		local.fwd = angles_toforward local.p.viewangles
+		local.fwd[2] = 0
+		if( ( vector_length local.fwd ) < 0.05 ){ continue }
+		local.fwd = vector_normalize local.fwd
+		local.dt = waitthread coop_mod/reinf.scr::rnf_dot2 local.dir local.fwd
+		if( local.dt > 0.3 ){ end 1 }
+	}
+}end 0
+
+def_alive:{
+	local.n = waitthread coop_mod/coop_counter.scr::counter_alive
+	local.s = waitthread coop_mod/alarmsnipers.scr::asn_alive
+}end ( local.n + local.s )
+
+def_cap:{
+	local.cap = 14
+	if( getcvar( "coop_counterCap" ) != "" ){ local.cap = int( getcvar( "coop_counterCap" ) ) }
+	if( local.cap < 1 ){ local.cap = 14 }
+	if( ( waitthread coop_mod/coop_counter.scr::counter_players ) >= 5 ){ local.cap = local.cap + 4 }
+}end local.cap
+
+
+// ---- roadblocks: player-only clip + sliding gates --------------------------
+def_walls:{
+	level.def_wallN = 0
+	for( local.i = 1; local.i <= level.fd_wl_n; local.i++ ){
+		local.h = level.fd_wl_half[local.i]
+		local.nx = 0 - local.h[0]
+		local.ny = 0 - local.h[1]
+		local.c = spawn script_model
+		local.c model "models/fx/dummy.tik"
+		local.c.origin = level.fd_wl_pos[local.i]
+		local.c setsize ( local.nx local.ny 0 ) ( local.h[0] local.h[1] 260 )
+		local.c coop_playerclip 1
+		level.def_wallN++
+		level.def_wall[level.def_wallN] = local.c
+		if( getcvar( "coop_finShow" ) != "" && getcvar( "coop_finShow" ) != "0" ){
+			local.d = spawn script_model
+			local.d model "models/items/pulse_explosive.tik"
+			local.d.origin = level.fd_wl_pos[local.i] + ( 0 0 40 )
+			local.d notsolid
+			local.d anim start
+		}
+	}
+	waitthread def_log ( "walls " + level.def_wallN + " clip boxes up" )
+}end
+
+// two barbed-wire leaves per gate; closed they span the rails (y +-155 from the gate centre), open they are slid 330 u apart
+def_gates:{
+	for( local.g = 1; local.g <= level.fd_gate_n; local.g++ ){
+		local.gp = level.fd_gate_pos[local.g]
+		for( local.s = 0; local.s < 2; local.s++ ){
+			local.off = 110
+			if( local.s == 1 ){ local.off = 0 - 110 }
+			local.m = spawn script_model
+			local.m model "models/static/barbwire_long.tik"
+			local.m.origin = local.gp + ( 0 local.off 0 )
+			local.m.angles = ( 0 90 0 )
+			local.m.scale = 1.5
+			level.def_leaf[( local.g * 10 ) + local.s] = local.m
+			level.def_leafHome[( local.g * 10 ) + local.s] = local.gp + ( 0 local.off 0 )
+		}
+		level.def_gateOpen[local.g] = 0
+	}
+	waitthread def_log ( "gates " + level.fd_gate_n + " built" )
+}end
+
+// slide gate local.g open (1) or closed (0) over local.secs; the clip line is NOT touched
+def_gate local.g local.open local.secs:{
+	if( level.def_gateOpen[local.g] == local.open ){ end }
+	level.def_gateBusy[local.g] = 1
+	local.lf0 = level.def_leaf[local.g * 10]
+	local.lf1 = level.def_leaf[( local.g * 10 ) + 1]
+	if( local.lf0 == NULL || local.lf1 == NULL ){ end }
+	local.h0 = level.def_leafHome[local.g * 10]
+	local.h1 = level.def_leafHome[( local.g * 10 ) + 1]
+	local.a = local.h0
+	local.b = local.h1
+	if( local.open == 1 ){
+		local.ny = 0 - 380
+		local.a = local.h0 + ( 0 380 0 )
+		local.b = local.h1 + ( 0 local.ny 0 )
+	}
+	local.n = int( local.secs * 20 )
+	if( local.n < 2 ){ local.n = 2 }
+	local.s0 = local.lf0.origin
+	local.s1 = local.lf1.origin
+	local.lf0 playsound gate_large_open
+	local.lf0 loopsound Rolling_Gate_move1
+	for( local.k = 1; local.k <= local.n; local.k++ ){
+		local.f = local.k * ( 1.0 / local.n )
+		local.dv0 = local.a - local.s0
+		local.dv0 = vector_scale local.dv0 local.f
+		local.dv1 = local.b - local.s1
+		local.dv1 = vector_scale local.dv1 local.f
+		local.lf0.origin = local.s0 + local.dv0
+		local.lf1.origin = local.s1 + local.dv1
+		wait 0.05
+	}
+	local.lf0 stoploopsound
+	local.lf0 playsound Rolling_Gate_Stop
+	level.def_gateOpen[local.g] = local.open
+	level.def_gateBusy[local.g] = 0
+	waitthread def_log ( "gate " + level.fd_gate_id[local.g] + " " + local.open )
+}end
+
+// open, hold while the wave walks through, close
+def_gate_cycle local.g local.hold:{
+	waitthread def_gate local.g 1 1.6
+	wait local.hold
+	waitthread def_gate local.g 0 1.6
+}end
+
+
+// ---- setup --------------------------------------------------------------
+def_setup:{
+	// the vanilla train recipe (maps/m2l3.scr::trainsequence): hidden, door and front bound to the car
+	waitthread def_walls
+	waitthread def_gates
+	// the radio relay on the platform
+	level.def_relay = spawn script_model
+	level.def_relay model "models/animate/military_radio.tik"
+	level.def_relay.origin = level.fd_relay_pos + ( 0 0 6 )
+	level.def_relay droptofloor
+	level.def_relay.angles = ( 0 level.fd_relay_yaw 0 )
+	// respawns go to the platform while the station is the scene
+	local.vec = level.fd_relay_pos + ( 120 0 0 )
+	for( local.i = 1; local.i <= 8; local.i++ ){
+		level.flags["coop_spawn" + local.i + "origin"] = local.vec
+		level.flags["coop_spawn" + local.i + "angles"] = ( 0 90 0 )
+		local.vec[0] += 40
+	}
+	thread coop_mod/spawnlocations.scr::spawnlocationsUpdated
+}end
+
+
+// ---- waves --------------------------------------------------------------
+// lane order: W E N W E E N ...  (1 = W gate, 2 = E gate, 3 = N yard)
+def_lane local.wave:{
+	local.k = local.wave - ( int( local.wave / 7 ) * 7 )
+	local.l = 1
+	if( local.k == 1 || local.k == 4 || local.k == 5 ){ local.l = 2 }
+	if( local.k == 2 || local.k == 6 ){ local.l = 3 }
+	if( local.k == 3 ){ local.l = 1 }
+	// no spawns on the halftrack's road while it is still driving in (an actor in the channel stops the hull)
+	if( local.l == 1 && level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL && level.av_ent.av_arrT == NIL ){ local.l = 2 }
+}end local.l
+
+// one wave: pick a spawn of the lane that nobody can see, open the gate, make the squad, close the gate
+def_wave local.wave local.nmen:{
+	local.lane = waitthread def_lane local.wave
+	local.tries = 0
+	local.pos = NIL
+	local.gate = 0
+	while( local.tries < 4 && local.pos == NIL ){
+		for( local.q = 0; local.q < 3; local.q++ ){
+			local.cand = NIL
+			if( local.lane == 3 ){
+				local.j = 1 + ( ( local.q + local.wave ) - ( int( ( local.q + local.wave ) / level.fd_ln_n ) * level.fd_ln_n ) )
+				local.cand = level.fd_ln_sp[local.j]
+				local.gate = 0
+			} else {
+				local.j = 1 + ( ( local.q + local.wave ) - ( int( ( local.q + local.wave ) / level.fd_gate_sn[local.lane] ) * level.fd_gate_sn[local.lane] ) )
+				local.cand = level.fd_gate_sp[( local.lane * 10 ) + local.j]
+				local.gate = local.lane
+			}
+			if( local.cand != NIL && ( waitthread def_seen local.cand ) != 1 ){
+				local.pos = local.cand
+				break
+			}
+		}
+		if( local.pos == NIL ){
+			local.tries++
+			wait 1.5
+		}
+	}
+	if( local.pos == NIL ){
+		waitthread def_log ( "wave " + local.wave + " lane in view, skipped (men banked)" )
+		level.def_bank = level.def_bank + local.nmen
+		end 0
+	}
+	if( local.gate > 0 ){ thread def_gate_cycle local.gate 7 }
+	local.made = waitthread coop_mod/coop_counter.scr::counter_squad local.pos local.nmen local.wave "counter"
+	waitthread def_log ( "WAVE " + local.wave + " lane=" + local.lane + " size=" + local.nmen + " made=" + local.made + " at=" + local.pos + " alive=" + ( waitthread def_alive ) )
+}end local.made
+
+def_waves local.total:{
+	local.t0 = level.time
+	local.wave = 0
+	level.def_bank = 0
+	local.gap = 22
+	while( level.def_running == 1 ){
+		wait 2
+		if( level.def_clockOn != 1 ){ continue }
+		if( level.time >= ( level.def_nextWave ) ){
+			local.wave++
+			local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+			local.n = waitthread coop_mod/coop_counter.scr::counter_wavesize local.pc
+			local.n = local.n + level.def_bank
+			level.def_bank = 0
+			// escalation: the last push doubles the wave
+			if( ( local.total - level.def_remaining ) > ( local.total - 30 ) ){ local.n = local.n * 2 }
+			local.room = ( waitthread def_cap ) - ( waitthread def_alive )
+			if( local.n > local.room ){ local.n = local.room }
+			if( local.n < 1 ){
+				waitthread def_log ( "wave " + local.wave + " skipped: cap, alive " + ( waitthread def_alive ) )
+				level.def_nextWave = level.time + 8
+			} else {
+				thread def_wave local.wave local.n
+				level.def_nextWave = level.time + local.gap + ( randomint 9 )
+			}
+		}
+	}
+}end
+
+
+// ---- snipers (alarmsnipers.scr machinery, authored roof spots) -----------
+def_snipers:{
+	if( getcvar( "coop_finNoSn" ) == "1" ){ end }
+	if( level.fd_sn_n == NIL || level.fd_sn_n < 1 ){ waitthread def_log "no sniper roofs authored"; end }
+	level.coop_asnLoaded = 1
+	level.coop_asnN = level.fd_sn_n
+	level.coop_asnN2 = 0
+	level.coop_asnPfN = 0
+	for( local.i = 1; local.i <= level.fd_sn_n; local.i++ ){
+		level.coop_asnSpot[local.i] = level.fd_sn_pos[local.i]
+		level.coop_asnYaw[local.i] = level.fd_sn_yaw[local.i]
+		level.coop_asnCl[local.i] = level.fd_sn_cl[local.i]
+		level.coop_asnSide[local.i] = level.fd_sn_side[local.i]
+		level.coop_asnPlat[local.i] = level.fd_sn_plat[local.i]
+	}
+	local.next = level.time + 45
+	while( level.def_running == 1 ){
+		wait 3
+		if( level.def_clockOn != 1 || level.time < local.next ){ continue }
+		local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+		local.want = 2 + ( local.pc - 1 )
+		if( local.want > 5 ){ local.want = 5 }
+		if( local.want < 2 ){ local.want = 2 }
+		local.have = waitthread coop_mod/alarmsnipers.scr::asn_alive
+		local.i = 0
+		if( local.have < local.want && ( waitthread def_alive ) < ( waitthread def_cap ) ){
+			local.i = waitthread coop_mod/alarmsnipers.scr::asn_pick
+			if( local.i > 0 ){
+				local.s = waitthread coop_mod/alarmsnipers.scr::asn_spawn local.i
+				if( local.s != NIL && local.s != NULL ){
+					waitthread def_log ( "SNIPER spot=" + local.i + " at=" + local.s.origin + " alive=" + ( waitthread coop_mod/alarmsnipers.scr::asn_alive ) )
+					waitthread coop_mod/feed.scr::feed_all 0 "def_sniper" "A sniper has taken a rooftop"
+				}
+			} else {
+				waitthread def_log ( "no sniper spot yet: " + level.coop_asnRj )
+			}
+		}
+		local.next = level.time + 20
+		if( local.i < 1 ){ local.next = level.time + 4 }
+	}
+}end
+
+
+// ---- halftrack (alarmveh.scr, one route authored for m2l3) ----------------
+def_halftrack:{
+	if( getcvar( "coop_finNoHt" ) == "1" ){ end }
+	setcvar "coop_alarmVehLoop" "1"	//the engine's own halftrack sound state machine flaps (DECISIONS): looped engine bed from the hull, audible while it is still hidden
+	level.av_rn = 1
+	level.av_kind[1] = "halftrack"
+	level.av_name[1] = "finht"
+	level.av_model[1] = level.fd_ht_model
+	level.av_n[1] = level.fd_ht_n
+	level.av_crate[1] = level.fd_ht_crate
+	level.av_cyaw[1] = level.fd_ht_cyaw
+	level.av_event[1] = NIL
+	for( local.k = 1; local.k <= level.fd_ht_n; local.k++ ){
+		level.av_p[100 + local.k] = level.fd_ht_p[local.k]
+	}
+	local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+	// the rocket crate stands from the start of the defence (authored spot, the m3l3 recipe through alarmveh.scr::av_crate_raw)
+	local.okc = waitthread coop_mod/alarmveh.scr::av_crate_raw level.fd_ht_crate level.fd_ht_crate_yaw "panzerschreck" "finht"
+	if( local.okc == 1 ){
+		level.av_crateOk[1] = 1
+		level.av_crateAt[1] = level.fd_ht_crate
+		set_objective_pos level.fd_ht_crate
+		waitthread coop_mod/feed.scr::feed_all 0 "def_crate" "A rocket crate is marked on the compass - armour is coming"
+		waitthread def_log ( "rocket crate at " + level.fd_ht_crate )
+	} else {
+		waitthread def_log "NO rocket crate could be placed: halftrack skipped"
+		end
+	}
+	local.due = 150
+	if( getcvar( "coop_finHtAt" ) != "" && getcvar( "coop_finHtAt" ) != "0" ){ local.due = int( getcvar( "coop_finHtAt" ) ) }
+	while( level.def_running == 1 && ( level.def_total - level.def_remaining ) < local.due ){ wait 1 }
+	local.n = 1
+	if( local.pc >= 4 ){ local.n = 2 }
+	for( local.h = 1; local.h <= local.n; local.h++ ){
+		if( level.def_running != 1 ){ end }
+		local.tries = 0
+		level.av_live = 0
+		while( level.def_running == 1 && level.av_live != 1 && local.tries < 20 ){
+			waitthread coop_mod/alarmveh.scr::av_launch 1 ( 0 - 7 )
+			if( level.av_live != 1 ){
+				local.tries++
+				waitthread def_log ( "halftrack " + local.h + ": entry not clear, retry " + local.tries )
+				wait 3
+			}
+		}
+		level.def_ht[local.h] = level.av_ent
+		if( level.av_ent != NULL && level.av_ent != NIL ){ thread def_ht_assist level.av_ent }
+		// the second hull comes 40 s after the first is down or after 60 s
+		if( local.h < local.n ){ wait 45 }
+	}
+}end
+
+
+// alarmveh.scr's drive gives up after 12 s without progress ("stuck ... treated as arrived"): the hull of m2l3's rail cutting stalls there.
+// This assist origin-steps the parked hull along the rest of the route (150 u/s, ground-snapped, heading follows) to the authored stop.
+def_ht_assist local.v:{
+	local.n = level.fd_ht_n
+	while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
+		wait 0.5
+		if( local.v.av_arrT == NIL ){ continue }
+		local.stop = level.fd_ht_p[local.n]
+		local.dd = local.v.origin - local.stop
+		local.dd[2] = 0
+		if( ( vector_length local.dd ) < 150 ){ break }
+		waitthread def_log ( "assist: hull stalled at " + local.v.origin + ", stepping it to the stop" )
+		local.v unlock
+		while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
+			// nearest node, then the next one
+			local.bi = 1
+			local.bd = 999999
+			for( local.k = 1; local.k <= local.n; local.k++ ){
+				local.nd = level.fd_ht_p[local.k] - local.v.origin
+				local.nd[2] = 0
+				local.dl = vector_length local.nd
+				if( local.dl < local.bd ){ local.bd = local.dl; local.bi = local.k }
+			}
+			local.ti = local.bi + 1
+			if( local.ti > local.n ){ local.ti = local.n }
+			local.tp = level.fd_ht_p[local.ti]
+			local.dir = local.tp - local.v.origin
+			local.dir[2] = 0
+			local.len = vector_length local.dir
+			if( local.len < 20 && local.ti >= local.n ){ break }
+			local.dir = vector_normalize local.dir
+			local.step = vector_scale local.dir 7.5
+			local.np = local.v.origin + local.step
+			local.gt = traced ( local.np + ( 0 0 80 ) ) ( local.np + ( 0 0 -300 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+			if( local.gt["fraction"] < 1.0 ){
+				local.ge = local.gt["endpos"]
+				local.np[2] = local.ge[2] + 18
+			}
+			local.va = vector_toangles local.dir
+			local.v.origin = local.np
+			local.v.angles = ( 0 local.va[1] 0 )
+			waitframe
+		}
+		local.v lock
+		waitthread def_log ( "assist: hull at the stop " + local.v.origin )
+		break
+	}
+}end
+
+
+// ---- the clock ------------------------------------------------------------
+def_clock_hud local.txt local.state:{
+	for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+		local.pp = $player[local.pi]
+		if( local.pp == NULL || local.pp == NIL ){ continue }
+		if( local.pp.dmteam == "spectator" ){ continue }
+		local.mine = 1
+		if( ( waitthread coop_mod/coop_counter.scr::counter_eligible local.pp ) == 1 ){
+			if( ( waitthread coop_mod/coop_counter.scr::counter_inzone local.pp.origin ) != 1 ){ local.mine = 0 }
+		}
+		if( local.mine == 1 ){
+			if( local.state == "paused" ){
+				waitthread coop_mod/coop_counter.scr::counter_hud local.pp ( "HOLD  " + local.txt ) "Station empty - clock paused" 1 0.8 0.2
+			} else {
+				waitthread coop_mod/coop_counter.scr::counter_hud local.pp ( "HOLD  " + local.txt ) ( "Hold: " + level.coop_czSelName ) 0.6 1 0.6
+			}
+		} else {
+			waitthread coop_mod/coop_counter.scr::counter_hud local.pp ( "HOLD  " + local.txt ) "RETURN TO THE STATION" 1 0.3 0.2
+		}
+	}
+}end
+
+
+def_hold:{
+	local.total = 300
+	local.ov = getcvar "coop_finDefSecs"
+	if( local.ov != "" && local.ov != "0" ){ local.total = int( local.ov ) }
+	level.def_total = local.total
+	level.def_remaining = local.total
+	level.coop_czSel = level.fd_zone_pos
+	level.coop_czSelR = level.fd_zone_r
+	level.coop_czSelName = level.fd_zone_name
+	level.coop_czSrc = "objx"
+	thread coop_mod/coop_counter.scr::counter_marker_start
+	level.def_running = 1
+	level.def_clockOn = 0
+	level.def_nextWave = level.time + 12
+	waitthread coop_mod/finale_m2l3.scr::fin_line 3 2 ( "Hold " + level.fd_zone_name + " until the train arrives" )
+	waitthread coop_mod/feed.scr::feed_all 1 "def_go" "Hold the station - Axis forces are closing from both roadblocks"
+	// the clock starts when the first defender stands in the zone
+	while( ( waitthread coop_mod/coop_counter.scr::counter_inside ) < 1 ){ wait 0.5 }
+	level.def_clockOn = 1
+	level.def_clockT0 = level.time
+	thread def_waves local.total
+	thread def_snipers
+	thread def_halftrack
+	waitthread def_log ( "HOLD start total=" + local.total + " players=" + ( waitthread coop_mod/coop_counter.scr::counter_players ) )
+	local.last = level.time
+	local.nextlog = level.time
+	local.state = "hold"
+	while( level.def_remaining > 0 ){
+		wait 0.25
+		local.now = level.time
+		local.dt = local.now - local.last
+		local.last = local.now
+		local.inside = waitthread coop_mod/coop_counter.scr::counter_inside
+		if( local.inside > 0 ){
+			level.def_remaining = level.def_remaining - local.dt
+			local.state = "hold"
+		} else {
+			local.state = "paused"
+		}
+		if( level.def_remaining < 0 ){ level.def_remaining = 0 }
+		local.txt = waitthread coop_mod/coop_counter.scr::counter_clock level.def_remaining
+		waitthread def_clock_hud local.txt local.state
+		if( level.time >= local.nextlog ){
+			waitthread def_log ( "HOLD tick remaining=" + level.def_remaining + " state=" + local.state + " inside=" + local.inside + " alive=" + ( waitthread def_alive ) )
+			local.nextlog = level.time + 5
+		}
+	}
+	level.def_running = 0
+	waitthread coop_mod/coop_counter.scr::counter_hud_off
+	waitthread coop_mod/coop_counter.scr::counter_marker_stop
+	waitthread def_log ( "HOLD clock 0:00 t=" + level.time )
+}end
+
+
+// ---- entry ----------------------------------------------------------------
+def_main:{
+	level.fin_stage = 4
+	waitthread def_setup
+	waitthread coop_mod/finale_m2l3.scr::fin_line 3 2 "Reach the train station and signal the train from the platform radio"
+	waitthread coop_mod/finale_m2l3.scr::fin_feed "def_new" "New objective: signal the train from the platform radio"
+	if( getcvar( "coop_finShow" ) == "2" ){
+		// TEST: gate demo loop for stills / GIF
+		if( getcvar( "coop_finLeafTest" ) == "1" ){
+			local.gp = level.fd_gate_pos[1]
+			local.ny5 = 0 - 500
+			local.ny8 = 0 - 800
+			local.ny11 = 0 - 1100
+			local.t1 = spawn script_model
+			local.t1 model "models/static/barbwire_long.tik"
+			local.t1.origin = local.gp + ( 0 local.ny5 0 )
+			local.t1.angles = ( 0 90 90 )
+			local.t2 = spawn script_model
+			local.t2 model "models/static/barbwire_long.tik"
+			local.t2.origin = local.gp + ( 0 local.ny8 0 )
+			local.t2.angles = ( 90 90 0 )
+			local.t3 = spawn script_model
+			local.t3 model "models/static/barbwire_post.tik"
+			local.t3.origin = local.gp + ( 0 local.ny11 0 )
+		}
+		while( getcvar( "coop_finGo" ) != "1" ){ wait 0.5 }
+		while( 1 ){
+			wait 1
+			waitthread def_gate 1 1 1.6
+			wait 3
+			waitthread def_gate 1 0 1.6
+			waitthread def_gate 2 1 1.6
+			wait 3
+			waitthread def_gate 2 0 1.6
+		}
+	}
+	level.objx_huStop["finrelay"] = 0
+	local.hp = level.fd_relay_pos + ( 0 0 30 )
+	local.who = NULL
+	while( local.who == NULL ){
+		local.who = waitthread coop_mod/objx2.scr::ox2_holduse local.hp 150 3 "radio" "finradio" "finrelay"
+		if( local.who == NULL ){ wait 1 }
+	}
+	waitthread def_log ( "RELAY signalled by " + local.who.netname )
+	exec coop_mod/replace.scr::playsound coop_radio_on
+	waitthread def_hold
+	waitthread coop_mod/finale_m2l3.scr::fin_log "STAGE 4 DONE"
+	if( getcvar( "coop_finStop" ) != "2" ){ waitthread def_train }
+}end
+
+
+//=========================================================================
+// 5 - THE TRAIN (DESIGN s.6, user decision 2026-10-25: the train WAITS for the last living player, capped at 120 s, no teleport)
+//=========================================================================
+// everything hostile that is still around goes: wave men, snipers, the halftrack (frees entities for the cutscene too)
+def_clear:{
+	if( level.coop_counterN != NIL ){
+		for( local.q = 1; local.q <= level.coop_counterN; local.q++ ){
+			local.a = level.coop_counterActors[local.q]
+			if( local.a != NULL && local.a != NIL ){ local.a remove }
+		}
+	}
+	if( level.coop_asnN2 != NIL ){
+		for( local.q = 1; local.q <= level.coop_asnN2; local.q++ ){
+			local.a = level.coop_asnAct[local.q]
+			if( local.a != NULL && local.a != NIL ){ local.a remove }
+		}
+	}
+	if( level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL ){ waitthread coop_mod/alarmveh.scr::av_cleanup level.av_ent }
+	waitthread def_log "hostiles cleared"
+}end
+
+// 1 when player local.p stands inside the car (relative to the train brush origin, bounds -280..272 x -117..117 x -128..128)
+def_aboard local.p:{
+	local.o = $choochootrain.origin
+	local.d = local.p.origin - local.o
+	if( local.d[0] < 0 - 280 || local.d[0] > 272 ){ end 0 }
+	if( local.d[1] < 0 - 117 || local.d[1] > 117 ){ end 0 }
+	if( local.d[2] < 0 - 140 || local.d[2] > 128 ){ end 0 }
+}end 1
+
+// how many living, active, non-spectating players there are, and how many of them are aboard (level.def_boardTot / level.def_boardIn)
+def_count_aboard:{
+	level.def_boardTot = 0
+	level.def_boardIn = 0
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( local.p.flags["coop_isActive"] != 1 ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		if( !isAlive local.p ){ continue }
+		level.def_boardTot++
+		if( ( waitthread def_aboard local.p ) == 1 ){ level.def_boardIn++ }
+	}
+}end
+
+def_train:{
+	level.fin_stage = 5
+	waitthread def_clear
+	waitthread coop_mod/finale_m2l3.scr::fin_line 3 3 "The station held"
+	// respawns now come in on the car
+	local.vec = ( -1900 -2292 -430 )
+	for( local.i = 1; local.i <= 8; local.i++ ){
+		level.flags["coop_spawn" + local.i + "origin"] = local.vec
+		level.flags["coop_spawn" + local.i + "angles"] = ( 0 90 0 )
+		local.vec[0] += 40
+	}
+	thread coop_mod/spawnlocations.scr::spawnlocationsUpdated
+	waitthread coop_mod/finale_m2l3.scr::fin_feed "def_train" "The train is coming - get ready to board"
+	// the vanilla arrival recipe (maps/m2l3.scr::trainsequence)
+	$choochootrain speed 10000
+	$choochootrain moveto $choochootrainpath
+	$choochootrain waitmove
+	$trainfront show
+	$choochootraindoor show
+	$choochootrain show
+	$choochootrain notsolid
+	$choochootraindoor notsolid
+	$choochootrain followpath $choochootrainpaths ignoreangles
+	exec coop_mod/replace.scr::playsound m2l3_train_approach
+	waitthread def_log "train approaching"
+	$choochootrain waitmove
+	$trainguy1 waitthread maps/m2l3.scr::trainguys $trainguy1spot
+	$trainguy2 waitthread maps/m2l3.scr::trainguys $trainguy2spot
+	$trainguy3 waitthread maps/m2l3.scr::trainguys $trainguy3spot
+	$choochootraindoor movewest 128
+	$choochootraindoor waitmove
+	thread maps/m2l3.scr::battletalk
+	waitthread coop_mod/finale_m2l3.scr::fin_line 3 2 "Board the train - it leaves when everybody is aboard"
+	waitthread def_log ( "train in, boarding t=" + level.time )
+	// boarding: leaves 3 s after the last living player is aboard; hard cap 120 s
+	local.cap = 120
+	if( getcvar( "coop_finBoardCap" ) != "" && getcvar( "coop_finBoardCap" ) != "0" ){ local.cap = int( getcvar( "coop_finBoardCap" ) ) }
+	local.t0 = level.time
+	local.allSince = NIL
+	local.nextlog = level.time
+	while( ( level.time - local.t0 ) < local.cap ){
+		wait 0.5
+		waitthread def_count_aboard
+		local.left = local.cap - ( level.time - local.t0 )
+		local.txt = waitthread coop_mod/coop_counter.scr::counter_clock local.left
+		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+			local.pp = $player[local.pi]
+			if( local.pp == NULL || local.pp == NIL ){ continue }
+			if( local.pp.dmteam == "spectator" ){ continue }
+			if( ( waitthread def_aboard local.pp ) == 1 ){
+				waitthread coop_mod/coop_counter.scr::counter_hud local.pp ( "TRAIN  " + local.txt ) ( "Aboard - waiting for " + ( level.def_boardTot - level.def_boardIn ) + " more" ) 0.6 1 0.6
+			} else {
+				waitthread coop_mod/coop_counter.scr::counter_hud local.pp ( "TRAIN  " + local.txt ) "GET ON THE TRAIN" 1 0.3 0.2
+			}
+		}
+		if( level.def_boardTot > 0 && level.def_boardIn >= level.def_boardTot ){
+			if( local.allSince == NIL ){ local.allSince = level.time }
+			if( ( level.time - local.allSince ) >= 3 ){ break }
+		} else {
+			local.allSince = NIL
+		}
+		if( level.time >= local.nextlog ){
+			waitthread def_log ( "BOARD aboard=" + level.def_boardIn + "/" + level.def_boardTot + " left=" + local.left )
+			local.nextlog = level.time + 5
+		}
+	}
+	waitthread def_count_aboard
+	waitthread def_log ( "DEPART aboard=" + level.def_boardIn + "/" + level.def_boardTot + " after " + ( level.time - local.t0 ) + " s" )
+	if( level.def_boardIn < level.def_boardTot ){
+		waitthread coop_mod/finale_m2l3.scr::fin_feed "def_left" "The train is leaving - some were left behind"
+	}
+	waitthread coop_mod/coop_counter.scr::counter_hud_off
+	waitthread coop_mod/finale_m2l3.scr::fin_line 3 3 "Escaped on the train"
+	$choochootraindoor moveeast 128
+	$choochootraindoor waitmove
+	$trainguy1 remove
+	$trainguy2 remove
+	$trainguy3 remove
+	level.def_trainLeaves = 1
+	if( getcvar( "coop_finStop" ) != "3" ){ thread coop_mod/finale_m2l3_cine.scr::cin_main }
+}end
