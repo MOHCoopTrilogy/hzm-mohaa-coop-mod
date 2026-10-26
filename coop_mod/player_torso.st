@@ -2729,6 +2729,7 @@ state RELOAD_SMG
 		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Silenced PPS-43"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "Silenced PPS-43"
 		moschetto_reload			: IS_WEAPON_ACTIVE "mainhand" "Beretta M38"
+		coop_reload_type100		: IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
 		smg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Thompson"
 		smg_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Thompson"
 		smg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
