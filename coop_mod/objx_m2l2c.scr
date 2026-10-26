@@ -123,6 +123,7 @@ m2_load:{
 	}
 	if( level.m2_rgInit != 1 ){ level.m2_rgInit = 1; thread m2_rg_init }
 	if( level.m2_ubInit != 1 ){ level.m2_ubInit = 1; thread m2_ub_init }
+	level.coop_officer_wavehook = 1
 	level.objx_n = 3
 	level.objx_itn = 0
 	level.objx_spn = 0
@@ -1197,7 +1198,7 @@ m2_rg_open:{
 
 // The mesh wave: men start at up to three spots deep in the east block behind the gate (hidden from every position on the defenders' side - checked
 // with traces - and joined to the gate by the rebaked path graph: 9-11 s of running), staggered 3 s apart. The gate lifts ~3 s before the first arrives.
-m2_rg_wave local.m local.wave:{
+m2_rg_wave local.m local.wave local.dest:{
 	local.sp[0] = ( 4020.0 -4136.0 -512.0 )
 	local.sp[1] = ( 4244.0 -4376.0 -512.0 )
 	local.sp[2] = ( 4020.0 -4888.0 -512.0 )
@@ -1220,7 +1221,7 @@ m2_rg_wave local.m local.wave:{
 				if( local.dm != NULL && local.dm != NIL ){
 					local.dm.origin = local.ap + ( 0 0 6 )
 					local.dm droptofloor
-					thread m2_rg_guide local.dm
+					if( local.dest != NIL ){ thread m2_off_guide local.dm ( local.made + local.u ) local.wave } else { thread m2_rg_guide local.dm }
 				}
 			}
 			local.made = local.made + local.n1
@@ -1264,6 +1265,113 @@ m2_rg_guide local.man:{
 	if( local.man != NULL && local.man != NIL ){
 		local.man.enableEnemy = 1
 		local.man.flags["coop_retreating"] = 0
+	}
+}end
+
+
+//=========================================================================
+// OFFICER REINFORCEMENTS (officer.scr::coop_call_reinforcements hook, level.coop_officer_wavehook = 1 on this map)
+// Never next to the officer: on the edited map the men start deep behind the real mesh gate (m2_rg_wave: hidden spots, gate lifts for them) and RUN to a
+// ring around the officer; stock map: an unseen entry (stairs / north / pier). Every man logs spawn time and arrival or the failure reason.
+//=========================================================================
+m2_officer_wave local.r local.opos local.spawnpos:{
+	if( local.r != 0 && local.r != 1 && local.r != 3 && local.r != 6 ){ end 0 }
+	local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+	if( local.pc < 1 ){ end 0 }
+	local.n = waitthread coop_mod/coop_counter.scr::counter_wavesize local.pc
+	local.cap = waitthread m2_men_cap
+	local.alive = waitthread coop_mod/coop_counter.scr::counter_alive
+	if( ( local.alive + local.n ) > local.cap ){ local.n = local.cap - local.alive }
+	if( local.n < 1 ){ waitthread m2_log "officer wave skipped: men cap"; end 1 }
+	if( level.m2_offWave == NIL ){ level.m2_offWave = 0 }
+	level.m2_offWave = level.m2_offWave + 1
+	local.w = 100 + level.m2_offWave
+	level.m2_offPos = local.opos
+	if( level.m2_rg != NIL && level.m2_rg != NULL ){
+		waitthread m2_log ( "officer wave " + local.w + ": " + local.n + " men via the real mesh gate -> officer at " + local.opos )
+		thread m2_rg_wave local.n local.w local.opos
+		end 1
+	}
+	// stock map: the first entry no player can see (stairs / north / pier), never near the officer
+	for( local.e = 1; local.e <= level.m2_wn; local.e++ ){
+		local.ep = level.m2_wpos[local.e]
+		if( level.m2_wname[local.e] == "mesh" || level.m2_wname[local.e] == "door" ){ continue }
+		if( ( waitthread m2_seen local.ep ) == 1 ){ continue }
+		waitthread m2_log ( "officer wave " + local.w + ": stock map, entry " + level.m2_wname[local.e] + " -> officer" )
+		for( local.u = 0; local.u < local.n; local.u++ ){
+			local.n1 = waitthread coop_mod/coop_counter.scr::counter_squad local.ep 1 local.w "counter"
+			if( level.coop_counterN != NIL && local.n1 > 0 ){
+				local.dm = level.coop_counterActors[level.coop_counterN]
+				if( local.dm != NULL && local.dm != NIL ){ thread m2_off_guide local.dm local.u local.w }
+			}
+		}
+		end 1
+	}
+	waitthread m2_log ( "officer wave " + local.w + ": every entry seen, default placement" )
+}end 0
+
+
+// one reinforcement: through the gate (mesh men), then to his own slot on a ring round the officer; handed to normal combat there.
+m2_off_guide local.man local.idx local.w:{
+	if( local.man == NULL || local.man == NIL ){ end }
+	if( level.m2_rgGoal == NIL || level.m2_rgGoal == NULL ){
+		level.m2_rgGoal = spawn info_notnull
+		level.m2_rgGoal.origin = ( 3540.0 -3300.0 -512.0 )
+	}
+	local.t0 = level.time
+	local.tag = "OFFMAN w=" + local.w + " #" + local.idx
+	local.slot = local.man.origin
+	local.goal = spawn info_notnull
+	local.man.flags["coop_retreating"] = 1
+	local.man.enableEnemy = 0
+	local.still = 0
+	local.reorders = 0
+	local.lastp = local.man.origin
+	local.ordered = 0
+	local.why = "timeout"
+	local.res = 0
+	waitthread m2_log ( local.tag + " spawned t=" + level.time + " at " + local.man.origin )
+	for( local.n = 0; local.n < 90; local.n++ ){
+		if( local.man == NULL || local.man == NIL ){ local.why = "gone"; break }
+		if( !( isAlive local.man ) ){ local.why = "died"; break }
+		local.o = local.man.origin
+		local.op = level.m2_offPos
+		if( level.coop_officer != NULL && level.coop_officer != NIL ){ local.op = level.coop_officer.origin }
+		local.ang = ( local.idx - ( int( local.idx / 6 ) * 6 ) ) * 60
+		local.rp = ( ( local.op[0] + ( 140 * cos local.ang ) ) ( local.op[1] + ( 140 * sin local.ang ) ) local.op[2] )
+		local.dd = vector_length ( ( local.o[0] local.o[1] 0 ) - ( local.rp[0] local.rp[1] 0 ) )
+		local.do = vector_length ( ( local.o[0] local.o[1] 0 ) - ( local.op[0] local.op[1] 0 ) )
+		if( local.dd < 170 || local.do < 260 ){ local.res = 1; break }
+		// behind the gate: wait for it, then run to the front of it; beyond it: run to the ring slot
+		local.tgt = local.rp
+		// his ring slot may sit in a wall / off the path graph: after three stalls run to the officer himself
+		if( local.reorders >= 3 ){ local.tgt = local.op }
+		local.behind = 0
+		if( local.o[0] > 3600 ){ local.tgt = level.m2_rgGoal.origin; local.behind = 1 }
+		if( local.behind == 1 && level.m2_rgOpen != 1 ){ wait 1.0; continue }
+		if( local.n > 0 && vector_length ( local.o - local.lastp ) < 25 ){ local.still++ } else { local.still = 0 }
+		if( local.ordered != 1 || local.still >= 3 || local.behind != local.lastBehind ){
+			if( local.still >= 3 ){ local.reorders++ }
+			if( local.reorders == 3 && local.still >= 3 ){ waitthread m2_log ( local.tag + " stalled at " + local.o + ", slot " + local.rp + " unreachable - running to the officer" ) }
+			local.goal.origin = local.tgt
+			local.man exec global/runto.scr local.goal
+			local.ordered = 1
+			local.still = 0
+		}
+		local.lastBehind = local.behind
+		local.lastp = local.o
+		wait 1.5
+	}
+	if( local.res == 0 && local.why == "timeout" ){ local.why = "timeout at " + local.man.origin + " d=" + vector_length ( local.man.origin - level.m2_offPos ) + " reorders=" + local.reorders }
+	if( local.goal != NULL ){ local.goal remove }
+	if( local.man != NULL && local.man != NIL ){
+		local.man.enableEnemy = 1
+		local.man.flags["coop_retreating"] = 0
+	}
+	if( local.res == 1 ){
+		waitthread m2_log ( local.tag + " ARRIVED t=" + level.time + " after " + ( level.time - local.t0 ) + " s, d(officer)=" + vector_length ( local.man.origin - level.m2_offPos ) )
+	} else {
+		waitthread m2_log ( local.tag + " FAILED: " + local.why )
 	}
 }end
 
