@@ -460,14 +460,16 @@ def_waves local.total:{
 
 
 // ---- snipers (alarmsnipers.scr machinery, authored roof spots) -----------
-def_snipers:{
-	if( getcvar( "coop_finNoSn" ) == "1" ){ end }
-	if( level.fd_sn_n == NIL || level.fd_sn_n < 1 ){ waitthread def_log "no sniper roofs authored"; end }
+// one-time setup of the shared sniper arrays (alarmsnipers.scr reads them); idempotent so the chain-start placement and the defence share the same actor list
+def_sn_setup:{
+	if( level.def_snSet == 1 ){ end }
+	level.def_snSet = 1
 	level.coop_asnLoaded = 1
 	// the picker only knows the roof spots (<= 2300 u); the hill spots sit behind them in the same arrays and are spawned by def_hill
 	level.coop_asnN = level.fd_sn_nr
 	level.coop_asnN2 = 0
 	level.coop_asnPfN = 0
+	level.def_hillN = 0
 	for( local.i = 1; local.i <= level.fd_sn_n; local.i++ ){
 		level.coop_asnSpot[local.i] = level.fd_sn_pos[local.i]
 		level.coop_asnYaw[local.i] = level.fd_sn_yaw[local.i]
@@ -475,6 +477,50 @@ def_snipers:{
 		level.coop_asnSide[local.i] = level.fd_sn_side[local.i]
 		level.coop_asnPlat[local.i] = level.fd_sn_plat[local.i]
 	}
+}end
+
+// CHAIN START: the snipers are placed on their perches while every player is still far away (the vent / comms complex, thousands of units and walls from every perch) and
+// stay there for the whole run. Each spawn must pass the hidden test (def_seen); a perch that is seen is left to the defence top-up.
+def_sn_pre:{
+	if( getcvar( "coop_finNoSn" ) == "1" ){ end }
+	if( level.fd_sn_n == NIL || level.fd_sn_n < 1 ){ end }
+	waitthread def_sn_setup
+	waitthread def_scale
+	local.nr = 0
+	for( local.t = 0; local.t < 16 && local.nr < level.fd_sc_roof; local.t++ ){
+		local.i = 1 + ( randomint level.fd_sn_nr )
+		if( level.coop_asnBad[local.i] == 1 || ( waitthread coop_mod/alarmsnipers.scr::asn_taken local.i ) == 1 ){ continue }
+		local.s = waitthread coop_mod/alarmsnipers.scr::asn_spawn local.i
+		if( local.s != NIL && local.s != NULL ){
+			local.nr++
+			waitthread def_log ( "SNIPER pre-placed spot=" + local.i + " at=" + local.s.origin + " visible=" + ( waitthread def_seen local.s.origin ) )
+		}
+	}
+	local.nh = level.fd_sn_n - level.fd_sn_nr
+	local.hv = 0
+	for( local.t = 0; local.t < 12 && local.hv < level.fd_sc_hill && local.nh > 0; local.t++ ){
+		local.i = level.fd_sn_nr + 1 + ( randomint local.nh )
+		local.taken = 0
+		for( local.q = 1; local.q <= level.def_hillN; local.q++ ){
+			if( level.def_hillSpot[local.q] == local.i ){ local.taken = 1 }
+		}
+		if( local.taken == 1 ){ continue }
+		local.s = waitthread coop_mod/alarmsnipers.scr::asn_spawn local.i
+		if( local.s != NIL && local.s != NULL ){
+			local.s.maxdist = 4800
+			level.def_hillN++
+			level.def_hillAct[level.def_hillN] = local.s
+			level.def_hillSpot[level.def_hillN] = local.i
+			local.hv++
+			waitthread def_log ( "HILL sniper pre-placed spot=" + local.i + " at=" + local.s.origin + " visible=" + ( waitthread def_seen local.s.origin ) )
+		}
+	}
+}end
+
+def_snipers:{
+	if( getcvar( "coop_finNoSn" ) == "1" ){ end }
+	if( level.fd_sn_n == NIL || level.fd_sn_n < 1 ){ waitthread def_log "no sniper roofs authored"; end }
+	waitthread def_sn_setup
 	thread def_hill
 	local.next = level.time + 45
 	while( level.def_running == 1 ){
@@ -710,6 +756,7 @@ def_hold:{
 	waitthread def_log ( "cleared " + local.stale + " leftover garrison men before the hold" )
 	thread def_waves local.total
 	thread def_snipers
+	thread def_mgcover
 	thread def_mg
 	thread def_posdump
 	waitthread def_cover
@@ -824,7 +871,7 @@ def_hill_alive:{
 }end local.n
 
 def_hill:{
-	level.def_hillN = 0
+	if( level.def_hillN == NIL ){ level.def_hillN = 0 }
 	if( level.fd_sn_n <= level.fd_sn_nr ){ end }
 	local.nh = level.fd_sn_n - level.fd_sn_nr
 	local.next = level.time + 75
@@ -915,6 +962,24 @@ def_posdump:{
 	}
 }end
 
+// keeps the MG42 teams on the players' live centre (reinf_mg.scr brain reads level.coop_rmgCoverPos while coop_rmgFixCover is 1)
+def_mgcover:{
+	level.coop_rmgFixCover = 1
+	while( level.def_running == 1 ){
+		local.c = level.fd_zone_pos
+		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+			local.p = $player[local.pi]
+			if( local.p == NULL || local.p == NIL ){ continue }
+			if( local.p.flags["coop_isActive"] != 1 || !( isAlive local.p ) || local.p.dmteam == "spectator" ){ continue }
+			local.c = local.p.origin
+			break
+		}
+		level.coop_rmgCoverPos = local.c
+		wait 2
+	}
+	level.coop_rmgFixCover = 0
+}end
+
 def_mg:{
 	level.def_mgDone = 0
 	local.slots = 3
@@ -928,10 +993,12 @@ def_mg:{
 		local.ok = 0
 		while( local.ok == 0 && local.tries < 12 && level.def_running == 1 ){
 			local.tries++
-			if( level.coop_rmgBusy == 1 || ( waitthread def_alive ) > ( ( waitthread def_cap ) - 3 ) ){
+			if( level.coop_rmgBusy == 1 || ( waitthread def_alive ) > ( waitthread def_cap ) ){
 				wait 5
 				continue
 			}
+			// entry pockets inside the compound that no station position can see (offline LOS scan against the edited map: pathnodes hidden from 7 station eye points)
+			local.mgl = 0
 			local.j = 1 + ( randomint level.fd_mg_n )
 			local.cand = level.fd_mg_sp[local.j]
 			local.gp = waitthread def_ground local.cand
@@ -943,7 +1010,7 @@ def_mg:{
 			local.cov = waitthread def_pcenter
 			local.ep = local.gp + ( 0 0 2 )
 			local.r = waitthread coop_mod/reinf_mg.scr::rmg_wave local.ep 1 local.cov
-			waitthread def_log ( "MG team k=" + local.k + " entry=" + local.gp + " cover=" + local.cov + " taken=" + local.r + " tier=" + level.fd_sc_tier )
+			waitthread def_log ( "MG team k=" + local.k + " boom=" + local.mgl + " entry=" + local.gp + " cover=" + local.cov + " taken=" + local.r + " tier=" + level.fd_sc_tier )
 			if( local.r == 1 ){
 				local.ok = 1
 				level.def_mgDone++
