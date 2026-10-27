@@ -105,6 +105,11 @@ m2_data:{
 	// ---- radio room (the fuel-drum storage room): the radio stands on the bench by the north wall
 	level.m2_radio = ( 3656.0 -3540.0 -482.0 )
 	level.m2_radioyaw = 270
+	// rally points inside the radio room (the hold zone is centred on (3615 -3850)); entries are tested against the first one
+	level.m2_roomn = 3
+	level.m2_roomr[1] = ( 3615.0 -3850.0 -512.0 )
+	level.m2_roomr[2] = ( 3500.0 -3700.0 -512.0 )
+	level.m2_roomr[3] = ( 3600.0 -3620.0 -512.0 )
 	level.m2_zone = ( 3615.0 -3850.0 -512.0 )
 	level.m2_zoner = 360
 	// the Axis entries of the hold: the stairs (down from the deck room), outside the pens (north corridor), the pier from the north
@@ -947,6 +952,122 @@ m2_cw_pick local.c:{
 }end local.pick
 
 
+// ---- radio-hold wave men: validated entries, distance log, stuck watchdog
+m2_scout:{
+	if( level.m2_sc == NIL || level.m2_sc == NULL ){
+		level.m2_sc = spawn "models/human/allied_airborne_soldier.tik"
+		level.m2_sc hide
+		level.m2_sc notsolid
+		level.m2_sc nodamage
+		level.m2_sc.enableEnemy = 0
+		level.m2_sc.flags["coop_sceneActor"] = 1
+		level.m2_sc.flags["coop_personality_set"] = 1
+		level.m2_sc physics_off
+		level.m2_sc forceactivate
+	}
+}end level.m2_sc
+
+
+// 1 when a man set at local.pos can walk to the radio room: the engine graph has a path, or a straight hull-clear chain (parasquad.scr::mgLine) does
+m2_entry_ok local.pos:{
+	local.sc = waitthread m2_scout
+	if( local.sc == NULL || local.sc == NIL ){ end 1 }
+	local.r = level.m2_roomr[1]
+	local.sc.origin = local.pos + ( 0 0 4 )
+	local.sc runto local.r
+	wait 0.3
+	local.pd = local.sc.pathdist
+	if( local.pd > 0 ){ end 1 }
+	if( ( waitthread coop_mod/parasquad.scr::mgLine local.pos local.r ) == 1 ){ end 1 }
+}end 0
+
+
+// one wave man: his distance to the room every 5 s; no closing in for 15 s -> re-routed through the next rally point; still stuck 15 s later and out of every
+// player's sight -> removed and re-spawned once at a validated hidden entry (never teleported in view)
+m2_hold_watch local.man local.idx local.w local.stage:{
+	local.t0 = level.time
+	local.tag = "radio wave " + local.w + " man " + local.idx
+	local.room = level.m2_roomr[1]
+	local.best = 99999
+	local.stuck = 0
+	local.lastlog = -5
+	local.arr = 0
+	local.rk = 1
+	local.goal = NIL
+	for( local.n = 0; local.n < 80; local.n++ ){
+		wait 1.5
+		if( local.man == NULL || local.man == NIL ){ end }
+		if( !( isAlive local.man ) ){ waitthread m2_log ( "DIST " + local.tag + " died after " + int( level.time - local.t0 ) + " s" ); end }
+		local.d = vector_length ( ( local.man.origin[0] local.man.origin[1] 0 ) - ( local.room[0] local.room[1] 0 ) )
+		if( ( level.time - local.t0 - local.lastlog ) >= 5 ){
+			local.lastlog = level.time - local.t0
+			waitthread m2_log ( "DIST " + local.tag + " t=" + int( level.time - local.t0 ) + " d=" + int( local.d ) + " z=" + int( local.man.origin[2] ) )
+		}
+		if( local.d < 300 ){
+			if( local.arr == 0 ){ local.arr = 1; waitthread m2_log ( "DIST " + local.tag + " ARRIVED within 300 u after " + int( level.time - local.t0 ) + " s" ) }
+			local.stuck = 0
+			continue
+		}
+		if( local.d < ( local.best - 25 ) ){ local.best = local.d; local.stuck = 0 } else { local.stuck = local.stuck + 1.5 }
+		if( local.stuck >= 15 && local.stage == 0 ){
+			local.stage = 1
+			local.stuck = 0
+			local.rk = 1 + ( local.idx - ( int( local.idx / level.m2_roomn ) * level.m2_roomn ) )
+			if( local.goal == NIL ){ local.goal = spawn info_notnull }
+			local.goal.origin = level.m2_roomr[local.rk]
+			local.man.flags["coop_retreating"] = 1
+			local.man.enableEnemy = 0
+			local.man exec global/runto.scr local.goal
+			waitthread m2_log ( "DIST " + local.tag + " STUCK at " + local.man.origin + " d=" + int( local.d ) + " - re-routed to rally " + local.rk )
+		} else if( local.stuck >= 15 && local.stage == 1 ){
+			if( ( waitthread m2_los_any local.man.origin ) == 0 ){
+				waitthread m2_log ( "DIST " + local.tag + " STILL STUCK at " + local.man.origin + " - removed, respawned at a validated hidden entry" )
+				local.man remove
+				if( local.goal != NIL && local.goal != NULL ){ local.goal remove }
+				waitthread m2_hold_respawn local.idx local.w
+				end
+			}
+			local.stuck = 8
+		}
+		if( local.stage == 1 && local.d < 200 ){
+			local.man.enableEnemy = 1
+			local.man.flags["coop_retreating"] = 0
+			local.man exec coop_mod/replace.scr::attackplayer
+			local.stage = 2
+		}
+	}
+	if( local.goal != NIL && local.goal != NULL ){ local.goal remove }
+}end
+
+
+// one replacement man at a hidden, grounded, validated entry near the room approach (the door corridor / north / pier points that pass m2_cw_ok + m2_entry_ok)
+m2_hold_respawn local.idx local.w:{
+	local.n = 0
+	local.cand[1] = level.m2_wpos[2]
+	local.cand[2] = level.m2_wpos[4]
+	local.cand[3] = level.m2_wpos[5]
+	local.cand[4] = level.m2_wpos[3]
+	local.pick = NIL
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		if( ( waitthread m2_cw_ok local.cand[local.k] ) != 1 ){ continue }
+		if( ( waitthread m2_entry_ok local.cand[local.k] ) != 1 ){ continue }
+		local.pick = local.cand[local.k]
+		break
+	}
+	if( local.pick == NIL ){ waitthread m2_log ( "radio wave " + local.w + " man " + local.idx + " respawn: no hidden validated entry right now (man dropped)" ); end }
+	local.n0 = level.coop_counterN
+	if( local.n0 == NIL ){ local.n0 = 0 }
+	local.m1 = waitthread coop_mod/coop_counter.scr::counter_squad local.pick 1 local.w "counter"
+	if( local.m1 < 1 || level.coop_counterN == local.n0 ){ end }
+	local.dm = level.coop_counterActors[level.coop_counterN]
+	if( local.dm == NULL || local.dm == NIL ){ end }
+	local.dm.origin = local.pick + ( 0 0 6 )
+	local.dm droptofloor
+	waitthread m2_log ( "radio wave " + local.w + " man " + local.idx + " respawned at " + local.dm.origin )
+	thread m2_hold_watch local.dm local.idx local.w 2
+}end
+
+
 // release: the load falls (origin-stepped with gravity), hits the U-boat, burns it
 m2_crane_drop local.c:{
 	local.dr = level.m2_drop[local.c]
@@ -1464,6 +1585,7 @@ m2_radio_wave local.wave:{
 							local.dm droptofloor
 						}
 						thread m2_door_guide local.dm local.u
+						thread m2_hold_watch local.dm local.u local.wave 0
 					}
 				}
 			}
@@ -1471,7 +1593,18 @@ m2_radio_wave local.wave:{
 			waitthread m2_log ( "radio wave " + local.wave + " entry " + level.m2_wname[local.e + 1] + " seen - skipped" )
 			continue
 		} else {
+			// a spawn whose man cannot walk to the room (no path from the engine's graph AND no straight hull-clear chain) is REJECTED: those were the men stuck upstairs
+			if( ( waitthread m2_entry_ok local.pos ) != 1 ){
+				waitthread m2_log ( "radio wave " + local.wave + " entry " + level.m2_wname[local.e + 1] + " REJECTED: no walking path to the room" )
+				continue
+			}
+			local.n0 = level.coop_counterN
+			if( local.n0 == NIL ){ local.n0 = 0 }
 			local.mm = waitthread coop_mod/coop_counter.scr::counter_squad local.pos local.m local.wave "counter"
+			for( local.q = local.n0 + 1; local.q <= level.coop_counterN; local.q++ ){
+				local.dm = level.coop_counterActors[local.q]
+				if( local.dm != NULL && local.dm != NIL ){ thread m2_hold_watch local.dm ( local.q - local.n0 ) local.wave 0 }
+			}
 		}
 		local.made = local.made + local.mm
 		waitthread m2_log ( "radio wave " + local.wave + " entry=" + level.m2_wname[local.e + 1] + " men=" + local.mm + " at=" + local.pos )
