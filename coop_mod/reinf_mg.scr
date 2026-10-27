@@ -1026,3 +1026,382 @@ rmg_fire local.a local.gun local.sid:{
 		waitthread rmg_dbg ( "burst " + local.why + " len=" + ( level.time - local.b0 ) + " at=" + local.p.netname + " hp=" + local.p.health + " ammo=" + ( waitthread coop_mod/parasquad_gun.scr::ammo local.gun ) + " heat=" + ( waitthread coop_mod/parasquad_gun.scr::heat local.gun ) )
 	}
 }end
+
+
+//=========================================================================
+// PLACED MG42 NEST CREW (2026-10-26, user playtest: "the MG42 gunners that we placed spawn in out of nowhere - they should
+// spawn off-map (not visibly) and run to the MG42"). Called by bunker.scr::mg_nest_manned (the build-mode / baked nest)
+// instead of spawning the gunner at the seat.
+//
+// STANDING RULE (every AI spawn): spawn only where no living player can see the spot, with feet on the floor, with a path to
+// the job; then RUN to it. If there is no such point, delay and retry - never spawn in view.
+//   * the point comes from the officer-reinforcement picker (reinf.scr::rnf_entry, aimed at the gun: ground, hull fits, no player
+//     within 900u, no eye line, a scout finds a path), tried ONCE per nest and checked again with rnf_unseen right before the spawn.
+//     It often finds nothing (its scout probe fails on most ground), so rmg_nest_ring then lists up to 36 points 600-1150u round the
+//     gun (the map's own $enemyspawner / $alarmspawner first) with the same hidden / 900u / hull rules, and ONE hidden gunner is
+//     moved through the list until the engine reports a walking path to the seat (pathdist > 0).
+//   * he runs (global/disable_ai + runto, re-issued; the AI is off so he does not stop to fight) in rounds of 25s. A round that
+//     stalls re-routes through the nearest ground that has a path (rmg_pathpoint). The sandbag wall's bounding box is solid and
+//     covers the seat, so it is made non-solid while he walks in and solid again afterwards. When the gun is gone, or a player took
+//     it, he joins the fight (coop_wave_hunt); stuck more than coop_mgnestSnap (170u) short of the seat: also.
+//   * on arrival he gets the SAME setup the old code gave him at the seat, then global/mg42_active.scr::mg42.
+//   * no hidden point yet: wait and retry. Nothing can walk to the seat (no path data there - e.g. m2l1's start area): the seat
+//     itself is used the moment no living player can see it (rnf_unseen), or - after ~2 failed rounds, coop_mgnestFovSpawn 0 = never -
+//     when it is outside every player's 150-degree view cone and 150u away (rmg_nest_infov). Never in view.
+//   * nobody alive yet (map load) or the seat already unseen: he stands at the seat as before (nobody can see it happen).
+// Log: ^~^~^ MGSPAWN lines (point, visible, grounded, arrival time). coop_mgnestHide 0 = the old behaviour.
+//=========================================================================
+rmg_nest_pcount:{
+	local.n = 0
+	if( $player == NULL ){ end 0 }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( !isAlive local.p ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		local.n++
+	}
+}end local.n
+
+
+// Up to 36 ground points 600-1150u (the engine finds no path much beyond ~1100u: measured on m4l1, successes at 790-1120u, 0 of ~250 beyond) round local.sp that nobody alive can see or stands near (900u), written to level.coop_mgnCand
+// (level.coop_mgnN of them) in random order; returns the first, NIL when there are none. Most random ground on a hilly map has no
+// walkable route to the gun, so rmg_nest_run walks ONE hidden gunner through the list until the engine reports a path (pathdist).
+rmg_nest_ring local.sp:{
+	level.coop_mgnRej = "-"
+	level.coop_mgnN = 0
+	if( $player == NULL ){ end NIL }
+	local.n = 0
+	local.rg = 0
+	local.rh = 0
+	local.rn = 0
+	local.rs = 0
+	// the map's own reinforcement entries first: authored ground that men are known to walk from
+	local.ns = 0
+	if( $enemyspawner != NULL ){
+		for( local.i = 1; local.i <= $enemyspawner.size; local.i++ ){
+			if( $enemyspawner[local.i] == NULL ){ continue }
+			if( local.ns >= 80 ){ break }
+			local.ns++
+			local.sa[local.ns] = $enemyspawner[local.i].origin
+		}
+	}
+	if( $alarmspawner != NULL ){
+		for( local.i = 1; local.i <= $alarmspawner.size; local.i++ ){
+			if( $alarmspawner[local.i] == NULL ){ continue }
+			if( local.ns >= 80 ){ break }
+			local.ns++
+			local.sa[local.ns] = $alarmspawner[local.i].origin
+		}
+	}
+	for( local.i = 0; local.i < 150; local.i++ ){
+		if( local.n >= 36 ){ break }
+		if( local.i < local.ns ){
+			local.c = local.sa[local.i + 1]
+			if( ( vector_length( local.c - local.sp ) ) > 1500 ){ continue }
+		} else {
+			local.dir = angles_toforward ( 0 ( randomint 360 ) 0 )
+			local.rr = 600 + ( randomint 550 )
+			local.c = local.sp + ( vector_scale local.dir local.rr ) + ( 0 0 48 )
+		}
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( 0 0 48 ) )
+		if( local.g == NIL ){ local.rg++; continue }
+		local.q = local.g + ( 0 0 2 )
+		local.tr = traced local.q ( local.q + ( 0 0 1 ) ) 1023 ( -16 -16 0 ) ( 16 16 92 ) 466945
+		if( local.tr["startSolid"] == 1 || local.tr["allSolid"] == 1 || local.tr["fraction"] < 1.0 ){ local.rh++; continue }
+		if( ( waitthread coop_mod/reinf.scr::rnf_near_player local.g 900 ) == 1 ){ local.rn++; continue }
+		if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.g ) != 1 ){ local.rs++; continue }
+		local.n++
+		level.coop_mgnCand[local.n] = local.g
+	}
+	level.coop_mgnN = local.n
+	level.coop_mgnRej = "ground " + local.rg + " hull " + local.rh + " near " + local.rn + " seen " + local.rs + " cands " + local.n
+	if( local.n < 1 ){ end NIL }
+	local.f = level.coop_mgnCand[1]
+}end local.f
+
+
+// a hidden ground point for a gunner to come from, or NIL. level.coop_mgnWhy says which picker found it.
+rmg_nest_point local.sp local.skip:{
+	level.coop_mgnWhy = "none"
+	if( ( waitthread rmg_nest_pcount ) < 1 ){ end NIL }
+	if( local.skip != 1 ){
+		// the shared picker (about 6s of path probes when it finds nothing, hence local.skip once it has failed for this nest); it
+		// stamps level.coop_reinfLastDir (the officer's "not the previous wave's side" rule), so put that back
+		local.keep = level.coop_reinfLastDir
+		local.e = waitthread coop_mod/reinf.scr::rnf_entry NIL local.sp
+		if( local.keep != NIL ){ level.coop_reinfLastDir = local.keep }
+		if( local.e != NIL ){
+			if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.e ) == 1 ){
+				level.coop_mgnWhy = "rnf_entry"
+				end local.e
+			}
+		}
+	}
+	local.r = waitthread rmg_nest_ring local.sp
+	if( local.r != NIL ){ level.coop_mgnWhy = "ring" }
+}end local.r
+
+
+// 1 when a living player could see local.pos with his eyes: within 150u, or an eye line to it (head or feet) AND inside a 150-degree
+// view cone. rnf_unseen ignores where he LOOKS; this is the last-resort test for ground nothing can walk to (no path data).
+rmg_nest_infov local.pos:{
+	if( $player == NULL ){ end 0 }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( !isAlive local.p ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		local.dv = local.pos - local.p.origin
+		if( ( vector_length local.dv ) < 150 ){ end 1 }
+		local.t1 = traced ( local.p.origin + ( 0 0 60 ) ) ( local.pos + ( 0 0 60 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		local.t2 = traced ( local.p.origin + ( 0 0 60 ) ) ( local.pos + ( 0 0 8 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		if( local.t1["fraction"] < 1.0 && local.t2["fraction"] < 1.0 ){ continue }
+		local.an = vector_toangles local.dv
+		local.va = local.p.viewangles
+		if( ( waitthread rmg_dyaw local.an[1] local.va[1] ) <= 75 ){ end 1 }
+	}
+}end 0
+
+
+// the gunner's setup at the gun - exactly what bunker.scr gave him when it spawned him at the seat
+rmg_nest_ready local.sol local.gun:{
+	if( local.gun != NULL ){ local.sol.turret = local.gun }
+	local.sol.type_idle = "machinegunner"
+	local.sol.type_attack = "machinegunner"
+	local.sol.type_disguise = "machinegunner"
+	local.sol.type_grenade = "machinegunner"
+	// rest of the BSP block for the outdoor nests
+	local.sol.accuracy = 20
+	local.sol.sound_awareness = 100
+	local.sol.noticescale = 100
+	local.sol.fixedleash = 0
+	local.sol.enemysharerange = 0
+	local.sol.ammo_grenade = 0
+	local.sol.gren_awareness = 10
+	local.sol exec global/enable_ai.scr
+}end
+
+
+// gun lost / unreachable: he is an ordinary German now
+rmg_nest_fight local.sol local.why:{
+	if( !( waitthread rmg_ok local.sol ) ){ end }
+	local.sol exec global/enable_ai.scr
+	local.sol.ammo_grenade = 0
+	local.sol type_attack "cover"
+	local.sol exec coop_mod/replace.scr::attackplayer
+	thread coop_mod/officer.scr::coop_wave_hunt local.sol
+	println( "^~^~^ MGSPAWN fight why=" + local.why + " at=" + local.sol.origin )
+}end
+
+
+// 1 while the gun can still be manned by this gunner (it exists and no one else is on it)
+rmg_nest_gunok local.gun local.sol:{
+	if( local.gun == NULL || local.gun == NIL ){ end 0 }
+	local.ow = local.gun.owner
+	if( local.ow != NIL && local.ow != NULL && local.ow != local.sol ){ end 0 }
+}end 1
+
+
+// one gunner: spawn hidden, run to the seat, man the gun. Returns 1 when he is on the gun, 0 when he joined the fight,
+// 2 when he died on the way, 3 when no path was found from that point.
+rmg_nest_run local.gun local.sp local.yaw local.tn local.pt local.wall local.ppok local.tc:{
+	local.t0 = level.time
+	local.sol = spawn "models/human/german_wehrmact_grenadier.tik" gun "MG42" targetname ( local.tn + "_gunner" )
+	if( local.sol == NULL || local.sol == NIL ){ end 2 }
+	local.sol exec global/disable_ai.scr
+	local.sol.origin = local.pt
+	local.sol.angles = ( 0 local.yaw 0 )
+	local.sol droptofloor
+	local.o = local.sol.origin
+	local.vis = 1
+	if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.o ) == 1 ){ local.vis = 0 }
+	local.gr = traced ( local.o + ( 0 0 4 ) ) ( local.o - ( 0 0 6 ) )
+	local.grounded = 0
+	if( local.gr["fraction"] < 1.0 ){ local.grounded = 1 }
+	local.sol forceactivate
+	local.sol runto local.sp
+	wait 0.3
+	if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+	local.target = local.sp
+	if( local.sol.pathdist == 0 && level.coop_mgnWhy == "ring" ){
+		// the same hidden man tries the other ring points (each: still unseen, on the ground, a path to the seat?)
+		local.tried = 1
+		for( local.k = 2; local.k <= level.coop_mgnN; local.k++ ){
+			local.c = level.coop_mgnCand[local.k]
+			if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.c ) != 1 ){ continue }
+			local.sol.origin = local.c
+			local.sol droptofloor
+			local.sol forceactivate
+			local.sol runto local.sp
+			wait 0.2
+			if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+			local.tried++
+			if( local.sol.pathdist > 0 ){ break }
+		}
+		local.pt = local.sol.origin
+		local.o = local.sol.origin
+		local.vis = 1
+		if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.o ) == 1 ){ local.vis = 0 }
+		local.gr = traced ( local.o + ( 0 0 4 ) ) ( local.o - ( 0 0 6 ) )
+		local.grounded = 0
+		if( local.gr["fraction"] < 1.0 ){ local.grounded = 1 }
+		println( "^~^~^ MGSPAWN ring tried=" + local.tried + " of " + level.coop_mgnN + " pathdist=" + local.sol.pathdist )
+	}
+	if( local.sol.pathdist == 0 ){
+		// no path from this point to the seat: the next point (cheap). Only after many of those: the nearest ground that has a path
+		local.pp = NIL
+		if( local.ppok == 1 ){ local.pp = waitthread rmg_pathpoint local.sol local.sp }
+		if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+		if( local.pp == NIL ){
+			println( "^~^~^ MGSPAWN no_path " + local.tn + " point=" + local.pt + " visible=" + local.vis + " pick=" + level.coop_mgnWhy )
+			local.sol remove
+			end 3
+		}
+		local.target = local.pp
+	}
+	// the sandbag wall's bounding box is solid and covers the seat: let him walk in (made solid again by the caller)
+	if( local.wall != NULL && local.wall != NIL ){ local.wall notsolid }
+	println( "^~^~^ MGSPAWN spawn " + local.tn + " point=" + local.o + " visible=" + local.vis + " grounded=" + local.grounded + " pick=" + level.coop_mgnWhy + " seat=" + local.sp + " dist=" + int( waitthread coop_mod/parasquad.scr::flatDist local.o local.sp ) + " pathdist=" + local.sol.pathdist )
+	local.round = 0
+	local.left = 99999
+	while( local.round < 5 ){
+		if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+		if( !( waitthread rmg_nest_gunok local.gun local.sol ) ){
+			waitthread rmg_nest_fight local.sol "gun_lost"
+			end 0
+		}
+		local.left = waitthread rmg_goto local.sol local.target 25 40 6
+		if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+		if( local.target == local.sp ){
+			if( local.left <= 46 ){ break }
+		} else {
+			// reached the re-route point: now the seat itself
+			if( local.left <= 60 ){ local.target = local.sp; continue }
+		}
+		// stalled / timed out: re-route through the nearest ground that has a path to the seat
+		local.round++
+		local.pp = waitthread rmg_pathpoint local.sol local.sp
+		if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+		if( local.pp != NIL ){ local.target = local.pp } else { local.target = local.sp }
+		println( "^~^~^ MGSPAWN reroute " + local.tn + " round=" + local.round + " left=" + int( local.left ) + " target=" + local.target )
+	}
+	if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+	if( !( waitthread rmg_nest_gunok local.gun local.sol ) ){
+		waitthread rmg_nest_fight local.sol "gun_lost"
+		end 0
+	}
+	local.dsp = waitthread coop_mod/parasquad.scr::flatDist local.sol.origin local.sp
+	local.snap = waitthread rmg_cv "coop_mgnestSnap" 170
+	if( local.dsp > local.snap ){
+		println( "^~^~^ MGSPAWN stuck " + local.tn + " left=" + int( local.dsp ) + " at=" + local.sol.origin )
+		waitthread rmg_nest_fight local.sol "stuck"
+		end 0
+	}
+	waitthread rmg_nest_ready local.sol local.gun
+	local.gun thread global/mg42_active.scr::mg42 4000
+	println( "^~^~^ MGSPAWN manned " + local.tn + " arrive_secs=" + ( level.time - local.t0 ) + " total_secs=" + ( level.time - local.tc ) + " left=" + int( local.dsp ) + " point=" + local.o + " visible=" + local.vis + " grounded=" + local.grounded )
+}end 1
+
+
+// he stands at the seat from the first frame: only used when nobody alive can see the seat (or nobody is alive yet)
+rmg_nest_seat local.gun local.sp local.yaw local.tn local.why:{
+	if( local.gun == NULL ){ end }
+	local.sol = spawn "models/human/german_wehrmact_grenadier.tik" gun "MG42" targetname ( local.tn + "_gunner" )
+	if( local.sol == NULL || local.sol == NIL ){ end }
+	local.sol exec global/disable_ai.scr
+	local.sol.origin = local.sp
+	local.sol.angles = ( 0 local.yaw 0 )
+	waitthread rmg_nest_ready local.sol local.gun
+	local.gun thread global/mg42_active.scr::mg42 4000
+	println( "^~^~^ MGSPAWN seat " + local.tn + " why=" + local.why + " at=" + local.sp + " visible=0 grounded=1 t=" + level.time )
+}end
+
+
+// THE CALL. local.gun is the TurretGun just built, local.sp the seat. Threaded by bunker.scr::mg_nest_manned.
+rmg_nest_crew local.gun local.sp local.yaw local.tn local.wall:{
+	if( local.gun == NULL ){ end }
+	local.tc = level.time
+	if( local.wall != NULL && local.wall != NIL ){
+		local.wmn = local.wall.getmins
+		local.wmx = local.wall.getmaxs
+	}
+	local.mode = "run"
+	local.why = "hidden"
+	if( getcvar( "coop_mgnestHide" ) == "0" ){
+		local.mode = "seat"
+		local.why = "off"
+	} else if( ( waitthread rmg_nest_pcount ) < 1 ){
+		local.mode = "seat"
+		local.why = "no_player_yet"
+	} else if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.sp ) == 1 ){
+		local.mode = "seat"
+		local.why = "seat_unseen"
+	}
+	if( local.mode == "seat" ){
+		waitthread rmg_nest_seat local.gun local.sp local.yaw local.tn local.why
+	} else {
+		local.lives = 0
+		local.tries = 0
+		local.nopath = 0
+		local.skipE = 0
+		local.done = 0
+		while( local.done == 0 ){
+			if( local.gun == NULL ){ end }
+			// the seat itself is out of every player's sight (they looked away / walked off): nobody sees him appear, and on ground with
+			// no path data (nothing can walk there) this is the only way he ever gets there
+			if( ( waitthread rmg_nest_pcount ) < 1 || ( waitthread coop_mod/reinf.scr::rnf_unseen local.sp ) == 1 ){
+				waitthread rmg_nest_seat local.gun local.sp local.yaw local.tn "seat_unseen_later"
+				break
+			}
+			// last resort after a while of nothing hidden and walkable: the seat out of every player's view cone (see rmg_nest_infov)
+			if( ( local.tries + local.nopath ) >= 2 && getcvar( "coop_mgnestFovSpawn" ) != "0" ){
+				if( ( waitthread rmg_nest_infov local.sp ) == 0 ){
+					waitthread rmg_nest_seat local.gun local.sp local.yaw local.tn "seat_out_of_view"
+					break
+				}
+			}
+			local.pt = waitthread rmg_nest_point local.sp local.skipE
+			if( local.skipE == 0 && level.coop_mgnWhy != "rnf_entry" ){ local.skipE = 1 }
+			if( local.pt == NIL ){
+				local.tries++
+				if( local.tries == 1 || ( local.tries - ( int( local.tries / 10 ) * 10 ) ) == 0 ){
+					println( "^~^~^ MGSPAWN wait " + local.tn + " no hidden point yet, tries=" + local.tries + " rej(" + level.coop_mgnRej + ")" )
+				}
+				wait 4
+				continue
+			}
+			// the pick took a few seconds (path probes): a player may have walked into view of it
+			if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.pt ) != 1 ){
+				wait 2
+				continue
+			}
+			local.ppok = 0
+			if( local.nopath >= 10 ){ local.ppok = 1 }
+			local.r = waitthread rmg_nest_run local.gun local.sp local.yaw local.tn local.pt local.wall local.ppok local.tc
+			// the wall is solid again whatever happened
+			if( local.wall != NULL && local.wall != NIL ){
+				local.wall solid
+				local.wall setsize local.wmn local.wmx
+			}
+			if( local.r == 1 || local.r == 0 ){
+				local.done = 1
+			} else if( local.r == 3 ){
+				// no path from that point: the next one at once; after 30 of them take it slowly (nothing here can ever walk to the gun)
+				local.nopath++
+				if( local.nopath >= 30 ){ wait 8 }
+			} else {
+				// died on the way: another gunner, three at most
+				local.lives++
+				if( local.lives >= 3 ){ local.done = 1 }
+				wait 3
+			}
+		}
+	}
+	// the gunner goes with the gun (build mode undo / the nest being removed)
+	while( local.gun != NULL ){ wait 3 }
+	local.g = $( local.tn + "_gunner" )
+	if( local.g != NULL && local.g != NIL ){
+		if( isAlive local.g ){ local.g remove }
+	}
+}end
