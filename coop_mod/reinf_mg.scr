@@ -133,6 +133,27 @@ rmg_wave local.pos local.force local.cover:{
 	}
 	if( local.ap == NIL ){ waitthread rmg_dbg "wave refused: nothing to cover"; end 0 }
 	if( local.pos == NIL ){ waitthread rmg_dbg "wave refused: no entry"; end 0 }
+	//[2026-10-26 mgspawn] standing rule: the team forms where no living player can see. The callers pick a hidden entry, but the alarm
+	//falls back to coop_counter.scr::counter_fallback and the officer keeps an authored zone after 24 retries - neither is checked for
+	//sight. Seen -> a hidden ground point round the anchor (rmg_nest_ring: hull, 900u from players, no eye line, straight walk to the
+	//anchor first), retried for 16s; still none -> refuse (the alarm spawns no team; the officer spawns its ordinary squad as before).
+	if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.pos ) != 1 ){
+		local.alt = NIL
+		local.tw = 0
+		while( local.alt == NIL && local.tw < 8 ){
+			local.alt = waitthread rmg_nest_ring local.ap
+			if( local.alt == NIL ){
+				wait 2
+				local.tw++
+			}
+		}
+		if( local.alt == NIL ){
+			println( "^~^~^ MGSPAWN team no hidden entry (seen at " + local.pos + "): refused" )
+			end 0
+		}
+		println( "^~^~^ MGSPAWN team entry was in view at " + local.pos + ", moved to " + local.alt )
+		local.pos = local.alt
+	}
 	level.coop_rmgBusy = 1
 	local.kind = level.coop_rmgKind
 	local.sid = waitthread coop_mod/parasquad.scr::newSquad NIL
@@ -1113,7 +1134,21 @@ rmg_nest_ring local.sp:{
 		if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.g ) != 1 ){ local.rs++; continue }
 		local.n++
 		level.coop_mgnCand[local.n] = local.g
+		local.cand2[local.n] = local.g
 	}
+	// the ones he can simply WALK to in a straight line (parasquad.scr::mgLine: ground every 32u, his hull clear) go first: no path
+	// graph is needed for those (parasquad.scr::mgLeg runs him over an info_waypoint, the paratroopers' recipe). The map's graph is
+	// sparse (m2l1's start area has none: "Path not found in Actor::MoveToPatrolCurrentNode") and no navmesh is built without bots.
+	local.ns2 = 0
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		if( ( waitthread coop_mod/parasquad.scr::mgLine local.cand2[local.i] local.sp ) == 1 ){
+			local.ns2++
+			local.sw = level.coop_mgnCand[local.ns2]
+			level.coop_mgnCand[local.ns2] = level.coop_mgnCand[local.i]
+			level.coop_mgnCand[local.i] = local.sw
+		}
+	}
+	level.coop_mgnNS = local.ns2
 	level.coop_mgnN = local.n
 	level.coop_mgnRej = "ground " + local.rg + " hull " + local.rh + " near " + local.rn + " seen " + local.rs + " cands " + local.n
 	if( local.n < 1 ){ end NIL }
@@ -1121,13 +1156,85 @@ rmg_nest_ring local.sp:{
 }end local.f
 
 
+// A walkable CHAIN of straight legs from hidden ground to the seat, grown outward from the seat with no path graph (the graph is sparse:
+// m2l1's start area has none, "Path not found in Actor::MoveToPatrolCurrentNode", and no navmesh is built without bots). Nodes are
+// ground points 250-500u from their parent with a good straight line to it (parasquad.scr::mgLine: ground every 32u, his hull clear).
+// The unexpanded node farthest from the seat (inside 1700u) is expanded next - the way out of sight is away from it - at most 70
+// expansions and 120 nodes, one waitframe per 6. The first node that is hidden (hull fits, 900u from every player, rnf_unseen) is the
+// start: level.coop_mgnRt[1..level.coop_mgnRn] = the waypoints from it (1) to the seat (last). Returns the start, NIL when none.
+rmg_nest_route local.sp:{
+	level.coop_mgnRn = 0
+	if( $player == NULL ){ end NIL }
+	local.nd[1] = local.sp
+	local.par[1] = 0
+	local.ex[1] = 0
+	local.N = 1
+	local.found = 0
+	local.iter = 0
+	while( local.found == 0 && local.N < 120 && local.iter < 70 ){
+		local.iter++
+		local.i = 0
+		local.bd = 0 - 1
+		for( local.k = 1; local.k <= local.N; local.k++ ){
+			if( local.ex[local.k] == 1 ){ continue }
+			local.dk = vector_length( local.nd[local.k] - local.sp )
+			if( local.dk > 1700 ){ continue }
+			if( local.dk > local.bd ){
+				local.bd = local.dk
+				local.i = local.k
+			}
+		}
+		if( local.i == 0 ){ break }
+		local.ex[local.i] = 1
+		local.a0 = randomint 36
+		for( local.j = 0; local.j < 10; local.j++ ){
+			if( local.N >= 120 ){ break }
+			local.dir = angles_toforward ( 0 ( local.a0 + ( local.j * 36 ) ) 0 )
+			local.rr = 250 + ( randomint 250 )
+			local.c = local.nd[local.i] + ( vector_scale local.dir local.rr ) + ( 0 0 48 )
+			local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( 0 0 48 ) )
+			if( local.g == NIL ){ continue }
+			if( ( waitthread coop_mod/parasquad.scr::mgLine local.nd[local.i] local.g ) != 1 ){ continue }
+			local.N++
+			local.nd[local.N] = local.g
+			local.par[local.N] = local.i
+			local.ex[local.N] = 0
+			if( ( waitthread coop_mod/reinf.scr::rnf_near_player local.g 900 ) == 1 ){ continue }
+			if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.g ) != 1 ){ continue }
+			local.q = local.g + ( 0 0 2 )
+			local.tr = traced local.q ( local.q + ( 0 0 1 ) ) 1023 ( -16 -16 0 ) ( 16 16 92 ) 466945
+			if( local.tr["startSolid"] == 1 || local.tr["allSolid"] == 1 || local.tr["fraction"] < 1.0 ){ continue }
+			local.found = local.N
+			break
+		}
+		if( ( local.iter - ( int( local.iter / 6 ) * 6 ) ) == 0 ){ waitframe }
+	}
+	println( "^~^~^ MGSPAWN route nodes=" + local.N + " expansions=" + local.iter + " found=" + local.found )
+	if( local.found == 0 ){ end NIL }
+	local.m = 0
+	local.k = local.found
+	while( local.k > 0 ){
+		local.m++
+		level.coop_mgnRt[local.m] = local.nd[local.k]
+		local.k = local.par[local.k]
+	}
+	level.coop_mgnRn = local.m
+}end level.coop_mgnRt[1]
+
+
 // a hidden ground point for a gunner to come from, or NIL. level.coop_mgnWhy says which picker found it.
 rmg_nest_point local.sp local.skip:{
 	level.coop_mgnWhy = "none"
 	if( ( waitthread rmg_nest_pcount ) < 1 ){ end NIL }
+	// 1) a chain of straight legs from hidden ground (no path graph needed)
+	local.r = waitthread rmg_nest_route local.sp
+	if( local.r != NIL ){
+		level.coop_mgnWhy = "route"
+		end local.r
+	}
+	// 2) the shared reinforcement picker (about 6s of path probes when it finds nothing, hence local.skip once it has been tried for
+	// this nest); it stamps level.coop_reinfLastDir (the officer's "not the previous wave's side" rule), so put that back
 	if( local.skip != 1 ){
-		// the shared picker (about 6s of path probes when it finds nothing, hence local.skip once it has failed for this nest); it
-		// stamps level.coop_reinfLastDir (the officer's "not the previous wave's side" rule), so put that back
 		local.keep = level.coop_reinfLastDir
 		local.e = waitthread coop_mod/reinf.scr::rnf_entry NIL local.sp
 		if( local.keep != NIL ){ level.coop_reinfLastDir = local.keep }
@@ -1138,6 +1245,7 @@ rmg_nest_point local.sp local.skip:{
 			}
 		}
 	}
+	// 3) hidden ground the graph reaches (a hidden gunner is walked through the list until pathdist > 0)
 	local.r = waitthread rmg_nest_ring local.sp
 	if( local.r != NIL ){ level.coop_mgnWhy = "ring" }
 }end local.r
@@ -1219,12 +1327,19 @@ rmg_nest_run local.gun local.sp local.yaw local.tn local.pt local.wall local.ppo
 	local.gr = traced ( local.o + ( 0 0 4 ) ) ( local.o - ( 0 0 6 ) )
 	local.grounded = 0
 	if( local.gr["fraction"] < 1.0 ){ local.grounded = 1 }
+	local.how = "path"
+	if( level.coop_mgnWhy == "route" ){
+		local.how = "route"
+		local.rn = level.coop_mgnRn
+		for( local.k = 1; local.k <= local.rn; local.k++ ){ local.rt[local.k] = level.coop_mgnRt[local.k] }
+	}
+	if( level.coop_mgnWhy == "ring" && level.coop_mgnNS != NIL && level.coop_mgnNS >= 1 ){ local.how = "line" }
 	local.sol forceactivate
 	local.sol runto local.sp
 	wait 0.3
 	if( !( waitthread rmg_ok local.sol ) ){ end 2 }
 	local.target = local.sp
-	if( local.sol.pathdist == 0 && level.coop_mgnWhy == "ring" ){
+	if( local.how == "path" && local.sol.pathdist == 0 && level.coop_mgnWhy == "ring" ){
 		// the same hidden man tries the other ring points (each: still unseen, on the ground, a path to the seat?)
 		local.tried = 1
 		for( local.k = 2; local.k <= level.coop_mgnN; local.k++ ){
@@ -1248,7 +1363,7 @@ rmg_nest_run local.gun local.sp local.yaw local.tn local.pt local.wall local.ppo
 		if( local.gr["fraction"] < 1.0 ){ local.grounded = 1 }
 		println( "^~^~^ MGSPAWN ring tried=" + local.tried + " of " + level.coop_mgnN + " pathdist=" + local.sol.pathdist )
 	}
-	if( local.sol.pathdist == 0 ){
+	if( local.how == "path" && local.sol.pathdist == 0 ){
 		// no path from this point to the seat: the next point (cheap). Only after many of those: the nearest ground that has a path
 		local.pp = NIL
 		if( local.ppok == 1 ){ local.pp = waitthread rmg_pathpoint local.sol local.sp }
@@ -1262,7 +1377,7 @@ rmg_nest_run local.gun local.sp local.yaw local.tn local.pt local.wall local.ppo
 	}
 	// the sandbag wall's bounding box is solid and covers the seat: let him walk in (made solid again by the caller)
 	if( local.wall != NULL && local.wall != NIL ){ local.wall notsolid }
-	println( "^~^~^ MGSPAWN spawn " + local.tn + " point=" + local.o + " visible=" + local.vis + " grounded=" + local.grounded + " pick=" + level.coop_mgnWhy + " seat=" + local.sp + " dist=" + int( waitthread coop_mod/parasquad.scr::flatDist local.o local.sp ) + " pathdist=" + local.sol.pathdist )
+	println( "^~^~^ MGSPAWN spawn " + local.tn + " point=" + local.o + " visible=" + local.vis + " grounded=" + local.grounded + " pick=" + level.coop_mgnWhy + " how=" + local.how + " seat=" + local.sp + " dist=" + int( waitthread coop_mod/parasquad.scr::flatDist local.o local.sp ) + " pathdist=" + local.sol.pathdist )
 	local.round = 0
 	local.left = 99999
 	while( local.round < 5 ){
@@ -1270,6 +1385,44 @@ rmg_nest_run local.gun local.sp local.yaw local.tn local.pt local.wall local.ppo
 		if( !( waitthread rmg_nest_gunok local.gun local.sol ) ){
 			waitthread rmg_nest_fight local.sol "gun_lost"
 			end 0
+		}
+		if( local.how == "route" ){
+			// leg by leg over info_waypoints (parasquad.scr::mgLeg); the last waypoint is the seat
+			local.leg = 2
+			local.fail = 0
+			while( local.leg <= local.rn && local.fail < 2 ){
+				local.wp = local.rt[local.leg]
+				local.rad = 40
+				if( local.leg < local.rn ){ local.rad = 60 }
+				local.tmo = ( ( waitthread coop_mod/parasquad.scr::flatDist local.sol.origin local.wp ) / 140 ) + 6
+				if( local.tmo > 40 ){ local.tmo = 40 }
+				local.left = waitthread coop_mod/parasquad.scr::mgLeg local.sol local.wp 1 local.rad local.tmo
+				if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+				if( !( waitthread rmg_nest_gunok local.gun local.sol ) ){
+					waitthread rmg_nest_fight local.sol "gun_lost"
+					end 0
+				}
+				if( local.left <= ( local.rad + 6 ) ){
+					local.leg++
+					local.fail = 0
+				} else {
+					local.fail++
+					println( "^~^~^ MGSPAWN leg_retry " + local.tn + " leg=" + local.leg + "/" + local.rn + " left=" + int( local.left ) )
+				}
+			}
+			local.round = 9
+			break
+		}
+		if( local.how == "line" ){
+			// over an info_waypoint, no path graph: the leg's own timeout is the run's length at about 140u/s plus 8s
+			local.tmo = ( ( waitthread coop_mod/parasquad.scr::flatDist local.sol.origin local.sp ) / 140 ) + 8
+			if( local.tmo > 45 ){ local.tmo = 45 }
+			local.left = waitthread coop_mod/parasquad.scr::mgLeg local.sol local.sp 1 40 local.tmo
+			if( !( waitthread rmg_ok local.sol ) ){ end 2 }
+			if( local.left <= 46 ){ break }
+			local.round++
+			println( "^~^~^ MGSPAWN line_retry " + local.tn + " round=" + local.round + " left=" + int( local.left ) )
+			continue
 		}
 		local.left = waitthread rmg_goto local.sol local.target 25 40 6
 		if( !( waitthread rmg_ok local.sol ) ){ end 2 }
