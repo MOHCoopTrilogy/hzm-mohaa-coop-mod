@@ -64,6 +64,13 @@ counter_denied local.m:{
 	if( local.m == "m1l3a" || local.m == "m1l3b" || local.m == "m1l3c" || local.m == "m2l2a" || local.m == "m2l3" ){ end 1 }
 	if( local.m == "m3l1a" || local.m == "m3l1b" || local.m == "m5l1b" || local.m == "m5l2a" || local.m == "m5l2b" ){ end 1 }
 	if( local.m == "m6l1c" || local.m == "m6l2a" || local.m == "m6l3a" || local.m == "t2l2" || local.m == "t3l2" || local.m == "training" ){ end 1 }
+	//[2026-10-25, bug-4210b] second audit (user: on the U-boat mission the counter-attack plays out but there is nothing to defend). The ending is an
+	//ESCAPE / exfil / blown-up area / cutscene / invulnerable-outro, so there is no place left to hold: m2l2b m2l2c (U-boat escape), m1l2a m1l2b (exfil
+	//after the flak / facility), m4l0 (exfil hub), m4l1 (squad is disarmed before the call), m4l2 (truck), m4l3 (bombs planted, leaving), m6l3c m6l3d
+	//(fort burning / explosives, elevator), e1l3 e3l2 (getaway truck), t1l1 t1l3 t2l4 (cutscene endings), t2l3 (players are invulnerable at the end), t3l1 (weapons stripped).
+	if( local.m == "m2l2b" || local.m == "m2l2c" || local.m == "m1l2a" || local.m == "m1l2b" || local.m == "m4l0" || local.m == "m4l1" ){ end 1 }
+	if( local.m == "m4l2" || local.m == "m4l3" || local.m == "m6l3c" || local.m == "m6l3d" || local.m == "e1l3" || local.m == "e3l2" ){ end 1 }
+	if( local.m == "t1l1" || local.m == "t1l3" || local.m == "t2l4" || local.m == "t2l3" || local.m == "t3l1" ){ end 1 }
 }end 0
 
 
@@ -201,6 +208,68 @@ counter_wave local.wave:{
 	}
 	local.made = waitthread counter_squad local.pos local.n local.wave "counter"
 	waitthread counter_log ( "wave " + local.wave + " players=" + local.pc + " want=" + local.n + " made=" + local.made + " alive=" + ( waitthread counter_alive ) + " via=" + local.why + " at=" + local.pos )
+}end local.made
+
+
+//=========================================================================
+// HOLD FAILSAFE (hotfix 1.10.36.1, bug-4431). A hold / defend zone must NEVER soft-lock (report 51C05C: m4l1, joiners waited
+// in the circle with no enemies). Shared by counter_run and objx.scr::ox_hold_run:
+//   coop_holdSpawnFailsafe 45  no wave man alive for this many s -> a wave is forced (fallback ring, then a hidden point near the zone)
+//   coop_holdFailsafe 120      no clock progress (nobody holding the zone) for this many s -> the hold is completed
+//   coop_holdMaxSecs 0         hard cap on the whole hold (0 = 3 x its length + 60 s) -> the hold is completed
+// The FAILSAFE lines always print (not gated by coop_counterDebug) so a public-server log shows when one fired.
+//=========================================================================
+
+counter_fs_cvar local.name local.def local.min:{
+	local.v = local.def
+	local.s = getcvar( local.name )
+	if( local.s != "" ){ local.v = int( local.s ) }
+	if( local.v < local.min ){ local.v = local.min }
+}end local.v
+
+
+// 1 when no living player has a straight line to local.pos (chest height)
+counter_hidden local.pos:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( !isAlive local.p ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		local.tr = traced ( local.p.origin + ( 0 0 64 ) ) ( local.pos + ( 0 0 48 ) )
+		if( local.tr["fraction"] >= 1.0 ){ end 0 }
+	}
+}end 1
+
+
+// a spawn point for a forced wave: the counter-attack's own fallback ring, else a hidden floor point 700-1200 u from the zone
+counter_force_pos:{
+	local.g = waitthread counter_fallback
+	if( local.g != NIL ){ end local.g }
+	if( level.coop_czSel == NIL ){ end NIL }
+	local.a0 = randomint 360
+	for( local.t = 0; local.t < 16; local.t++ ){
+		local.dir = angles_toforward ( 0 ( local.a0 + ( local.t * 22.5 ) ) 0 )
+		local.rr = 700 + ( randomint 500 )
+		local.c = level.coop_czSel + ( vector_scale local.dir local.rr ) + ( 0 0 48 )
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground local.c
+		if( local.g == NIL ){ continue }
+		if( ( waitthread counter_hidden local.g ) == 1 ){ end local.g }
+	}
+}end NIL
+
+
+// the spawn failsafe: one wave, sized by players, at a forced point. local.tag names the caller in the log.
+counter_force_wave local.wave local.tag:{
+	local.pc = waitthread counter_players
+	if( local.pc < 1 ){ end 0 }
+	local.n = waitthread counter_wavesize local.pc
+	local.pos = waitthread counter_force_pos
+	if( local.pos == NIL ){
+		println ( "^~^~^ " + local.tag + " FAILSAFE spawn: no ground for a forced wave t=" + level.time )
+		end 0
+	}
+	local.made = waitthread counter_squad local.pos local.n local.wave "counter"
+	println ( "^~^~^ " + local.tag + " FAILSAFE spawn: forced wave " + local.wave + " made=" + local.made + " at=" + local.pos + " t=" + level.time )
 }end local.made
 
 
@@ -549,8 +618,18 @@ counter_run local.nextlevel:{
 	local.nextlog = level.time
 	local.state = "hold"
 	local.lostN = 0
+	//[hotfix 1.10.36.1 bug-4431] failsafe clocks (see HOLD FAILSAFE above)
+	local.fsSpawn = waitthread counter_fs_cvar "coop_holdSpawnFailsafe" 45 15
+	local.fsStall = waitthread counter_fs_cvar "coop_holdFailsafe" 120 30
+	local.fsMax = waitthread counter_fs_cvar "coop_holdMaxSecs" 0 0
+	if( local.fsMax < 1 ){ local.fsMax = ( local.total * 3 ) + 60 }
+	local.lastProg = level.time
+	local.lastFoe = level.time + local.grace
+	local.fsWhy = ""
+	level.coop_counterBeat = level.time
 	while( local.remaining > 0 ){
 		wait 0.25
+		level.coop_counterBeat = level.time
 		// waves run on the REAL clock (they keep coming while the zone is empty). The tick's dt is taken AFTER the wave, so the spawn
 		// time is on the clock in the same tick.
 		if( level.time >= local.nextwave && local.remaining > 10 ){
@@ -558,6 +637,15 @@ counter_run local.nextlevel:{
 			waitthread counter_wave local.wave
 			local.nextwave = level.time + local.gap + ( randomint 11 )
 		}
+		// spawn failsafe: nobody to fight for fsSpawn s (every wave skipped: no entry / no ground) -> force one
+		if( ( waitthread counter_alive ) > 0 ){ local.lastFoe = level.time }
+		if( ( level.time - local.lastFoe ) >= local.fsSpawn && local.remaining > 10 ){
+			local.wave++
+			waitthread counter_force_wave local.wave "COUNTER"
+			local.lastFoe = level.time
+			local.nextwave = level.time + local.gap + ( randomint 11 )
+		}
+		level.coop_counterBeat = level.time
 		local.now = level.time
 		local.dt = local.now - local.last
 		local.last = local.now
@@ -569,6 +657,7 @@ counter_run local.nextlevel:{
 			local.loseT = 0
 			local.remaining = local.remaining - local.dt
 			local.state = "hold"
+			local.lastProg = level.time
 		} else {
 			local.emptyT = local.emptyT + local.dt
 			if( local.emptyT < local.emptyGrace ){
@@ -650,6 +739,14 @@ counter_run local.nextlevel:{
 			}
 		} else {
 			local.dead = 0
+		}
+		// completion failsafe: no clock progress for fsStall s, or the whole hold ran past fsMax s -> it is over
+		if( ( level.time - local.lastProg ) >= local.fsStall ){ local.fsWhy = "no clock progress for " + local.fsStall + "s" }
+		if( ( level.time - local.t0 ) >= local.fsMax ){ local.fsWhy = "hold ran past " + local.fsMax + "s" }
+		if( local.fsWhy != "" ){
+			println ( "^~^~^ COUNTER FAILSAFE complete: " + local.fsWhy + " remaining=" + local.remaining + " waves=" + local.wave + " sent=" + level.coop_counterN + " t=" + level.time )
+			local.remaining = 0
+			break
 		}
 		// early finish: after wave 4, 80 percent of the men sent are dead
 		if( local.wave >= 4 && level.coop_counterN > 0 ){
