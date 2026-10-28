@@ -112,6 +112,8 @@ def_cap:{
 //   checkpoint_boom_w_a +80, w_b -80, e_a -80, e_b +80 (the opposite sign drives the arm into the ground). Both arms of a roadblock are raised
 // together over ~2 s, then connect_paths; lowered together, disconnect_paths first. The stock player clip stays: players never pass.
 def_gates:{
+	if( level.def_gatesInit == 1 ){ end }
+	level.def_gatesInit = 1
 	level.def_bm[1] = $checkpoint_boom_w_a
 	level.def_bm[2] = $checkpoint_boom_w_b
 	level.def_bm[3] = $checkpoint_boom_e_a
@@ -137,8 +139,17 @@ def_gates:{
 
 // raise (open=1) or lower (open=0) BOTH arms of roadblock local.g (1 west, 2 east) together, smoothly over local.secs (at least 2 s)
 def_gate local.g local.open local.secs:{
-	if( level.def_gateOpen[local.g] == local.open ){ end }
 	if( level.def_real != 1 ){ end }
+	//[v1.10.40] user: "these barriers do not open like they should". A wave that asked while the arms were still CLOSING found gateOpen still 1
+	//(it flips at the END of a move), returned at once and spawned its men behind a shut boom while two move threads fought over the angles.
+	//Now a request waits out the running move first, and every open bumps a generation so a stale close never shuts on a newer wave.
+	local.w = 0
+	while( level.def_gateBusy[local.g] == 1 && local.w < 100 ){ wait 0.05; local.w++ }
+	if( local.open == 1 ){
+		if( level.def_gateGen[local.g] == NIL ){ level.def_gateGen[local.g] = 0 }
+		level.def_gateGen[local.g]++
+	}
+	if( level.def_gateOpen[local.g] == local.open ){ end }
 	level.def_gateBusy[local.g] = 1
 	if( local.secs < 2 ){ local.secs = 2 }
 	local.n = int( local.secs * 20 )
@@ -168,6 +179,44 @@ def_gate local.g local.open local.secs:{
 	level.def_gateOpen[local.g] = local.open
 	level.def_gateBusy[local.g] = 0
 	waitthread def_log ( "boom " + local.g + " open=" + local.open )
+}end
+
+// [v1.10.40] user: "these barriers on both sides do not open like they should". The officer's own waves (reinf zone west of the west gate) and the
+// men pulling back after his death walked into SHUT booms - only def_wave opened a gate. This watcher opens a boom while any German is at it
+// (inside 420 u, or up to 1100 u out on the far side) and closes it 6 s after the last one has gone. Runs from the start of the chain.
+def_gate_watch:{
+	waitthread def_gates
+	if( level.def_real != 1 ){ end }
+	local.last[1] = -100
+	local.last[2] = -100
+	while( level.fin_stage < 6 ){
+		wait 1
+		for( local.g = 1; local.g <= 2; local.g++ ){
+			local.gp = level.fd_gate_pos[local.g]
+			local.near = 0
+			for( local.k = 1; local.k < 1024 && local.near == 0; local.k++ ){
+				local.e = getentbyentnum local.k
+				if( local.e == NULL || local.e == NIL ){ continue }
+				if( local.e.classname != "Actor" ){ continue }
+				if( !( local.e.health > 0 ) ){ continue }
+				if( local.e.flags["coop_finAlly"] == 1 ){ continue }
+				local.d = local.e.origin - local.gp
+				local.d[2] = 0
+				local.dl = vector_length local.d
+				if( local.dl < 420 ){ local.near = 1; continue }
+				if( local.dl > 1100 ){ continue }
+				// the far side: west of the west gate, east of the east gate, within the road's width
+				if( local.g == 1 && local.d[0] < 0 && local.d[1] < 500 && local.d[1] > ( 0 - 500 ) ){ local.near = 1 }
+				if( local.g == 2 && local.d[0] > 0 && local.d[1] < 500 && local.d[1] > ( 0 - 500 ) ){ local.near = 1 }
+			}
+			if( local.near == 1 ){
+				local.last[local.g] = level.time
+				if( level.def_gateOpen[local.g] != 1 && level.def_gateBusy[local.g] != 1 ){ thread def_gate local.g 1 1.6 }
+			}else if( level.def_gateOpen[local.g] == 1 && level.def_gateBusy[local.g] != 1 && ( level.time - local.last[local.g] ) > 6 && level.def_wvOpen[local.g] != 1 ){
+				thread def_gate local.g 0 1.6
+			}
+		}
+	}
 }end
 
 // open, hold while the wave walks through, close
@@ -202,7 +251,10 @@ def_wave_late local.wave local.nmen local.delay:{
 }end
 
 def_gate_close_in local.hold local.g:{
+	local.gen = level.def_gateGen[local.g]
 	wait local.hold
+	// a newer wave opened this gate since: its own close_in shuts it later
+	if( level.def_gateGen[local.g] != local.gen ){ end }
 	waitthread def_gate local.g 0 1.6
 }end
 
@@ -624,15 +676,18 @@ def_ht_gate local.v:{
 		local.dl = vector_length local.dd
 		if( local.opened == 0 && local.dl < 1000 ){
 			local.opened = 1
+			level.def_wvOpen[1] = 1
 			thread def_gate 1 1 2
 		}
 		local.vo = local.v.origin
 		if( local.opened == 1 && local.vo[0] > ( local.gp[0] + 220 ) ){
 			wait 6
+			level.def_wvOpen[1] = 0
 			waitthread def_gate 1 0 2
 			break
 		}
 	}
+	level.def_wvOpen[1] = 0
 }end
 
 // position every 2 s from the spawn to the arrival (and the arrival line)
@@ -1366,15 +1421,21 @@ def_commander:{
 	level.fin_stage = 5
 	level.fin_officerGo = 1
 	waitthread coop_mod/finale_m2l3.scr::fin_log "COMMANDER released"
+	//[v1.10.40] user: the officer is at the station from the start (fin_main releases him). Killed before this step: it completes at once.
+	if( level.fin_offDead == 1 ){
+		waitthread coop_mod/finale_m2l3.scr::fin_log "COMMANDER already dead before the step - complete"
+		waitthread coop_mod/finale_m2l3.scr::fin_obj 5 3
+		end
+	}
 	waitthread coop_mod/finale_m2l3.scr::fin_obj 5 2 "x" level.coop_officer_anchor
 	// wait for him to exist (the officer system spawns him within ~10 s); a miss longer than 90 s waives the step
 	local.t = 0
-	while( ( level.coop_officer == NULL || level.coop_officer == NIL || level.coop_officer_alive != 1 ) && local.t < 90 ){
+	while( ( level.coop_officer == NULL || level.coop_officer == NIL || level.coop_officer_alive != 1 ) && local.t < 90 && level.fin_offDead != 1 ){
 		wait 1
 		local.t++
 	}
-	if( level.coop_officer == NULL || level.coop_officer == NIL ){
-		waitthread coop_mod/finale_m2l3.scr::fin_log "COMMANDER never spawned - step waived"
+	if( level.coop_officer == NULL || level.coop_officer == NIL || level.fin_offDead == 1 ){
+		waitthread coop_mod/finale_m2l3.scr::fin_log "COMMANDER never spawned (or already dead) - step waived"
 		waitthread coop_mod/finale_m2l3.scr::fin_obj 5 3
 		end
 	}
@@ -1388,10 +1449,85 @@ def_commander:{
 	}
 	waitthread coop_mod/finale_m2l3.scr::fin_log "COMMANDER dead"
 	waitthread coop_mod/finale_m2l3.scr::fin_obj 5 3
-	// leftovers (escort, wave remnants) leave out of sight, then the gather and prep go on as before
+	// leftovers (escort, wave remnants) withdraw: each runs for the nearest hidden spawn point and is removed only once nobody sees him
+	//[v1.10.40] user: "troops disappear in front of you" - the old second pass (fp_clear 1) removed men in plain view
 	level.coop_reinforcements_active = 0
-	wait 3
-	waitthread coop_mod/finale_m2l3_prep.scr::fp_clear 0
-	wait 4
-	waitthread coop_mod/finale_m2l3_prep.scr::fp_clear 1
+	wait 2
+	waitthread def_withdraw 45
+}end
+
+// officer watch (fin_main): remembers that he died, so the station step does not wait for a man who is already gone
+def_off_watch:{
+	local.t = 0
+	while( level.coop_officer_alive != 1 && local.t < 3600 ){ wait 1; local.t++ }
+	if( level.coop_officer_alive != 1 ){ end }
+	waitthread coop_mod/finale_m2l3.scr::fin_log ( "COMMANDER on the map at " + level.coop_officer.origin )
+	while( level.coop_officer_alive == 1 ){ wait 1 }
+	level.fin_offDead = 1
+	waitthread coop_mod/finale_m2l3.scr::fin_log "COMMANDER killed"
+}end
+
+// the nearest lane spawn point no player can see (fallback: the nearest one)
+def_hidepoint local.from:{
+	local.best = NIL
+	local.bd = 999999
+	local.anyb = NIL
+	local.ad = 999999
+	for( local.l = 1; local.l <= 7; local.l++ ){
+		local.n = waitthread def_lcnt local.l
+		if( local.n == NIL ){ continue }
+		for( local.j = 1; local.j <= local.n; local.j++ ){
+			local.c = waitthread def_lpt local.l local.j
+			if( local.c == NIL ){ continue }
+			local.d = vector_length ( local.c - local.from )
+			if( local.d < local.ad ){ local.ad = local.d; local.anyb = local.c }
+			if( local.d < local.bd ){
+				if( ( waitthread def_seen local.c ) == 0 ){ local.bd = local.d; local.best = local.c }
+			}
+		}
+	}
+	if( local.best == NIL ){ local.best = local.anyb }
+}end local.best
+
+// every enemy left: unseen = removed now; seen = runs for a hidden point, removed the moment he is out of sight. Up to local.secs s.
+def_withdraw local.secs:{
+	local.t0 = level.time
+	local.pass = 0
+	while( ( level.time - local.t0 ) < local.secs ){
+		local.left = 0
+		for( local.k = 1; local.k < 1024; local.k++ ){
+			local.e = getentbyentnum local.k
+			if( local.e == NULL || local.e == NIL ){ continue }
+			if( local.e.flags["coop_isActive"] == 1 || local.e.flags["coop_finAlly"] == 1 ){ continue }
+			if( local.e.flags["coop_waveSrc"] == "alarmsniper" ){ continue }
+			if( !( local.e.health > 0 ) ){ continue }
+			local.m = local.e.model
+			if( local.m == NIL || local.m == "" ){ continue }
+			if( ( waitthread coop_mod/main.scr::containsText local.m "german" 0 ) != 1 ){ continue }
+			if( ( waitthread coop_mod/finale_m2l3_prep.scr::fp_seen ( local.e.origin ) ) != 1 ){
+				if( local.e.fin_wdG != NIL && local.e.fin_wdG != NULL ){ local.e.fin_wdG remove }
+				local.e remove
+				continue
+			}
+			local.left++
+			// re-issue the run every 3 s (a man that got distracted picks it up again)
+			if( local.e.fin_wdT == NIL || ( level.time - local.e.fin_wdT ) > 3 ){
+				local.e.fin_wdT = level.time
+				if( local.e.fin_wdTo == NIL ){ local.e.fin_wdTo = waitthread def_hidepoint local.e.origin }
+				if( local.e.fin_wdTo != NIL ){
+					local.e.flags["coop_retreating"] = 1
+					if( local.e.fin_wdG == NIL ){
+						local.e.fin_wdG = spawn info_notnull
+						local.e.fin_wdG.origin = local.e.fin_wdTo
+					}
+					local.e exec global/runto.scr local.e.fin_wdG
+				}
+			}
+		}
+		if( local.pass == 0 ){ waitthread def_log ( "withdraw: " + local.left + " men in view are pulling back" ) }
+		local.pass++
+		if( local.left == 0 ){ break }
+		wait 0.5
+	}
+	waitthread def_log ( "withdraw over after " + ( level.time - local.t0 ) + " s" )
 }end
