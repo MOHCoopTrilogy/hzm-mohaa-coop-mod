@@ -1,0 +1,593 @@
+//=========================================================================
+// finale_m2l3.scr - HZM coop NORWAY FINALE for m2l3 "Escape from Trondheim" (branch norway-finale-next, 2026-10-25;
+// docs/proposals/kickoff_2026-10-18/norway_finale_1025/DESIGN.md)
+//
+// COOP only (the map script threads fin_main when level.gametype != 0; single player keeps the vanilla train hand-off).
+//
+//   1 find the demolition charges (crates room)           hold-USE kit
+//   2 plant a charge in every comms room  [k of N]        hold-USE, charges stay ARMED until the cutscene
+//   3 rig the giant fuel tanks in the hangar [k of N]     hold-USE
+//   4 hold the station (finale_m2l3_def.scr)              5:00 clock, waves, snipers, roadblocks, halftrack
+//   5 board the train                                     train waits for the last living player (cap 120 s)
+//   6 cutscene (finale_m2l3_cine.scr) then missioncomplete
+//
+// HUD: side lines 3..5 of the objectives panel (objectives.scr::coop_obj_push), same lines objx.scr uses on the other maps
+// (objx is not armed on m2l3: no entry in objx_points). line 3 = main step, line 4 = plants, line 5 = tanks.
+// Reuses (public helpers, no edits): objx2.scr::ox2_holduse, coop_counter.scr::counter_*, feed.scr, objectives.scr.
+//
+//   coop_fin 0/1             master switch (default 1)
+//   coop_finDebug 0/1        greppable ^~^~^ FIN lines (default 1)
+//   coop_finShow 1           TEST: spawn every placement marker at once (stills)
+//   coop_finFailsafe 600     seconds without progress before steps 1-3 are waived
+//=========================================================================
+
+fin_log local.txt:{
+	if( getcvar( "coop_finDebug" ) != "0" ){ println( "^~^~^ FIN " + local.txt ) }
+}end
+
+
+// ---- PRIMARY objectives (global/objectives.scr::add_objectives, the recipe of maps/m3l1a/coopified.scr) ---------------------------
+// slots 1..8 = the chain: 1 explosives, 2 comms charges [n/5], 3 fuel tanks [n/6], 4 reach the station, 5 defend, 6 board the train.
+// status 2 = in progress (compass marker via current_objectives, which re-reads the location on every call), 3 = completed (a completed slot is never reused).
+// ONE SOURCE OF TRUTH for every objective wording (user 2026-10-27: on-screen text must match the objective menu tit for tat): the objectives list, the compass marker and the
+// New objective / Objective complete feed lines are ALL built from fin_otext, never from a string typed at a call site (the tx argument of fin_obj is ignored on purpose).
+fin_otext local.slot:{
+	local.t = ""
+	if( local.slot == 1 ){ local.t = "Retrieve the explosives from the crates room" }
+	if( local.slot == 2 ){
+		local.have = level.fin_plN
+		if( local.have == NIL ){ local.have = 0 }
+		local.t = "Plant charges on the comms equipment [" + local.have + "/" + level.fd_pl_n + "]"
+	}
+	if( local.slot == 3 ){
+		local.have = level.fin_tkN
+		if( local.have == NIL ){ local.have = 0 }
+		local.t = "Plant charges on the fuel tanks [" + local.have + "/" + level.fd_tc_n + "]"
+	}
+	if( local.slot == 4 ){ local.t = "Reach the railway station" }
+	if( local.slot == 5 ){ local.t = "Kill the station commander" }
+	if( local.slot == 6 ){ local.t = "Prepare the station defences" }
+	if( local.slot == 7 ){ local.t = "Defend " + level.fd_zone_name + " until the train arrives" }
+	if( local.slot == 8 ){ local.t = "Board the train" }
+}end local.t
+
+fin_obj local.slot local.st local.tx local.loc:{
+	local.txt = waitthread fin_otext local.slot
+	if( local.st == 3 ){
+		if( level.fin_oDone[local.slot] == 1 ){ end }
+		level.fin_oDone[local.slot] = 1
+		// the list must read the FINAL count ([5/5]) when it is marked complete
+		if( level.fin_oLoc[local.slot] != NIL ){
+			waitthread global/objectives.scr::add_objectives local.slot 2 local.txt level.fin_oLoc[local.slot]
+		}
+		waitthread global/objectives.scr::add_objectives local.slot 3
+		waitthread fin_feed ( "fin_odone_" + local.slot ) ( "Objective complete: " + local.txt )
+		waitthread fin_log ( "OBJ " + local.slot + " complete: " + local.txt )
+		end
+	}
+	level.fin_oLoc[local.slot] = local.loc
+	waitthread global/objectives.scr::add_objectives local.slot local.st local.txt local.loc
+	waitthread global/objectives.scr::current_objectives local.slot
+	if( level.fin_oShown[local.slot] != 1 ){
+		level.fin_oShown[local.slot] = 1
+		exec coop_mod/replace.scr::playsound objective_text
+		waitthread fin_feed ( "fin_onew_" + local.slot ) ( "New objective: " + local.txt )
+		waitthread fin_log ( "OBJ " + local.slot + " new: " + local.txt )
+	}
+}end
+
+// the nearest not-yet-planted point (to any living player) of a point set: kind 1 comms charges, 2 tank charges; returns its index (0 = none left)
+fin_nearest local.kind:{
+	local.best = 0
+	local.bd = 99999999
+	local.n = level.fd_pl_n
+	if( local.kind == 2 ){ local.n = level.fd_tc_n }
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		if( local.kind == 1 && level.fin_plDone[local.i] == 1 ){ continue }
+		if( local.kind == 2 && level.fin_tcDone[local.i] == 1 ){ continue }
+		local.pt = level.fd_pl_pos[local.i]
+		if( local.kind == 2 ){ local.pt = level.fd_tc_pos[local.i] }
+		for( local.q = 1; local.q <= $player.size; local.q++ ){
+			local.p = $player[local.q]
+			if( local.p == NULL || local.p == NIL ){ continue }
+			if( local.p.flags["coop_isActive"] != 1 ){ continue }
+			if( local.p.dmteam == "spectator" ){ continue }
+			if( !isAlive local.p ){ continue }
+			local.d = vector_length ( local.p.origin - local.pt )
+			if( local.d < local.bd ){ local.bd = local.d; local.best = local.i }
+		}
+	}
+	if( local.best == 0 ){
+		// nobody alive: the first unplanted one
+		for( local.i = 1; local.i <= local.n; local.i++ ){
+			if( local.kind == 1 && level.fin_plDone[local.i] != 1 ){ local.best = local.i; break }
+			if( local.kind == 2 && level.fin_tcDone[local.i] != 1 ){ local.best = local.i; break }
+		}
+	}
+}end local.best
+
+// slot 2 / 3 text + compass marker on the nearest remaining charge point; re-published only when the text or the nearest point changes
+fin_charge_obj local.kind:{
+	local.slot = 2
+	local.have = level.fin_plN
+	local.tot = level.fd_pl_n
+	local.txt = "Plant charges on the comms equipment"
+	if( local.kind == 2 ){
+		local.slot = 3
+		local.have = level.fin_tkN
+		local.tot = level.fd_tc_n
+		local.txt = "Plant charges on the fuel tanks"
+	}
+	if( local.have >= local.tot ){
+		waitthread fin_obj local.slot 3
+		end
+	}
+	local.nr = waitthread fin_nearest local.kind
+	local.loc = level.fd_pl_pos[local.nr]
+	if( local.kind == 2 ){ local.loc = level.fd_tc_pos[local.nr] }
+	level.fin_navCur[local.kind] = local.nr
+	waitthread fin_obj local.slot 2 ( local.txt + " [" + local.have + "/" + local.tot + "]" ) local.loc
+}end
+
+fin_charge_nav local.kind:{
+	while( 1 ){
+		wait 2.5
+		if( local.kind == 1 && level.fin_plN >= level.fd_pl_n ){ end }
+		if( local.kind == 2 && level.fin_tkN >= level.fd_tc_n ){ end }
+		local.nr = waitthread fin_nearest local.kind
+		if( local.nr != level.fin_navCur[local.kind] ){ waitthread fin_charge_obj local.kind }
+	}
+}end
+
+fin_feed local.key local.txt:{
+	waitthread coop_mod/feed.scr::feed_all 1 local.key local.txt
+}end
+
+
+// ---- a prop at a spot, settled on the floor -----------------------------
+fin_prop local.model local.pos local.yaw local.scale:{
+	local.e = spawn script_model
+	local.e model local.model
+	local.e.origin = local.pos + ( 0 0 6 )
+	wait 0.1
+	local.e droptofloor
+	local.e.angles = ( 0 local.yaw 0 )
+	if( local.scale > 0 ){ local.e.scale = local.scale }
+	//[v1.10.38] user: invisible wall at the fuel-tank room door. A scaled script_model keeps its BASE (full-size) bbox -
+	//engine setScale never touches r.mins/r.maxs (blueprint.scr / buildmode.scr bug-829 recipe) - so the three 0.4 fuel tanks
+	//were small to the eye but full-size solid walls across the room. Shrink the hull to the visible size.
+	if( local.scale > 0 && local.scale != 1 ){
+		waitframe
+		local.mn = local.e.getmins
+		local.mx = local.e.getmaxs
+		local.mn = local.mn * local.scale
+		local.mx = local.mx * local.scale
+		if( local.mx[2] - local.mn[2] > 0 ){ local.e setsize local.mn local.mx }
+	}
+	level.fin_lastProp = local.e
+	waitthread fin_log ( "PROP " + local.model + " org=" + local.e.origin )
+}end local.e
+
+// a pulsing "plant here" marker
+fin_marker local.pos local.up:{
+	local.m = spawn script_model
+	local.m model "models/items/pulse_explosive.tik"
+	local.m.origin = local.pos + ( 0 0 local.up )
+	local.m notsolid
+	local.m anim start
+}end local.m
+
+
+// ---- entry --------------------------------------------------------------
+fin_main:{
+	println ( "^~^~^ FIN main enter gt=" + level.gametype + " cine=" + getcvar( "coop_finCine" ) + " fin=" + getcvar( "coop_fin" ) )
+	if( level.gametype == 0 ){ end }
+	if( getcvar( "coop_fin" ) == "0" ){ end }
+	if( level.fin_ran == 1 ){ end }
+	level.fin_ran = 1
+	if( getcvar( "coop_finCine" ) == "1" ){ println "^~^~^ FIN coop_finCine armed: the ending cutscene starts as soon as the first player has spawned" }
+	level.coop_noCounter = 1
+	waitthread coop_mod/replace.scr::waitForPlayer
+	if( getcvar( "coop_finCine" ) == "1" ){ iprintlnbold "Skipping to the ending..." }else{ wait 2 }
+	waitthread coop_mod/finale_m2l3_data.scr::fd_load
+	// the vanilla train recipe: car, door and loco stay hidden until the finale brings the train in
+	$choochootraindoor hide
+	$choochootrain hide
+	$trainfront hide
+	// hidden is not enough: the parked brush car stays SOLID where the editor put it and lifts anyone spawned inside it up onto its roof (z 32, 544 u above the rails) - the vanilla arrival does the same notsolid
+	$choochootrain notsolid
+	$trainfront notsolid
+	$choochootraindoor notsolid
+	$choochootraindoor bind $choochootrain
+	$trainfront bind $choochootrain
+	if( getcvar( "coop_finShow" ) == "2" ){
+		thread coop_mod/finale_m2l3_def.scr::def_main
+		end
+	}
+	// coop_finCine 1 (console, BEFORE the map loads: set coop_finCine 1 / ui_startdmmap 2): skip straight to the explosion cutscene and the normal hand-off. The cvar resets itself.
+	if( getcvar( "coop_finCine" ) == "1" ){
+		setcvar "coop_finCine" "0"
+		level.fin_plN = level.fd_pl_n
+		level.fin_tkN = level.fd_tc_n
+		level.fin_stage = 6
+		waitthread fin_log "coop_finCine: straight to the ending cutscene (cvar reset to 0)"
+		$choochootrain show
+		$trainfront show
+		$choochootraindoor show
+		wait 1
+		thread coop_mod/finale_m2l3_cine.scr::cin_main
+		end
+	}
+	thread coop_mod/finale_m2l3_def.scr::def_perch_clear
+	thread coop_mod/finale_m2l3_def.scr::def_sn_pre
+	thread coop_mod/finale_m2l3_prep.scr::fp_supply
+	level.fin_stage = 1
+	level.fin_kit = 0
+	level.fin_plN = 0
+	level.fin_tkN = 0
+	level.fin_t0 = level.time
+	level.fin_lastProg = level.time
+	waitthread fin_log ( "armed plants=" + level.fd_pl_n + " tanks=" + level.fd_tk_n + " tankcharges=" + level.fd_tc_n + " t=" + level.time )
+	if( getcvar( "coop_finPieceTest" ) == "1" ){ thread coop_mod/finale_m2l3_cine.scr::cin_piece_test; end }
+	if( getcvar( "coop_finSkip" ) == "1" ){
+		level.fin_stage = 3
+		level.fin_plN = level.fd_pl_n
+		level.fin_tkN = level.fd_tc_n
+		thread coop_mod/finale_m2l3_def.scr::def_main
+		end
+	}
+	if( getcvar( "coop_finShow" ) == "1" ){ thread fin_show }
+	waitthread fin_obj 1 2 "Retrieve the explosives from the crates room" level.fd_kit_pos
+	exec coop_mod/replace.scr::playsound objective_text
+	thread fin_failsafe
+	waitthread fin_kit_run
+	waitthread fin_obj 1 3
+	level.fin_stage = 2
+	thread fin_pressure
+	waitthread fin_plants_start
+	while( level.fin_plN < level.fd_pl_n ){ wait 1 }
+	waitthread fin_charge_obj 1
+	exec coop_mod/replace.scr::playsound objective_text
+	waitthread fin_tanks_start
+	while( level.fin_tkN < level.fd_tc_n ){ wait 1 }
+	waitthread fin_charge_obj 2
+	level.fin_stage = 3
+	waitthread fin_log ( "RIGGED t=" + level.time )
+	// stage 4 onward lives in finale_m2l3_def.scr
+	if( getcvar( "coop_finStop" ) != "1" ){ thread coop_mod/finale_m2l3_def.scr::def_main }
+}end
+
+
+// TEST: every marker visible at once (placement stills)
+fin_show:{
+	local.k = waitthread fin_prop level.fd_kit_model level.fd_kit_pos level.fd_kit_yaw 0
+	waitthread fin_marker level.fd_kit_pos 34
+	for( local.i = 1; local.i <= level.fd_pl_n; local.i++ ){
+		waitthread fin_marker level.fd_pl_pos[local.i] 14
+	}
+	for( local.i = 1; local.i <= level.fd_tk_n; local.i++ ){
+		local.t = waitthread fin_prop "models/static/fuel_tanks.tik" level.fd_tk_pos[local.i] level.fd_tk_yaw[local.i] level.fd_tk_scale[local.i]
+	}
+	for( local.i = 1; local.i <= level.fd_tc_n; local.i++ ){
+		waitthread fin_marker level.fd_tc_pos[local.i] 14
+	}
+}end
+
+
+// one-shot failsafe: steps 1-3 never soft-lock the map (waived with a feed line after coop_finFailsafe s of no progress)
+fin_failsafe:{
+	local.fs = 600
+	if( getcvar( "coop_finFailsafe" ) != "" ){ local.fs = int( getcvar( "coop_finFailsafe" ) ) }
+	if( local.fs < 60 ){ local.fs = 60 }
+	while( level.fin_stage < 3 ){
+		wait 2
+		if( ( level.time - level.fin_lastProg ) >= local.fs ){
+			waitthread fin_log ( "FAILSAFE: no progress for " + local.fs + "s at stage " + level.fin_stage + " - waiving" )
+			if( level.fin_stage == 1 ){ level.fin_kit = 1; level.fin_kitWaive = 1 }
+			level.fin_plN = level.fd_pl_n
+			level.fin_tkN = level.fd_tc_n
+			level.objx_huStop["fink"] = 1
+			for( local.i = 1; local.i <= level.fd_pl_n; local.i++ ){ level.objx_huStop["finpl" + local.i] = 1 }
+			for( local.i = 1; local.i <= level.fd_tc_n; local.i++ ){ level.objx_huStop["fintc" + local.i] = 1 }
+			level.fin_lastProg = level.time
+		}
+	}
+}end
+
+
+//=========================================================================
+// 1 - the kit
+//=========================================================================
+fin_kit_run:{
+	local.pos = level.fd_kit_pos
+	local.k = waitthread fin_prop level.fd_kit_model local.pos level.fd_kit_yaw 0
+	// ACTUAL explosives on the crate (m1l2a: the stock models/items/explosive.tik bundles; taken with pickup_explosives + the "explosive" inventory icon). No pulse marker here:
+	// models/items/pulse_explosive.tik is a red translucent column, which read as a debug beam behind the crate (user 2026-10-27).
+	for( local.bi = 1; local.bi <= 3; local.bi++ ){
+		local.bw = spawn script_model
+		local.bw model "models/items/explosive.tik"
+		local.ox = ( ( local.bi - 2 ) * 13 )
+		local.oy = ( ( local.bi - ( int( local.bi / 2 ) * 2 ) ) * 8 ) - 4
+		local.oz = local.pos[2] + 36
+		local.opx = local.pos[0] + local.ox
+		local.opy = local.pos[1] + local.oy
+		local.bw.origin = ( local.opx local.opy local.oz )
+		local.bya = local.bi * 47
+		local.bw.angles = ( 0 local.bya 0 )
+		local.bw notsolid
+		level.fin_kitBundle[local.bi] = local.bw
+	}
+	local.m = NULL
+	waitthread fin_feed "fin_kit_hint" ( "Find " + level.fd_kit_label + " - hold Use to take them" )
+	level.objx_huStop["fink"] = 0
+	local.hp = local.pos + ( 0 0 30 )
+	local.who = NULL
+	while( local.who == NULL && level.fin_kit != 1 ){
+		local.who = waitthread coop_mod/objx2.scr::ox2_holduse local.hp 140 1.2 "charge" "finkit" "fink"
+		if( local.who == NULL ){ wait 1 }
+	}
+	if( local.k != NULL ){ local.k remove }
+	for( local.bi = 1; local.bi <= 3; local.bi++ ){
+		if( level.fin_kitBundle[local.bi] != NULL && level.fin_kitBundle[local.bi] != NIL ){ level.fin_kitBundle[local.bi] remove }
+	}
+	level.fin_kit = 1
+	level.fin_lastProg = level.time
+	local.wn = "a soldier"
+	if( local.who != NULL && local.who != NIL ){ local.wn = local.who.netname }
+	waitthread fin_log ( "KIT taken by " + local.wn + " t=" + level.time )
+	waitthread fin_feed "fin_kit_got" ( local.wn + " has the demolition charges" )
+	exec coop_mod/replace.scr::playsound pickup_explosives
+	waitthread global/items.scr::add_item "explosive"	// the explosive inventory icon, exactly as maps/m1l2a.scr::gotexplosives
+}end
+
+
+//=========================================================================
+// 2 - plants (one watcher per room), charges stay armed
+//=========================================================================
+fin_plants_start:{
+	waitthread fin_charge_obj 1
+	for( local.i = 1; local.i <= level.fd_pl_n; local.i++ ){
+		thread fin_plant_watch local.i
+	}
+	thread fin_charge_nav 1
+}end
+
+// fin_stick pos kind: finds the device surface beside a plant point and returns the charge ORIGIN flush against it (back face on the hit surface, chest height); level.fin_stYaw = the yaw that
+// faces the charge away from the surface, level.fin_stGap = the measured gap after placement (0-2 u expected), level.fin_stHit = 1 when a surface was found.
+// kind 1 (comms cabinets): rays at chest height above the floor so a low desk is missed and the tall metal device is hit; kind 2 (tank shells): rays at the plant height.
+// Four axis directions first, then the four diagonals; nothing hit = the data point is kept and the miss is logged.
+// the whole footprint of the bundle (14 x 10 u back face) must rest on the surface: a ray from each of the four back-face corners toward the surface may not travel more than 3.5 u more than
+// the 7 u half depth (so nothing hangs over an edge, nothing is cut in half by a corner). Returns 1 when all four corners touch.
+fin_supported local.out local.bd:{
+	local.b0 = local.bd[0]
+	local.b1 = local.bd[1]
+	local.nb1 = 0 - local.b1
+	local.pv = ( local.nb1 local.b0 0 )
+	local.ok = 1
+	level.fin_stWorst = 0
+	for( local.ci = 1; local.ci <= 4; local.ci++ ){
+		local.sa = 8
+		local.sz = 5
+		if( local.ci == 2 || local.ci == 4 ){ local.sa = 0 - 8 }
+		if( local.ci == 3 || local.ci == 4 ){ local.sz = 0 - 5 }
+		local.cs = local.out + ( vector_scale local.pv local.sa )
+		local.cs[2] = local.out[2] + local.sz
+		local.ce = local.cs + ( vector_scale local.bd 24 )
+		local.ct = traced local.cs local.ce 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		local.dd = ( local.ct["fraction"] * 24 ) - 7
+		if( local.dd > level.fin_stWorst ){ level.fin_stWorst = local.dd }
+		if( local.ct["fraction"] >= 1.0 || local.dd > 3.5 ){ local.ok = 0 }
+	}
+}end local.ok
+
+fin_stick local.pos local.kind:{
+	local.hp = local.pos + ( 0 0 8 )
+	local.hq = local.pos - ( 0 0 400 )
+	local.ft = traced local.hp local.hq 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+	local.fz = local.pos[2] - 40
+	if( local.ft["fraction"] < 1.0 ){
+		local.fe = local.ft["endpos"]
+		local.fz = local.fe[2]
+	}
+	local.hn = 3
+	for( local.hi = 1; local.hi <= 3; local.hi++ ){
+		local.hz = local.pos[2]
+		if( local.kind == 1 ){
+			if( local.hi == 1 ){ local.hz = local.fz + 64 }
+			if( local.hi == 2 ){ local.hz = local.fz + 50 }
+			if( local.hi == 3 ){ local.hz = local.fz + 84 }
+		}else{
+			if( local.hi == 2 ){ local.hz = local.pos[2] + 30 }
+			if( local.hi == 3 ){ local.hz = local.pos[2] - 30 }
+		}
+		local.bf = 2.0
+		local.bd = ( 0 0 0 )
+		for( local.di = 1; local.di <= 8; local.di++ ){
+			local.dx = 0
+			local.dy = 0
+			if( local.di == 1 ){ local.dx = 1 }
+			if( local.di == 2 ){ local.dx = 0 - 1 }
+			if( local.di == 3 ){ local.dy = 1 }
+			if( local.di == 4 ){ local.dy = 0 - 1 }
+			if( local.di == 5 ){ local.dx = 0.7071; local.dy = 0.7071 }
+			if( local.di == 6 ){ local.dx = 0 - 0.7071; local.dy = 0.7071 }
+			if( local.di == 7 ){ local.dx = 0.7071; local.dy = 0 - 0.7071 }
+			if( local.di == 8 ){ local.dx = 0 - 0.7071; local.dy = 0 - 0.7071 }
+			local.px0 = local.pos[0]
+			local.py0 = local.pos[1]
+			local.rs = ( local.px0 local.py0 local.hz )
+			local.rdv = ( local.dx local.dy 0 )
+			local.re = local.rs + ( vector_scale local.rdv 140 )
+			local.tr = traced local.rs local.re 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+			if( local.tr["startSolid"] != 1 && local.tr["fraction"] < local.bf && local.tr["fraction"] > 0.01 ){
+				local.bf = local.tr["fraction"]
+				local.bd = local.rdv
+				local.bp = local.tr["endpos"]
+			}
+		}
+		if( local.bf < 1.0 ){
+			// the yaw that faces away from the surface
+			local.yw = 0
+			if( local.bd[0] > 0.5 ){ local.yw = 180 }
+			if( local.bd[0] < 0 - 0.5 ){ local.yw = 0 }
+			if( local.bd[1] > 0.5 ){ local.yw = 270 }
+			if( local.bd[1] < 0 - 0.5 ){ local.yw = 90 }
+			local.b0 = local.bd[0]
+			local.b1 = local.bd[1]
+			local.nb1 = 0 - local.b1
+			local.slv = ( local.nb1 local.b0 0 )
+			// slide along the face (0, +-10 ... +-40 u) until all four back-face corners touch the SAME surface
+			for( local.si = 1; local.si <= 9; local.si++ ){
+				local.sl = 0
+				if( local.si == 2 ){ local.sl = 10 }
+				if( local.si == 3 ){ local.sl = 0 - 10 }
+				if( local.si == 4 ){ local.sl = 20 }
+				if( local.si == 5 ){ local.sl = 0 - 20 }
+				if( local.si == 6 ){ local.sl = 30 }
+				if( local.si == 7 ){ local.sl = 0 - 30 }
+				if( local.si == 8 ){ local.sl = 40 }
+				if( local.si == 9 ){ local.sl = 0 - 40 }
+				local.sx = local.pos[0]
+				local.sy = local.pos[1]
+				local.rs2 = ( local.sx local.sy local.hz ) + ( vector_scale local.slv local.sl )
+				local.re2 = local.rs2 + ( vector_scale local.bd 140 )
+				local.tr2 = traced local.rs2 local.re2 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+				if( local.tr2["startSolid"] == 1 || local.tr2["fraction"] >= 1.0 ){ continue }
+				local.bp2 = local.tr2["endpos"]
+				local.out = local.bp2 - ( vector_scale local.bd 7 )
+				local.out[2] = local.hz - 4
+				local.sup = waitthread fin_supported local.out local.bd
+				level.fin_stSup = local.sup
+				level.fin_stHit = 1
+				level.fin_stYaw = local.yw
+				level.fin_stDist = local.tr2["fraction"] * 140
+				level.fin_stGap = level.fin_stWorst
+				if( local.sup == 1 ){ end local.out }
+				if( local.fbSet != 1 ){
+					local.fbSet = 1
+					local.fbOut = local.out
+					local.fbYaw = local.yw
+					local.fbGap = level.fin_stWorst
+				}
+			}
+		}
+	}
+	if( local.fbSet == 1 ){
+		level.fin_stHit = 1
+		level.fin_stYaw = local.fbYaw
+		level.fin_stGap = local.fbGap
+		level.fin_stSup = 0
+		end local.fbOut
+	}
+	level.fin_stHit = 0
+	level.fin_stYaw = 0
+	level.fin_stGap = 999
+	level.fin_stSup = 0
+}end local.pos
+
+// a charge sits ON the equipment (level.fd_pl_pos is the point on its standing face); the hold-USE ring is local to that point
+fin_plant_watch local.i:{
+	local.pos0 = level.fd_pl_pos[local.i]
+	local.pos = waitthread fin_stick local.pos0 1
+	level.fin_plYaw[local.i] = level.fin_stYaw
+	waitthread fin_log ( "STICK comms " + local.i + " hit=" + level.fin_stHit + " gap=" + level.fin_stGap + " supported=" + level.fin_stSup + " hitdist=" + level.fin_stDist + " worst=" + level.fin_stWorst + " at " + local.pos + " (data point " + local.pos0 + ")" )
+	level.fd_pl_pos[local.i] = local.pos
+	local.tok = "finpl" + local.i
+	level.objx_huStop[local.tok] = 0
+	local.mk = waitthread fin_marker local.pos 14
+	local.who = NULL
+	while( local.who == NULL && level.fin_plN < level.fd_pl_n ){
+		local.who = waitthread coop_mod/objx2.scr::ox2_holduse local.pos 80 4 "charge" "finplant" local.tok
+		if( local.who == NULL ){ wait 1 }
+	}
+	if( local.mk != NULL ){ local.mk remove }
+	if( local.who == NULL || local.who == NIL ){ end }
+	local.wn = local.who.netname
+	level.fin_plN++
+	level.fin_lastProg = level.time
+	// the planted charge: silent (no countdown tick), on the equipment
+	local.ch = spawn script_model
+	local.ch model "models/items/explosive.tik"
+	local.ch.origin = local.pos
+	local.ch.angles = ( 0 level.fin_plYaw[local.i] 0 )
+	local.ch notsolid
+	local.ch playsound plantbomb
+	level.fin_ch[level.fin_plN] = local.ch
+	level.fin_chPos[level.fin_plN] = local.pos
+	waitthread fin_log ( "PLANT " + level.fin_plN + "/" + level.fd_pl_n + " point " + local.i + " (" + level.fd_pl_label[local.i] + ") by " + local.wn + " t=" + level.time )
+	waitthread fin_feed ( "fin_pl_" + local.i ) ( local.wn + " planted a charge on " + level.fd_pl_label[local.i] )
+	level.fin_plDone[local.i] = 1
+	waitthread fin_charge_obj 1
+}end
+
+
+// the first plant alerts the garrison: a corridor wave every ~45 s until every plant and tank charge is in
+fin_pressure:{
+	while( level.fin_plN < 1 && level.fin_tkN < 1 ){ wait 1 }
+	waitthread fin_feed "fin_alert" "The charges have alerted the garrison - they are coming"
+	local.n = 0
+	local.next = level.time + 8
+	while( level.fin_plN < level.fd_pl_n || level.fin_tkN < level.fd_tc_n ){
+		wait 2
+		if( level.time >= local.next ){
+			local.n++
+			local.made = waitthread coop_mod/coop_counter.scr::counter_wave local.n
+			waitthread fin_log ( "PRESSURE wave " + local.n + " made=" + local.made + " alive=" + ( waitthread coop_mod/coop_counter.scr::counter_alive ) )
+			local.next = level.time + 45 + ( randomint 11 )
+		}
+	}
+}end
+
+
+//=========================================================================
+// 3 - the giant fuel tanks
+//=========================================================================
+fin_tanks_start:{
+	waitthread fin_charge_obj 2
+	for( local.i = 1; local.i <= level.fd_tk_n; local.i++ ){
+		thread fin_tank_prop local.i
+	}
+	for( local.i = 1; local.i <= level.fd_tc_n; local.i++ ){
+		thread fin_tank_charge local.i
+	}
+	thread fin_charge_nav 2
+}end
+
+fin_tank_prop local.i:{
+	local.t = waitthread fin_prop "models/static/fuel_tanks.tik" level.fd_tk_pos[local.i] level.fd_tk_yaw[local.i] level.fd_tk_scale[local.i]
+	level.fin_tank[local.i] = local.t
+}end
+
+// each tank carries several charges (valves / pipework), every one its own hold-USE point
+fin_tank_charge local.c:{
+	wait 0.6
+	local.pos0 = level.fd_tc_pos[local.c]
+	local.pos = waitthread fin_stick local.pos0 2
+	level.fin_tcYaw[local.c] = level.fin_stYaw
+	waitthread fin_log ( "STICK tank " + local.c + " hit=" + level.fin_stHit + " gap=" + level.fin_stGap + " supported=" + level.fin_stSup + " hitdist=" + level.fin_stDist + " worst=" + level.fin_stWorst + " at " + local.pos + " (data point " + local.pos0 + ")" )
+	level.fd_tc_pos[local.c] = local.pos
+	local.tok = "fintc" + local.c
+	level.objx_huStop[local.tok] = 0
+	local.mk = waitthread fin_marker local.pos 14
+	local.who = NULL
+	while( local.who == NULL && level.fin_tkN < level.fd_tc_n ){
+		local.who = waitthread coop_mod/objx2.scr::ox2_holduse local.pos 90 5 "charge" "fintank" local.tok
+		if( local.who == NULL ){ wait 1 }
+	}
+	if( local.mk != NULL ){ local.mk remove }
+	if( local.who == NULL || local.who == NIL ){ end }
+	local.wn = local.who.netname
+	level.fin_tkN++
+	level.fin_lastProg = level.time
+	local.ch = spawn script_model
+	local.ch model "models/items/explosive.tik"
+	local.ch.origin = local.pos
+	local.ch.angles = ( 0 level.fin_tcYaw[local.c] 0 )
+	local.ch notsolid
+	local.ch playsound plantbomb
+	level.fin_ch[10 + level.fin_tkN] = local.ch
+	waitthread fin_log ( "TANK " + level.fin_tkN + "/" + level.fd_tc_n + " charge " + local.c + " (" + level.fd_tc_label[local.c] + ") by " + local.wn + " t=" + level.time )
+	waitthread fin_feed ( "fin_tk_" + local.c ) ( local.wn + " rigged " + level.fd_tc_label[local.c] )
+	level.fin_tcDone[local.c] = 1
+	waitthread fin_charge_obj 2
+}end
