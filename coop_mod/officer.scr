@@ -1669,12 +1669,48 @@ coop_call_reinforcements:{
 		local.fdi++
 	}
 
+	//[m2l2c 2026-10-26] per-map hook (flag set by that map's objectives module): reinforcements enter out of sight and run TO the officer.
+	//Returns 1 when it dispatched the wave; every other map has the flag NIL and keeps the code below unchanged.
+	if( level.coop_officer_wavehook == 1 ){
+		if( ( waitthread coop_mod/objx_m2l2c.scr::m2_officer_wave local.r local.opos local.spawn_pos ) == 1 ){
+			waitthread coop_mod/feed.scr::feed_all 0 "w_inf" "Enemy wave: reinforcements are rushing to the officer"
+			end
+		}
+	}
 	//[airealism S1] plan an entry nobody can see and a man can walk from (reinf.scr). Types 0/1/3/6 only: the sniper,
 	//dogs and the air strikes place themselves. Maps that force the authored zone keep it. NIL = authored zone, as before.
 	if( local.r == 0 || local.r == 1 || local.r == 3 || local.r == 6 ){
 		if( getcvar( "coop_reinfSmart" ) != "0" && getcvar( "coop_reinfEntry" ) != "0" && level.coop_officer_waves_at_zone != 1 ){
-			local.rnfEnt = waitthread coop_mod/reinf.scr::rnf_entry local.spawn_pos
-			if( local.rnfEnt != NIL ){ local.spawn_pos = local.rnfEnt }
+			//[2026-10-26 user rule, all maps] never spawn where a player can see it: nearest-hidden entry with a path to the officer; none now -> wait 5 s and retry
+			//(up to 2 min), and the authored zone is used only when nobody can see it. Otherwise the wave is dropped, not placed in view.
+			local.rtry = 0
+			local.rnfEnt = NIL
+			while( local.rtry < 24 ){
+				local.rnfEnt = waitthread coop_mod/reinf.scr::rnf_entry local.spawn_pos local.opos
+				if( local.rnfEnt != NIL ){ break }
+				if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.spawn_pos ) == 1 ){ break }
+				local.rtry++
+				wait 5
+			}
+			if( local.rnfEnt != NIL ){
+				local.spawn_pos = local.rnfEnt
+			} else if( local.rtry >= 24 ){
+				println( "^~^~^ OFFICER wave " + local.r + " dropped: no hidden spawn point in 120 s (visible=1 everywhere)" )
+				end
+			}
+			println( "^~^~^ OFFICER wave " + local.r + " spawn=" + local.spawn_pos + " visible=" + ( 1 - ( waitthread coop_mod/reinf.scr::rnf_unseen local.spawn_pos ) ) + " retries=" + local.rtry )
+		} else if( local.r == 0 || local.r == 1 || local.r == 3 || local.r == 6 ){
+			// maps that force the authored zone (coop_officer_waves_at_zone): same rule - wait (up to 2 min) until nobody can see it, else drop the wave
+			local.rtry = 0
+			while( local.rtry < 24 && ( waitthread coop_mod/reinf.scr::rnf_unseen local.spawn_pos ) != 1 ){
+				local.rtry++
+				wait 5
+			}
+			if( local.rtry >= 24 ){
+				println( "^~^~^ OFFICER wave " + local.r + " dropped: authored zone seen for 120 s" )
+				end
+			}
+			println( "^~^~^ OFFICER wave " + local.r + " spawn=" + local.spawn_pos + " (authored zone) visible=" + ( 1 - ( waitthread coop_mod/reinf.scr::rnf_unseen local.spawn_pos ) ) + " retries=" + local.rtry )
 		}
 	}
 	//[mgteam] the Wehrmacht / Elite call may bring the MG42 team instead (reinf_mg.scr): it covers the officer, or his radio once he is dead
@@ -1718,6 +1754,161 @@ coop_call_reinforcements:{
 	if( local.r == 7 ){
 		waitthread coop_mod/feed.scr::feed_all 0 "w_dogs" "Enemy wave: attack dogs are hunting you"
 		thread coop_spawn_dogs local.spawn_pos
+	}
+	//[2026-10-26 user rule, all maps] every on-foot reinforcement runs to a ring round the OFFICER first, then fights (coop_reinfRoute 0 = off)
+	if( local.r == 0 || local.r == 1 || local.r == 3 || local.r == 6 ){
+		if( getcvar( "coop_reinfRoute" ) != "0" ){ thread coop_reinf_route local.spawn_pos local.opos }
+	}
+}end
+
+
+// collects the men a wave just spawned (reinf class, near the spawn point, not yet routed) and sends each to his own slot on a ring round the officer
+coop_reinf_route local.sp local.opos:{
+	if( level.coop_reinfWaveN == NIL ){ level.coop_reinfWaveN = 0 }
+	level.coop_reinfWaveN = level.coop_reinfWaveN + 1
+	local.w = level.coop_reinfWaveN
+	local.idx = 0
+	for( local.sweep = 0; local.sweep < 3; local.sweep++ ){
+		wait 2
+		local.arr = level.coop_actorArray["german"]
+		if( local.arr == NIL ){ continue }
+		for( local.k = 1; local.k <= local.arr.size; local.k++ ){
+			local.a = local.arr[local.k]
+			if( local.a == NIL || local.a == NULL ){ continue }
+			if( !( isAlive local.a ) ){ continue }
+			if( local.a.coop_xpClass != "reinf" ){ continue }
+			if( local.a.flags["coop_rtRouted"] == 1 ){ continue }
+			if( vector_length ( local.a.origin - local.sp ) > 700 ){ continue }
+			local.a.flags["coop_rtRouted"] = 1
+			thread coop_reinf_guide local.a local.idx local.w local.opos
+			local.idx++
+		}
+	}
+	println ( "^~^~^ REINF route wave=" + local.w + " men=" + local.idx + " spawn=" + local.sp + " officer=" + local.opos )
+}end
+
+
+// 1 when the man stands on a floor (world trace 24 u down). A floating man is put on the ground below him (coop_find_ground + droptofloor) and the
+// result is returned; local.fixed is set on the entity so the watch can log it once.
+coop_ground_fix local.man:{
+	if( local.man == NULL || local.man == NIL ){ end 1 }
+	if( !( isAlive local.man ) ){ end 1 }
+	local.o = local.man.origin
+	local.t = traced local.o ( local.o - ( 0 0 24 ) ) 1
+	if( local.t["fraction"] < 1 ){ end 1 }
+	local.g = exec coop_mod/officer.scr::coop_find_ground local.o
+	if( local.g != NIL ){
+		local.man.origin = local.g + ( 0 0 2 )
+		local.man droptofloor
+	} else {
+		local.man droptofloor
+	}
+	local.o2 = local.man.origin
+	local.t2 = traced local.o2 ( local.o2 - ( 0 0 24 ) ) 1
+	local.man.flags["coop_groundFixed"] = 1
+	if( local.t2["fraction"] < 1 ){ end 1 }
+}end 0
+
+
+// every spawned wave man: grounded at once, and watched for 5 s (a man can be left in the air by a spread / ride spot); one log line per man
+coop_ground_watch local.man local.tag:{
+	if( local.man == NULL || local.man == NIL ){ end }
+	local.o = local.man.origin
+	local.ok = waitthread coop_ground_fix local.man
+	local.fx = 0
+	if( local.man.flags["coop_groundFixed"] == 1 ){ local.fx = 1 }
+	println ( "^~^~^ GROUND " + local.tag + " spawn=" + local.o + " grounded=" + local.ok + " fixed=" + local.fx + " now=" + local.man.origin )
+	for( local.k = 0; local.k < 10; local.k++ ){
+		wait 0.5
+		if( local.man == NULL || local.man == NIL ){ end }
+		if( !( isAlive local.man ) ){ end }
+		if( ( waitthread coop_ground_fix local.man ) != 1 ){ println ( "^~^~^ GROUND " + local.tag + " still floating at " + local.man.origin ) }
+	}
+}end
+
+
+// debug (coop_reinfDmgLog 1): who/what damages a routed reinforcement
+coop_reinf_dmgwatch local.man local.tag:{
+	thread coop_reinf_deathwatch local.man local.tag
+	while( local.man != NULL && local.man != NIL && isAlive local.man ){
+		local.man waittill damage
+		if( local.man == NULL || local.man == NIL ){ break }
+		local.w = parm.other
+		local.info = "world/none"
+		if( local.w != NULL && local.w != NIL ){ local.info = "class=" + local.w.classname + " target=" + local.w.targetname + " model=" + local.w.model + " team=" + local.w.team + " at " + local.w.origin }
+		println ( local.tag + " DAMAGED hp=" + local.man.health + " at " + local.man.origin + " t=" + level.time + " by " + local.info )
+	}
+}end
+
+
+coop_reinf_deathwatch local.man local.tag:{
+	if( local.man == NULL || local.man == NIL ){ end }
+	local.man waittill death
+	local.w = parm.other
+	local.info = "world/none"
+	if( local.w != NULL && local.w != NIL ){ local.info = "class=" + local.w.classname + " target=" + local.w.targetname + " model=" + local.w.model + " team=" + local.w.team + " at " + local.w.origin }
+	println ( local.tag + " DEATH t=" + level.time + " by " + local.info )
+}end
+
+
+// one man: run (path nodes, LOS-agnostic runto) to his ring slot round the officer; re-order when stalled; after 3 stalls run to the officer himself;
+// hands him back to normal combat on arrival, when a player is on him, or after 90 s. One log line per man.
+coop_reinf_guide local.man local.idx local.w local.opos:{
+	if( local.man == NULL || local.man == NIL ){ end }
+	local.t0 = level.time
+	local.tag = "^~^~^ REINF man w=" + local.w + " #" + local.idx
+	thread coop_ground_watch local.man ( "officer w=" + local.w + " #" + local.idx )
+	println ( local.tag + " spawned t=" + level.time + " at " + local.man.origin )
+	if( getcvar( "coop_reinfDmgLog" ) == "1" ){ thread coop_reinf_dmgwatch local.man local.tag }
+	local.goal = spawn info_notnull
+	local.man.flags["coop_retreating"] = 1
+	local.man.enableEnemy = 0
+	local.still = 0
+	local.reorders = 0
+	local.ordered = 0
+	local.lastp = local.man.origin
+	local.why = "timeout"
+	local.res = 0
+	for( local.n = 0; local.n < 60; local.n++ ){
+		if( local.man == NULL || local.man == NIL ){ local.why = "gone"; break }
+		if( !( isAlive local.man ) ){ local.why = "died"; break }
+		local.o = local.man.origin
+		local.op = local.opos
+		if( level.coop_officer != NULL && level.coop_officer != NIL ){ local.op = level.coop_officer.origin }
+		local.ang = ( local.idx - ( int( local.idx / 6 ) * 6 ) ) * 60
+		local.rp = ( ( local.op[0] + ( 140 * cos local.ang ) ) ( local.op[1] + ( 140 * sin local.ang ) ) local.op[2] )
+		local.dd = vector_length ( ( local.o[0] local.o[1] 0 ) - ( local.rp[0] local.rp[1] 0 ) )
+		local.do = vector_length ( ( local.o[0] local.o[1] 0 ) - ( local.op[0] local.op[1] 0 ) )
+		if( local.dd < 170 || local.do < 260 ){ local.res = 1; break }
+		// a player is on him already: he fights
+		if( local.n > 2 && ( waitthread coop_mod/reinf.scr::rnf_near_player local.o 350 ) == 1 ){ local.res = 2; break }
+		local.tgt = local.rp
+		if( local.reorders >= 3 ){ local.tgt = local.op }
+		if( local.n > 0 && vector_length ( local.o - local.lastp ) < 25 ){ local.still++ } else { local.still = 0 }
+		if( local.ordered != 1 || local.still >= 3 ){
+			if( local.still >= 3 ){ local.reorders++ }
+			local.goal.origin = local.tgt
+			local.man exec global/runto.scr local.goal
+			local.ordered = 1
+			local.still = 0
+		}
+		local.lastp = local.o
+		if( getcvar( "coop_reinfDmgLog" ) == "1" && local.n < 8 ){ println ( local.tag + " POLL hp=" + local.man.health + " at " + local.o + " t=" + level.time ) }
+		wait 1.5
+	}
+	if( local.res == 0 && local.why == "timeout" ){ local.why = "timeout at " + local.man.origin + " reorders=" + local.reorders }
+	if( local.goal != NULL ){ local.goal remove }
+	if( local.man != NULL && local.man != NIL ){
+		local.man.enableEnemy = 1
+		local.man.flags["coop_retreating"] = 0
+		if( isAlive local.man ){ local.man exec coop_mod/replace.scr::attackplayer }
+	}
+	if( local.res == 1 ){
+		println ( local.tag + " ARRIVED t=" + level.time + " after " + ( level.time - local.t0 ) + " s" )
+	} else if( local.res == 2 ){
+		println ( local.tag + " ENGAGED a player on the way t=" + level.time + " after " + ( level.time - local.t0 ) + " s" )
+	} else {
+		println ( local.tag + " FAILED: " + local.why + " t=" + level.time + " after " + ( level.time - local.t0 ) + " s, last pos " + local.lastp + ", nearest player flat dist " + ( waitthread coop_mod/reinf.scr::rnf_near_player local.lastp 600 ) + "(1=<600)" )
 	}
 }end
 
