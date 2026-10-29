@@ -496,6 +496,11 @@ def_wave local.wave local.nmen:{
 	local.lo = level.coop_counterN - local.made + 1
 	if( local.lo < 1 ){ local.lo = 1 }
 	thread def_ground_watch local.lo level.coop_counterN
+	//[v1.10.48] hold waves assault the line (def_assault)
+	for( local.q = local.lo; local.q <= level.coop_counterN; local.q++ ){
+		local.qa = level.coop_counterActors[local.q]
+		if( local.qa != NULL && local.qa != NIL && isAlive local.qa && local.qa.flags["coop_assault"] != 1 ){ thread def_assault local.qa }
+	}
 	if( local.gate > 0 ){ thread def_gate_close_in 7 local.gate }
 	waitthread def_log ( "WAVE " + local.wave + " lane=" + local.lane + " size=" + local.nmen + " made=" + local.made + " at=" + local.pos + " alive=" + ( waitthread def_alive ) )
 }end local.made
@@ -514,6 +519,12 @@ def_waves local.total:{
 			waitthread def_scale
 			local.gap = level.fd_sc_gap
 			local.n = level.fd_sc_wave
+			//[v1.10.48] user: "the blizzard still feels so tame, people arent pushing in and assaulting from left or right during it" - while the
+			//storm is up (finale_m2l3_wx.scr level.fw_storm) waves come 40% sooner, two men bigger, and split between BOTH roadblocks at once
+			if( level.fw_storm == 1 ){
+				local.gap = int( local.gap * 0.6 )
+				local.n = local.n + 2
+			}
 			local.n = local.n + level.def_bank
 			level.def_bank = 0
 			// escalation: the last push doubles the wave
@@ -524,7 +535,14 @@ def_waves local.total:{
 				waitthread def_log ( "wave " + local.wave + " skipped: cap, alive " + ( waitthread def_alive ) )
 				level.def_nextWave = level.time + 8
 			} else {
-				if( local.n >= 6 ){
+				if( level.fw_storm == 1 && local.n >= 2 ){
+					// the storm push: west and east roadblocks together (def_lane: wave mod 9 = 1 is the west gate, 4 the east gate)
+					local.n1 = int( local.n / 2 )
+					local.n2 = local.n - local.n1
+					thread def_wave ( ( local.wave * 9 ) + 1 ) local.n1
+					thread def_wave_late ( ( local.wave * 9 ) + 4 ) local.n2 1
+					waitthread def_log ( "STORM wave " + local.wave + ": " + local.n1 + " west + " + local.n2 + " east" )
+				} else if( local.n >= 6 ){
 					// a big wave comes from two directions, the second part a few seconds later
 					local.n1 = int( local.n / 2 )
 					thread def_wave local.wave local.n1
@@ -727,6 +745,23 @@ def_halftrack_east:{
 	level.def_ht2 = local.v
 	thread def_ht_assist local.v
 	thread def_ht_gate_east local.v
+	thread def_ht2_track local.v
+}end
+
+// [v1.10.48] where the east hull is, every 4 s until it stops (the v1.10.47 run left no trace of it after the spawn)
+def_ht2_track local.v:{
+	local.stop = level.fd_ht2_p[level.fd_ht2_n]
+	while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
+		local.dd = local.v.origin - local.stop
+		local.dd[2] = 0
+		waitthread def_log ( "HT2 pos=" + local.v.origin + " to_stop=" + int( vector_length local.dd ) )
+		if( ( vector_length local.dd ) < 150 ){
+			waitthread def_log ( "HT2 ARRIVED at " + local.v.origin + " (east road, in view of the line)" )
+			end
+		}
+		wait 4
+	}
+	waitthread def_log "HT2 gone (destroyed or the hold ended)"
 }end
 
 // the east roadblock opens as the second hull nears it, stays open while it passes (westward), closes behind it
@@ -996,6 +1031,108 @@ def_clock_hud local.title local.state:{
 }end
 
 
+// [v1.10.48] ASSAULT. user: "the guys spawning on the left side when you defend always just hang back, they never actually push in through the
+// gate opening, ever ... people arent pushing in and assaulting from left or right during [the blizzard]". v1.10.47's objective push only fired
+// for a man who saw nobody, and the engine's cover think held everyone who saw a player far off. Hold wave men now belong to this thread
+// instead of coop_wave_hunt (flag coop_assault): bounding rushes - run for the objective ~3.5 s (a fresh runto each bound), stop, shoot at the
+// nearest player ~1.5 s, again. A man still outside a roadblock first makes for the point just inside its gate. Inside the line he pushes onto
+// the players themselves, and from the last third the objective is the train platform. A man who has not moved in two bounds is kicked
+// (forceactivate + a jittered point).
+// [v1.10.48] user: "they still need to be smart, use cover, throw grenades, etc though". Each bound ends at COVER when there is some on the way:
+// the nearest crate cluster (fd_cv_pos) that is closer to the objective than he is and within ~900 u; and every stop hands him to the engine's
+// own cover fighting (type_attack cover + attackplayer: find a cover node, crouch, shoot, throw a grenade) for 2.5-4 s before the next bound.
+// Squad mates start their bounds at staggered times, so some are always firing while others move. Two grenades each.
+def_assault local.a:{
+	if( local.a == NULL || local.a == NIL ){ end }
+	local.a.flags["coop_assault"] = 1
+	local.a.leash = 8192
+	local.a.fixedleash = 0
+	local.a.movedoneradius = 120
+	local.a.ammo_grenade = 2
+	local.a type_attack "cover"
+	local.stuck = 0
+	local.last = local.a.origin
+	wait ( 0.5 + ( randomfloat 1.5 ) )
+	while( local.a != NULL && local.a != NIL && isAlive local.a && level.def_running == 1 ){
+		if( local.a.flags["coop_retreating"] == 1 ){ wait 1; continue }
+		// the objective: the line or the platform, then the players once inside
+		local.obj = level.fd_zone_pos
+		local.objR = 900
+		if( level.coop_wavePushEnt != NIL && level.coop_wavePushEnt != NULL ){
+			local.obj = level.coop_wavePushEnt.origin
+			local.objR = level.coop_wavePushR
+		}
+		local.o = local.a.origin
+		// outside a roadblock: through the gate first
+		local.g1 = level.fd_gate_pos[1]
+		local.g2 = level.fd_gate_pos[2]
+		if( local.o[0] < ( local.g1[0] - 60 ) && local.o[1] > 0 ){
+			local.obj = local.g1
+			local.obj[0] = local.g1[0] + 260
+			local.objR = 0
+		}
+		if( local.o[0] > ( local.g2[0] + 60 ) ){
+			local.obj = local.g2
+			local.obj[0] = local.g2[0] - 260
+			local.objR = 0
+		}
+		local.np = waitthread coop_mod/replace.scr::player_closestTargetable local.a
+		local.pd = 99999
+		if( local.np != NULL ){ local.pd = vector_length( local.a.origin - local.np.origin ) }
+		local.od = vector_length( local.a.origin - local.obj )
+		if( local.np != NULL && ( local.od < local.objR || local.pd < 700 ) ){
+			// at the objective (or a player close): close on the player
+			local.obj = local.np.origin
+			if( local.pd < 260 ){
+				local.a type_attack "cover"
+				local.a exec coop_mod/replace.scr::attackplayer
+				wait 3
+				continue
+			}
+		}
+		// one bound: to cover on the way when there is any, else toward the objective
+		local.dest = local.obj
+		if( local.objR > 0 ){
+			local.od = vector_length( local.a.origin - local.obj )
+			local.best = 999999
+			for( local.ci = 1; local.ci <= level.fd_cv_n; local.ci++ ){
+				local.cv = level.fd_cv_pos[local.ci]
+				if( local.cv == NIL ){ continue }
+				local.dm = vector_length( local.a.origin - local.cv )
+				local.dob = vector_length( local.cv - local.obj )
+				if( local.dm < 120 || local.dm > 900 || local.dob > ( local.od - 150 ) ){ continue }
+				local.sc = local.dm + ( local.dob * 0.5 )
+				if( local.sc < local.best ){
+					local.best = local.sc
+					local.dest = local.cv
+				}
+			}
+		}
+		local.jx = ( randomint 120 ) - 60
+		local.jy = ( randomint 120 ) - 60
+		local.j = ( local.jx local.jy 0 )
+		local.a runto ( local.dest + local.j )
+		wait ( 2.5 + ( randomfloat 0.8 ) )
+		if( local.a == NULL || local.a == NIL || !( isAlive local.a ) ){ end }
+		if( vector_length( local.a.origin - local.last ) < 40 ){ local.stuck++ } else { local.stuck = 0 }
+		local.last = local.a.origin
+		if( local.stuck >= 2 ){
+			local.stuck = 0
+			local.a forceactivate
+			local.kx = ( randomint 500 ) - 250
+			local.ky = ( randomint 500 ) - 250
+			local.k = ( local.kx local.ky 0 )
+			local.a runto ( local.a.origin + local.k )
+			wait 2
+			continue
+		}
+		// stop and fight from cover (the engine's cover think: cover node, crouch, fire, grenades)
+		local.a type_attack "cover"
+		local.a exec coop_mod/replace.scr::attackplayer
+		wait ( 2.5 + ( randomfloat 1.5 ) )
+	}
+}end
+
 // [v1.10.47] where the wave men push when nobody is in sight (officer.scr::coop_wave_hunt OBJECTIVE PUSH): the heart of the defence line for
 // the first two thirds of the hold, then the train's boarding platform - the attack has to reach the train.
 def_push_target:{
@@ -1253,16 +1390,19 @@ def_hill:{
 // into the hold, the second ~150 s, each scaled by the same MG tier as the ground teams. All of it goes in def_clear.
 def_roofmg_loop:{
 	level.def_rmgN = 0
-	local.due[1] = 60
-	local.due[2] = 150
+	//[v1.10.48] user: "I never saw sniper or mg squads pop in from the new positions" - two nests at every player count (was 1 below tier 3),
+	//sooner, and the first one on the concrete roof over the platform (spots 1-4)
+	local.due[1] = 40
+	local.due[2] = 115
 	for( local.k = 1; local.k <= 2 && level.def_running == 1; local.k++ ){
 		while( level.def_running == 1 && ( level.time - level.def_clockT0 ) < ( local.due[local.k] + ( randomint 20 ) ) ){ wait 2 }
 		if( level.def_running != 1 ){ break }
 		waitthread def_scale
-		if( local.k > level.fd_sc_mg ){ continue }
 		local.ok = 0
 		for( local.t = 0; local.t < 20 && local.ok == 0 && level.def_running == 1; local.t++ ){
-			if( ( waitthread def_alive ) > ( waitthread def_cap ) ){ wait 5; continue }
+			if( ( waitthread def_alive ) > ( ( waitthread def_cap ) + 2 ) ){ wait 5; continue }
+			level.def_rmgPref = 0
+			if( local.k == 1 ){ level.def_rmgPref = 1 }
 			local.ok = waitthread def_roofmg
 			if( local.ok != 1 ){ wait 4 }
 		}
@@ -1272,6 +1412,7 @@ def_roofmg_loop:{
 def_roofmg:{
 	if( level.fd_sn_nr == NIL || level.fd_sn_nr < 1 ){ end 0 }
 	local.i = 1 + ( randomint level.fd_sn_nr )
+	if( level.def_rmgPref == 1 ){ local.i = 1 + ( randomint 4 ) }	//[v1.10.48] the concrete roof over the platform
 	if( level.def_rmgSpot[local.i] == 1 ){ end 0 }
 	if( ( waitthread coop_mod/alarmsnipers.scr::asn_taken local.i ) == 1 ){ end 0 }
 	local.gnd = level.fd_sn_pos[local.i]
