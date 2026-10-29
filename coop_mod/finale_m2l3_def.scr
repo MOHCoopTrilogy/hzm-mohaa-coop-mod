@@ -187,9 +187,14 @@ def_gate local.g local.open local.secs:{
 def_gate_watch:{
 	waitthread def_gates
 	if( level.def_real != 1 ){ end }
+	if( level.def_gateWatchOn == 1 ){ end }
+	level.def_gateWatchOn = 1
 	local.last[1] = -100
 	local.last[2] = -100
-	while( level.fin_stage < 6 ){
+	//[v1.10.47] user: "the reinforcements dont seem to be pushing ... might be getting stuck behind the left and right wooden gates". The watcher used to
+	//stop at stage 6, so through the whole hold a gate was only opened by its wave and shut 7 s later on the men still walking up (RNF "blind+nopath").
+	//It now runs through the hold as well (def_hold restarts it): a gate stays open while any German is at it and shuts 6 s after the last one.
+	while( level.fin_stage < 6 || level.def_running == 1 ){
 		wait 1
 		for( local.g = 1; local.g <= 2; local.g++ ){
 			local.gp = level.fd_gate_pos[local.g]
@@ -217,6 +222,7 @@ def_gate_watch:{
 			}
 		}
 	}
+	level.def_gateWatchOn = 0
 }end
 
 // open, hold while the wave walks through, close
@@ -253,6 +259,8 @@ def_wave_late local.wave local.nmen local.delay:{
 def_gate_close_in local.hold local.g:{
 	local.gen = level.def_gateGen[local.g]
 	wait local.hold
+	//[v1.10.47] during the hold the watcher closes a gate, and only once nobody is left at it
+	if( level.def_running == 1 && level.def_gateWatchOn == 1 ){ end }
 	// a newer wave opened this gate since: its own close_in shuts it later
 	if( level.def_gateGen[local.g] != local.gen ){ end }
 	waitthread def_gate local.g 0 1.6
@@ -423,6 +431,29 @@ def_wave local.wave local.nmen:{
 		if( local.pos == NIL ){
 			local.tries++
 			wait 1.5
+		}
+	}
+	//[v1.10.47] the lane is watched: try every other lane once (a hidden point anywhere beats a skipped wave - the log showed waves 20 and 21
+	//skipped this way, the hold sat at 6 men for minutes)
+	if( local.pos == NIL ){
+		for( local.alt = 1; local.alt <= 7 && local.pos == NIL; local.alt++ ){
+			if( local.alt == local.lane ){ continue }
+			if( local.alt == 1 && level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL && level.av_ent.av_arrT == NIL ){ continue }
+			local.lcn = waitthread def_lcnt local.alt
+			if( local.lcn == NIL || local.lcn < 1 ){ continue }
+			for( local.j = 1; local.j <= local.lcn && local.pos == NIL; local.j++ ){
+				local.cand = waitthread def_lpt local.alt local.j
+				if( local.cand == NIL ){ continue }
+				local.cg = waitthread def_ground local.cand
+				if( local.cg == NIL ){ continue }
+				if( ( waitthread def_seen local.cg ) != 1 ){
+					local.pos = local.cand
+					local.lane = local.alt
+					local.gate = 0
+					if( local.alt <= 2 ){ local.gate = local.alt }
+					waitthread def_log ( "wave " + local.wave + " lane watched, coming down lane " + local.alt + " instead" )
+				}
+			}
 		}
 	}
 	if( local.pos == NIL ){
@@ -662,6 +693,67 @@ def_halftrack:{
 }end
 
 
+// [v1.10.47] the SECOND halftrack, through the east (right) roadblock: route 2 of alarmveh, 40 s after the west one is due, always (any player count)
+def_halftrack_east:{
+	if( getcvar( "coop_finNoHt" ) == "1" ){ end }
+	level.av_rn = 2
+	level.av_kind[2] = "halftrack"
+	level.av_name[2] = "finht2"
+	level.av_model[2] = level.fd_ht_model
+	level.av_n[2] = level.fd_ht2_n
+	level.av_event[2] = NIL
+	for( local.k = 1; local.k <= level.fd_ht2_n; local.k++ ){
+		level.av_p[200 + local.k] = level.fd_ht2_p[local.k]
+	}
+	local.due = 190
+	if( getcvar( "coop_finHtAt" ) != "" && getcvar( "coop_finHtAt" ) != "0" ){ local.due = int( getcvar( "coop_finHtAt" ) ) + 40 }
+	while( level.def_running == 1 && ( level.def_total - level.def_remaining ) < local.due ){ wait 1 }
+	local.tries = 0
+	local.v = NIL
+	while( level.def_running == 1 && local.v == NIL && local.tries < 90 ){
+		if( ( waitthread def_seen level.fd_ht2_p[1] ) == 1 ){ local.tries++; wait 2; continue }
+		waitthread def_log ( "HT2 SPAWN pos=" + level.fd_ht2_p[1] + " visible=0" )
+		level.av_live = 0
+		waitthread coop_mod/alarmveh.scr::av_launch 2 ( 0 - 7 )
+		if( level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL && level.av_ent.av_ri == 2 ){
+			local.v = level.av_ent
+		}else{
+			local.tries++
+			waitthread def_log ( "halftrack 2: entry not clear, retry " + local.tries )
+			wait 3
+		}
+	}
+	if( local.v == NIL ){ end }
+	level.def_ht2 = local.v
+	thread def_ht_assist local.v
+	thread def_ht_gate_east local.v
+}end
+
+// the east roadblock opens as the second hull nears it, stays open while it passes (westward), closes behind it
+def_ht_gate_east local.v:{
+	local.gp = level.fd_gate_pos[2]
+	local.opened = 0
+	while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
+		wait 0.5
+		if( local.v == NULL || local.v == NIL ){ break }
+		local.dd = local.v.origin - local.gp
+		local.dd[2] = 0
+		local.dl = vector_length local.dd
+		if( local.opened == 0 && local.dl < 1000 ){
+			local.opened = 1
+			level.def_wvOpen[2] = 1
+			thread def_gate 2 1 2
+		}
+		local.vo = local.v.origin
+		if( local.opened == 1 && local.vo[0] < ( local.gp[0] - 220 ) ){
+			wait 6
+			level.def_wvOpen[2] = 0
+			break
+		}
+	}
+	level.def_wvOpen[2] = 0
+}end
+
 // alarmveh.scr's drive gives up after 12 s without progress ("stuck ... treated as arrived"): the hull of m2l3's rail cutting stalls there.
 // This assist origin-steps the parked hull along the rest of the route (150 u/s, ground-snapped, heading follows) to the authored stop.
 // the west roadblock opens as the halftrack nears it, stays open while it passes, closes behind it
@@ -708,12 +800,15 @@ def_ht_track local.v:{
 }end
 
 def_ht_assist local.v:{
-	local.n = level.fd_ht_n
+	//[v1.10.47] the hull's own route (av_ri 1 = west, 2 = east): alarmveh keeps it in level.av_p[ri * 100 + k]
+	local.ri = local.v.av_ri
+	if( local.ri == NIL ){ local.ri = 1 }
+	local.n = level.av_n[local.ri]
 	while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
 		wait 0.5
 		if( local.v == NULL || local.v == NIL ){ break }
 		if( local.v.av_arrT == NIL ){ continue }
-		local.stop = level.fd_ht_p[local.n]
+		local.stop = level.av_p[( local.ri * 100 ) + local.n]
 		local.dd = local.v.origin - local.stop
 		local.dd[2] = 0
 		if( ( vector_length local.dd ) < 150 ){ break }
@@ -724,14 +819,14 @@ def_ht_assist local.v:{
 			local.bi = 1
 			local.bd = 999999
 			for( local.k = 1; local.k <= local.n; local.k++ ){
-				local.nd = level.fd_ht_p[local.k] - local.v.origin
+				local.nd = level.av_p[( local.ri * 100 ) + local.k] - local.v.origin
 				local.nd[2] = 0
 				local.dl = vector_length local.nd
 				if( local.dl < local.bd ){ local.bd = local.dl; local.bi = local.k }
 			}
 			local.ti = local.bi + 1
 			if( local.ti > local.n ){ local.ti = local.n }
-			local.tp = level.fd_ht_p[local.ti]
+			local.tp = level.av_p[( local.ri * 100 ) + local.ti]
 			local.dir = local.tp - local.v.origin
 			local.dir[2] = 0
 			local.len = vector_length local.dir
@@ -901,6 +996,29 @@ def_clock_hud local.title local.state:{
 }end
 
 
+// [v1.10.47] where the wave men push when nobody is in sight (officer.scr::coop_wave_hunt OBJECTIVE PUSH): the heart of the defence line for
+// the first two thirds of the hold, then the train's boarding platform - the attack has to reach the train.
+def_push_target:{
+	if( level.coop_wavePushEnt == NIL || level.coop_wavePushEnt == NULL ){
+		level.coop_wavePushEnt = spawn script_origin
+	}
+	level.coop_wavePushEnt.origin = level.fd_zone_pos
+	level.coop_wavePushR = 900
+	waitthread def_log "push target: the defence line"
+	while( level.def_running == 1 ){
+		wait 2
+		if( level.def_total == NIL || level.def_total < 1 ){ continue }
+		if( level.def_remaining < ( level.def_total / 3 ) ){
+			if( level.coop_wavePushEnt != NIL && level.coop_wavePushEnt != NULL ){
+				level.coop_wavePushEnt.origin = ( -1900 -2200 -464 )
+				level.coop_wavePushR = 500
+			}
+			waitthread def_log "push target: the boarding platform"
+			end
+		}
+	}
+}end
+
 def_hold:{
 	local.total = 300
 	local.ov = getcvar "coop_finDefSecs"
@@ -913,6 +1031,11 @@ def_hold:{
 	level.coop_czSrc = "objx"
 	thread coop_mod/coop_counter.scr::counter_marker_start
 	level.def_running = 1
+	thread def_gate_watch		//[v1.10.47] the gates now follow the men through the hold (see def_gate_watch)
+	//[v1.10.47] user: "they just seem to not be pushing the point very hard to try to stop us" - wave men close in to about half their usual
+	//stand-off before fighting from where they stand (officer.scr::coop_wave_hunt reads this)
+	level.coop_waveStandoffMult = 0.5
+	thread def_push_target
 	level.def_clockOn = 0
 	level.def_nextWave = level.time + 12
 	local.ct = ( -1900 -2200 -464 )
@@ -943,6 +1066,7 @@ def_hold:{
 	thread def_posdump
 	waitthread def_cover
 	thread def_halftrack
+	thread def_halftrack_east	//[v1.10.47] the second hull, east gate
 	waitthread def_log ( "HOLD start total=" + local.total + " players=" + ( waitthread coop_mod/coop_counter.scr::counter_players ) )
 	waitthread def_scale
 	waitthread def_log ( "SCALE tier=" + level.fd_sc_tier + " pc=" + level.fd_sc_pc + " wave=" + level.fd_sc_wave + " gap=" + level.fd_sc_gap + " cap=" + level.fd_sc_cap + " roof=" + level.fd_sc_roof + " hill=" + level.fd_sc_hill + " mg=" + level.fd_sc_mg + " ht=" + level.fd_sc_ht )
@@ -1044,6 +1168,9 @@ def_main:{
 	waitthread coop_mod/finale_m2l3.scr::fin_obj 6 3
 	waitthread coop_mod/finale_m2l3_prep.scr::fp_pclip 1
 	waitthread def_hold
+	level.coop_waveStandoffMult = NIL
+	if( level.coop_wavePushEnt != NIL && level.coop_wavePushEnt != NULL ){ level.coop_wavePushEnt remove }
+	level.coop_wavePushEnt = NIL
 	waitthread coop_mod/finale_m2l3.scr::fin_log "STAGE 4 DONE"
 	if( getcvar( "coop_finStop" ) != "2" ){ waitthread def_train }
 }end
