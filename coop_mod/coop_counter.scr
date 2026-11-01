@@ -11,6 +11,9 @@
 //   coop_counterWaveGap 30  seconds between waves (+0..10 random)
 //   coop_counterCap 14      most counter-attack men alive at once
 //   coop_counterDebug 1     greppable ^~^~^ COUNTER lines
+//   coop_holdPush 1         [v1.10.53] hold waves PUSH the zone (counter_push, the def_assault tether recipe); 0 = the old stand-off waves (A/B)
+//   coop_holdReach 1        [v1.10.53] the counter-attack only holds a zone the engine can path a wave into (counter_zone_pick); 0 = old pick
+//   coop_counterZoneTest N  [v1.10.53] test hook: force vetted zone N of the map (coop_counter_zones.scr) whatever the squad's position
 //
 // Never fires on: briefings / lobbies / map-tester runs, stealth + disguise maps (level.coop_stealthMap,
 // level.coop_enableDisguises), maps that set level.coop_noCounter 1, maps in counter_denied (ride / cutscene endings),
@@ -73,6 +76,17 @@ counter_denied local.m:{
 	if( local.m == "t1l1" || local.m == "t1l3" || local.m == "t2l4" || local.m == "t2l3" || local.m == "t3l1" ){ end 1 }
 	//[hotfix 1.10.36.1] user 2026-10-28: m5l1a (sniper town) - players soft-lock at the gate, suspected the end defence; off.
 	if( local.m == "m5l1a" ){ end 1 }
+	//[v1.10.53] user 2026-11-01: "the reinforcement waves of a hold never push into the zone, or cannot reach it" - third audit
+	//(docs/proposals/hold_review_2026-11-01/tools/holdscan.py), the endings no wave can reach:
+	//  m6l1a m6l1b: the end is a walk-off exit slab at the map edge; no path node within 1150 u (m6l1a, nothing navigable within 4000 u)
+	//               and 2280 u (m6l1b) of it, so a wave can never path to the squad standing there
+	//  m6l3b      : an ELEVATOR ride ending - the trigger is at the bottom of the shaft, the squad is sealed in the cab (door clip solid)
+	//  m5l3       : the squad ends on the sniper / artillery vantage roofs over the bridge (no path graph), and the ending line is
+	//               "your reinforcements have arrived" into the briefing - a tank-defence ending like m5l1b / m5l2a / m5l2b
+	if( local.m == "m6l1a" || local.m == "m6l1b" || local.m == "m6l3b" || local.m == "m5l3" ){ end 1 }
+	//[v1.10.53] user 2026-11-01: "Just remove your extra objectives from all the first levels up to Norway missions" - m1l1 was the last
+	//Mission 1 map with an end counter-attack (m1l2a-m1l3c were already off above).
+	if( local.m == "m1l1" ){ end 1 }
 }end 0
 
 
@@ -110,8 +124,61 @@ counter_wavesize local.pc:{
 }end local.n
 
 
+//[v1.10.53] user 2026-11-01 (hold review): fallback spawns were never path-checked, so a wave could form up on a roof or behind a wall it can
+//never leave. The scout recipe of reinf.scr::rnf_entry / paradrop.scr::coop_para_lz: a hidden scout stands on the point, is ordered to run
+//to the target and the engine's pathdist 0.3 s later says whether a path exists. counter_scout makes the scout, counter_path_ok asks.
+counter_scout:{
+	local.sc = spawn "models/human/allied_airborne_soldier.tik"
+	if( local.sc == NULL || local.sc == NIL ){ end NIL }
+	local.sc hide
+	local.sc notsolid
+	local.sc nodamage
+	local.sc.enableEnemy = 0
+	local.sc threatbias ignoreme
+	local.sc.team = "american"
+	local.sc.flags["coop_sceneActor"] = 1
+	local.sc.flags["coop_personality_set"] = 1
+	local.sc physics_off
+	local.sc forceactivate
+}end local.sc
+
+
+// 1 when a man on local.from can get to local.to: an engine path no longer than 3 x the straight distance + 600 (rnf_entry's rule), or a
+// straight hull-clear walk (parasquad.scr::mgLine, rnf_entry's second proof). local.sc = a scout from counter_scout.
+counter_path_ok local.sc local.from local.to:{
+	if( local.sc == NULL || local.sc == NIL ){ end 0 }
+	local.sc.origin = local.from
+	local.sc runto local.to
+	wait 0.3
+	if( local.sc == NULL ){ end 0 }
+	local.pd = local.sc.pathdist
+	local.fd = vector_length( local.from - local.to )
+	if( local.pd > 0 && local.pd < ( ( local.fd * 3 ) + 600 ) ){ end 1 }
+	if( ( waitthread coop_mod/parasquad.scr::mgLine local.from local.to ) == 1 ){ end 1 }
+}end 0
+
+
+// where a fallback man has to get to: the hold zone while one runs, else the living player nearest local.pos
+counter_path_target local.pos:{
+	if( level.coop_holdPushOn == 1 && level.coop_holdPushPos != NIL ){ end level.coop_holdPushPos }
+	local.best = NIL
+	local.bd = 999999
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( !isAlive local.p ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		local.d = vector_length( local.p.origin - local.pos )
+		if( local.d < local.bd ){ local.bd = local.d; local.best = local.p.origin }
+	}
+}end local.best
+
+
 // fallback when rnf_entry finds nothing: a ring point 1100-1900u from the living players' centre that has ground
+//[v1.10.53] and a PATH to the hold zone / the nearest player (counter_path_ok, at most 8 path tests). A point that passes every other test but
+//has no path is kept in level.coop_cfSpare for counter_force_pos's last resort (the spawn failsafe must still put SOMEONE on the map).
 counter_fallback:{
+	level.coop_cfSpare = NIL
 	local.pn = 0
 	local.cen = ( 0 0 0 )
 	for( local.i = 1; local.i <= $player.size; local.i++ ){
@@ -124,6 +191,8 @@ counter_fallback:{
 	}
 	if( local.pn < 1 ){ end NIL }
 	local.cen = vector_scale local.cen ( 1.0 / local.pn )
+	local.sc = NIL
+	local.tests = 0
 	local.a0 = randomint 360
 	for( local.t = 0; local.t < 16; local.t++ ){
 		local.dir = angles_toforward ( 0 ( local.a0 + ( local.t * 22.5 ) ) 0 )
@@ -137,8 +206,20 @@ counter_fallback:{
 		if( local.hb["startSolid"] == 1 || local.hb["allSolid"] == 1 || local.hb["fraction"] < 1.0 ){ continue }
 		if( ( waitthread coop_mod/reinf.scr::rnf_near_player local.g 900 ) == 1 ){ continue }
 		if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.g ) != 1 ){ continue }
-		end local.g
+		//[v1.10.53] path-checked (see counter_path_ok)
+		if( level.coop_cfSpare == NIL ){ level.coop_cfSpare = local.g }
+		if( local.tests >= 8 ){ continue }
+		local.tg = waitthread counter_path_target local.g
+		if( local.tg == NIL ){ continue }
+		if( local.sc == NIL ){ local.sc = waitthread counter_scout }
+		if( local.sc == NIL ){ break }
+		local.tests++
+		if( ( waitthread counter_path_ok local.sc local.g local.tg ) == 1 ){
+			if( local.sc != NULL ){ local.sc remove }
+			end local.g
+		}
 	}
+	if( local.sc != NIL && local.sc != NULL ){ local.sc remove }
 }end NIL
 
 
@@ -178,7 +259,14 @@ counter_squad local.pos local.n local.wave local.src:{
 		//[v1.10.49] a Norway hold attacker must never take the prone-shooter role: coop_prone_shooter freezes him in a scripted pose with
 		//enableEnemy 0 (the "never moves" man of the coop_finPathTest 2 runs); it stands down when ainoprone is set
 		if( level.def_running == 1 ){ local.s.ainoprone = 1 }
+		//[v1.10.53] user 2026-11-01: hold waves did not push. Every hold wave man (not only Norway's) is ainoprone (the prone shooter freezes him)
+		//and, when a generic hold is on, gets counter_push (the tethered goal of finale_m2l3_def.scr::def_assault). The Norway hold drives its own
+		//men with def_assault (def_running), alarm waves have no zone (src "alarm"). coop_holdPush 0 = the old stand-off waves.
+		local.push = 0
+		if( local.src == "counter" && level.def_running != 1 && level.coop_holdPushOn == 1 && getcvar( "coop_holdPush" ) != "0" ){ local.push = 1 }
+		if( local.push == 1 ){ local.s.ainoprone = 1 }
 		waitthread coop_mod/officer.scr::coop_apply_personality local.s
+		if( local.push == 1 ){ thread counter_push local.s }
 		thread coop_mod/officer.scr::coop_wave_hunt local.s
 		thread coop_mod/officer.scr::coop_wave_glow local.s
 		if( level.coop_counterN == NIL ){ level.coop_counterN = 0 }
@@ -189,6 +277,111 @@ counter_squad local.pos local.n local.wave local.src:{
 		waitframe
 	}
 }end local.made
+
+
+//=========================================================================
+// HOLD PUSH ([v1.10.53] user 2026-11-01, docs/proposals/hold_review_2026-11-01). Generic hold waves never pushed the zone: engine `runto`
+// only replaces the IDLE think (Actor::MoveTo -> SetThinkIdle(THINK_RUNNER)), so a man with an enemy ignores it, and the turret / cover think
+// with the personality's maxdist 1600 keeps him fighting from range. The Norway hold proved the fix (finale_m2l3_def.scr::def_assault): each
+// man is TETHERED to his own goal marker with a 300 u leash (m_vHome follows the tether entity every think, the attack think stays inside
+// the leash), and the marker is stepped up to 420 u toward the zone every 4-6 s - so the fight itself moves forward. Copied here, with the
+// roadblock logic dropped and a wall check on the step.
+//   level.coop_holdPushOn / coop_holdPushPos / coop_holdPushR: set by counter_push_on (counter_run, objx.scr::ox_hold_run), cleared by
+//   counter_push_off; a pushing man whose hold has ended is handed back to officer.scr::coop_wave_hunt.
+//=========================================================================
+counter_push_on local.pos local.r:{
+	level.coop_holdPushPos = local.pos
+	level.coop_holdPushR = local.r
+	if( local.r == NIL || local.r < 128 ){ level.coop_holdPushR = 300 }
+	level.coop_holdPushOn = 1
+	if( getcvar( "coop_holdPush" ) != "0" ){ println ( "^~^~^ COUNTER push on zone=" + local.pos + " r=" + level.coop_holdPushR ) }
+}end
+
+
+counter_push_off:{
+	level.coop_holdPushOn = 0
+}end
+
+
+counter_push local.a:{
+	if( local.a == NULL || local.a == NIL ){ end }
+	if( local.a.flags["coop_assault"] == 1 ){ end }
+	local.a.flags["coop_assault"] = 1		// officer.scr::coop_wave_hunt yields to this driver while it is set
+	local.a.ammo_grenade = 2
+	local.a type_attack "cover"
+	// fight close: the personality's cover role gave him 400 .. 1600 (officer.scr::coop_apply_personality)
+	local.a.mindist = 128
+	local.a.maxdist = 400
+	local.goal = spawn script_origin
+	local.goal.origin = local.a.origin
+	local.a.fixedleash = 0
+	local.a tether local.goal
+	local.a.leash = 300
+	local.stuck = 0
+	local.last = local.a.origin
+	local.n = 0
+	wait ( 0.5 + ( randomfloat 1.5 ) )
+	while( local.a != NULL && local.a != NIL && isAlive local.a && level.coop_holdPushOn == 1 ){
+		if( local.a.flags["coop_retreating"] == 1 ){ wait 1; continue }
+		if( local.a.flags["coop_smokeHold"] == 1 ){ wait 0.5; continue }
+		// the objective: the zone, then the nearest player once inside it (or with a player close)
+		local.obj = level.coop_holdPushPos
+		local.np = waitthread coop_mod/replace.scr::player_closestTargetable local.a
+		if( local.np != NULL ){
+			local.od = vector_length( local.a.origin - local.obj )
+			local.pd = vector_length( local.a.origin - local.np.origin )
+			if( local.od < level.coop_holdPushR || local.pd < 700 ){ local.obj = local.np.origin }
+		}
+		// the next marker: up to 420 u toward the objective. A step that ends in a wall or off a ledge (no floor within 160 u of his height)
+		// is replaced by the objective itself - the engine paths him there, the leash still keeps the fight round the marker.
+		local.d = local.obj - local.a.origin
+		local.d[2] = 0
+		local.dl = vector_length local.d
+		local.step = local.obj
+		if( local.dl > 420 ){
+			local.dn = vector_normalize( local.d )
+			local.step = local.a.origin + ( vector_scale local.dn 420 )
+			local.ok = 1
+			local.wt = traced ( local.a.origin + ( 0 0 48 ) ) ( local.step + ( 0 0 48 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+			if( local.wt["fraction"] < 1.0 ){ local.ok = 0 }
+			if( local.ok == 1 ){
+				local.sg = waitthread coop_mod/officer.scr::coop_find_ground ( local.step + ( 0 0 48 ) )
+				if( local.sg == NIL ){
+					local.ok = 0
+				} else {
+					local.sz = local.sg[2] - local.a.origin[2]
+					if( local.sz < 0 ){ local.sz = 0 - local.sz }
+					if( local.sz > 160 ){ local.ok = 0 } else { local.step = local.sg }
+				}
+			}
+			if( local.ok != 1 ){ local.step = local.obj }
+		}
+		if( local.stuck >= 3 ){
+			local.stuck = 0
+			local.jx = ( randomint 400 ) - 200
+			local.jy = ( randomint 400 ) - 200
+			local.step = local.step + ( local.jx local.jy 0 )
+			local.a forceactivate
+		}
+		if( local.goal == NULL ){ break }
+		local.goal.origin = local.step
+		local.a.leash = 300
+		local.a runto local.step		// the idle think (no enemy yet); the attack think follows the tether
+		local.n++
+		if( getcvar( "coop_counterDebug" ) == "1" && local.n <= 3 ){ println ( "^~^~^ COUNTER push " + local.a.entnum + " at " + local.a.origin + " goal=" + local.step + " zoneDist=" + ( vector_length( local.a.origin - level.coop_holdPushPos ) ) ) }
+		wait ( 4 + ( randomfloat 2 ) )
+		if( local.a == NULL || local.a == NIL || !( isAlive local.a ) ){ break }
+		if( vector_length( local.a.origin - local.last ) < 40 ){ local.stuck++ } else { local.stuck = 0 }
+		local.last = local.a.origin
+	}
+	// the hold is over (or he is dead): back to the normal hunt with a long leash, as def_assault leaves its men
+	if( local.a != NULL && local.a != NIL && isAlive local.a ){
+		local.a.leash = 2048
+		local.a.maxdist = 1600
+		local.a.flags["coop_assault"] = NIL
+	}
+	if( local.goal != NULL ){ local.goal remove }
+}end
 
 
 // one wave: size by players, capped by what is still alive, from a planned entry
@@ -207,8 +400,22 @@ counter_wave local.wave:{
 		end 0
 	}
 	local.pos = NIL
-	if( getcvar( "coop_reinfSmart" ) != "0" && getcvar( "coop_reinfEntry" ) != "0" ){
-		local.pos = waitthread coop_mod/reinf.scr::rnf_entry NIL
+	//[v1.10.53] the entry the zone's reach test found is used once, by the first wave - if it is still out of sight and 900 u from everyone
+	if( level.coop_czEntry != NIL ){
+		local.ce = level.coop_czEntry
+		level.coop_czEntry = NIL
+		if( ( waitthread coop_mod/reinf.scr::rnf_near_player local.ce 900 ) != 1 ){
+			if( ( waitthread coop_mod/reinf.scr::rnf_unseen local.ce ) == 1 ){ local.pos = local.ce }
+		}
+	}
+	if( local.pos == NIL && getcvar( "coop_reinfSmart" ) != "0" && getcvar( "coop_reinfEntry" ) != "0" ){
+		//[v1.10.53] during a hold the entry is path-tested to the ZONE (rnf_entry's officer slot: a 1200-3500 u ring round it, path to it)
+		//instead of to the nearest player, who may stand anywhere
+		if( level.coop_holdPushOn == 1 && level.coop_holdPushPos != NIL && getcvar( "coop_holdPush" ) != "0" ){
+			local.pos = waitthread coop_mod/reinf.scr::rnf_entry NIL level.coop_holdPushPos
+		} else {
+			local.pos = waitthread coop_mod/reinf.scr::rnf_entry NIL
+		}
 	}
 	local.why = "entry"
 	if( local.pos == NIL ){
@@ -255,10 +462,15 @@ counter_hidden local.pos:{
 
 
 // a spawn point for a forced wave: the counter-attack's own fallback ring, else a hidden floor point 700-1200 u from the zone
+//[v1.10.53] the zone ring is path-checked too (at most 6 tests); a hidden point with no path, then counter_fallback's spare, are the last resort
+//so the failsafe still never leaves the hold empty
 counter_force_pos:{
 	local.g = waitthread counter_fallback
 	if( local.g != NIL ){ end local.g }
-	if( level.coop_czSel == NIL ){ end NIL }
+	local.spare = level.coop_cfSpare
+	if( level.coop_czSel == NIL ){ end local.spare }
+	local.sc = NIL
+	local.tests = 0
 	local.a0 = randomint 360
 	for( local.t = 0; local.t < 16; local.t++ ){
 		local.dir = angles_toforward ( 0 ( local.a0 + ( local.t * 22.5 ) ) 0 )
@@ -266,9 +478,20 @@ counter_force_pos:{
 		local.c = level.coop_czSel + ( vector_scale local.dir local.rr ) + ( 0 0 48 )
 		local.g = waitthread coop_mod/officer.scr::coop_find_ground local.c
 		if( local.g == NIL ){ continue }
-		if( ( waitthread counter_hidden local.g ) == 1 ){ end local.g }
+		if( ( waitthread counter_hidden local.g ) != 1 ){ continue }
+		if( local.spare == NIL ){ local.spare = local.g }
+		if( local.tests >= 6 ){ continue }
+		if( local.sc == NIL ){ local.sc = waitthread counter_scout }
+		if( local.sc == NIL ){ break }
+		local.tests++
+		if( ( waitthread counter_path_ok local.sc local.g level.coop_czSel ) == 1 ){
+			if( local.sc != NULL ){ local.sc remove }
+			end local.g
+		}
 	}
-}end NIL
+	if( local.sc != NIL && local.sc != NULL ){ local.sc remove }
+	if( local.spare != NIL ){ println ( "^~^~^ COUNTER FAILSAFE spawn: no path-checked point, using an unchecked one at " + local.spare ) }
+}end local.spare
 
 
 // the spawn failsafe: one wave, sized by players, at a forced point. local.tag names the caller in the log.
@@ -389,6 +612,22 @@ counter_zone_pick:{
 	if( local.n < 1 ){ end 0 }
 	local.cen = vector_scale local.cen ( 1.0 / local.n )
 	local.cnt = waitthread coop_mod/coop_counter_zones.scr::zones level.coop_mapname
+	//[v1.10.53] test hook: coop_counterZoneTest N forces vetted zone N (no distance pick, no reach test)
+	local.zt = getcvar( "coop_counterZoneTest" )
+	if( local.zt != "" && local.zt != "0" ){
+		local.zi = int( local.zt )
+		if( local.zi >= 1 && local.zi <= local.cnt ){
+			level.coop_czSel = level.coop_czPos[local.zi]
+			level.coop_czSelR = level.coop_czRad[local.zi]
+			level.coop_czSelName = level.coop_czName[local.zi]
+			level.coop_czSrc = "test" + local.zi
+			end 1
+		}
+	}
+	if( getcvar( "coop_holdReach" ) != "0" ){
+		local.r = waitthread counter_zone_pick_reach local.cen local.cnt
+		end local.r
+	}
 	local.bi = 0
 	local.bd = 1400
 	for( local.i = 1; local.i <= local.cnt; local.i++ ){
@@ -411,6 +650,77 @@ counter_zone_pick:{
 	level.coop_czSrc = "traced"
 	waitthread counter_zone_fallback local.cen
 }end 1
+
+
+//[v1.10.53] user 2026-11-01 (hold review): a zone no wave can reach is a hold with nobody to hold it against (m1l1's plaza, the m6l1 exits).
+//The pick now asks the engine: rnf_entry with the zone in its officer slot finds a hidden entry with a path INTO the zone, or nothing. Tried
+//in order, at most 3 tests: the nearest vetted zone (1400 u / 128 u of height, as before), the zone traced at the squad, then the nearest
+//vetted zone within 2600 u / 400 u of height (the squad walks back to it). None reachable = no counter-attack (level.coop_czSel NIL, logged).
+//Returns 1 when a zone was chosen; level.coop_czEntry keeps the entry the test found (wave 1 uses it).
+counter_zone_reach local.pos:{
+	level.coop_czEntry = waitthread coop_mod/reinf.scr::rnf_entry NIL local.pos
+	if( level.coop_czEntry == NIL ){
+		println ( "^~^~^ COUNTER reach FAIL zone=" + local.pos + " (no hidden entry with a path into it)" )
+		end 0
+	}
+	println ( "^~^~^ COUNTER reach ok zone=" + local.pos + " entry=" + level.coop_czEntry )
+}end 1
+
+
+// the vetted zone nearest local.cen within local.maxd (flat) and local.maxz of height, skipping index local.skip; 0 = none
+counter_zone_nearest local.cen local.cnt local.maxd local.maxz local.skip:{
+	local.bi = 0
+	local.bd = local.maxd
+	for( local.i = 1; local.i <= local.cnt; local.i++ ){
+		if( local.i == local.skip ){ continue }
+		local.zp = level.coop_czPos[local.i]
+		local.dz = local.zp[2] - local.cen[2]
+		if( local.dz < 0 ){ local.dz = 0 - local.dz }
+		if( local.dz > local.maxz ){ continue }
+		local.d2 = local.zp - local.cen
+		local.d2[2] = 0
+		local.d = vector_length local.d2
+		if( local.d < local.bd ){ local.bd = local.d; local.bi = local.i }
+	}
+}end local.bi
+
+
+counter_zone_use local.i local.src:{
+	level.coop_czSel = level.coop_czPos[local.i]
+	level.coop_czSelR = level.coop_czRad[local.i]
+	level.coop_czSelName = level.coop_czName[local.i]
+	level.coop_czSrc = local.src
+}end
+
+
+counter_zone_pick_reach local.cen local.cnt:{
+	level.coop_czEntry = NIL
+	local.bi = waitthread counter_zone_nearest local.cen local.cnt 1400 128 0
+	if( local.bi > 0 ){
+		if( ( waitthread counter_zone_reach level.coop_czPos[local.bi] ) == 1 ){
+			waitthread counter_zone_use local.bi "vetted"
+			end 1
+		}
+	}
+	waitthread counter_zone_fallback local.cen
+	if( level.coop_czSel != NIL ){
+		local.tz = level.coop_czSel
+		if( ( waitthread counter_zone_reach local.tz ) == 1 ){
+			level.coop_czSrc = "traced"
+			end 1
+		}
+	}
+	local.b2 = waitthread counter_zone_nearest local.cen local.cnt 2600 400 local.bi
+	if( local.b2 > 0 ){
+		if( ( waitthread counter_zone_reach level.coop_czPos[local.b2] ) == 1 ){
+			waitthread counter_zone_use local.b2 "vetted-far"
+			end 1
+		}
+	}
+	level.coop_czSel = NIL
+	level.coop_czEntry = NIL
+	println ( "^~^~^ COUNTER reach: no zone a wave can reach on " + level.coop_mapname + " - no counter-attack" )
+}end 0
 
 
 // the zone marker: the compass objective diamond + a faint DASHED RING on the ground at the zone's edge (stock func_beam dashes, the
@@ -603,6 +913,7 @@ counter_run local.nextlevel:{
 		end
 	}
 	println( "^~^~^ COUNTER zone src=" + level.coop_czSrc + " name=" + level.coop_czSelName + " at=" + level.coop_czSel + " r=" + level.coop_czSelR )
+	waitthread counter_push_on level.coop_czSel level.coop_czSelR	//[v1.10.53] waves push this zone (counter_push)
 	thread counter_marker_start
 	waitthread coop_mod/feed.scr::feed_all 0 "counter" ( "Hold the position - counter-attack incoming. Defend: " + level.coop_czSelName )
 	for( local.i = 1; local.i <= $player.size; local.i++ ){
@@ -740,7 +1051,7 @@ counter_run local.nextlevel:{
 		}
 
 		if( level.time >= local.nextlog ){
-			println( "^~^~^ COUNTER tick t=" + level.time + " elapsed=" + ( level.time - local.t0 ) + " remaining=" + local.remaining + " state=" + local.state + " inside=" + local.inside + " empty=" + local.emptyT + " lose=" + local.loseT + " waves=" + local.wave )
+			println( "^~^~^ COUNTER tick t=" + level.time + " elapsed=" + ( level.time - local.t0 ) + " remaining=" + local.remaining + " state=" + local.state + " inside=" + local.inside + " empty=" + local.emptyT + " lose=" + local.loseT + " waves=" + local.wave + " foes=" + ( waitthread counter_alive ) + " nearest=" + ( waitthread coop_mod/objx.scr::ox_foe_near ) )
 			local.nextlog = level.time + 5
 		}
 
@@ -775,6 +1086,7 @@ counter_run local.nextlevel:{
 	if( local.remaining <= 0 ){
 		println( "^~^~^ COUNTER clock 0:00 t=" + level.time + " elapsed=" + ( level.time - local.t0 ) )
 	}
+	waitthread counter_push_off		//[v1.10.53] the pushing men stand down to the normal hunt (counter_push)
 	waitthread counter_hud_off
 	exec coop_mod/replace.scr::stopwatch 0
 	waitthread counter_marker_stop
