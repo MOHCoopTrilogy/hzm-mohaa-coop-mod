@@ -2729,11 +2729,14 @@ state RELOAD_SMG
 		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Silenced PPS-43"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "Silenced PPS-43"
 		moschetto_reload			: IS_WEAPON_ACTIVE "mainhand" "Beretta M38"
-		coop_reload_type100		: IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		//[bug-10278 2026-11-01] Type 100: the Sten's side-magazine reload. Was coop_reload_type100, an alias no
+		//player tik defines - the torso looped through RELOAD states and the SERVER CRASHED ("infinite state loop")
+		//the moment anyone equipped or reloaded the gun. Every torso row must name an alias that exists.
+		sten_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		sten_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		sten_reload			: IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
 		smg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Thompson"
 		smg_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Thompson"
-		smg_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
-		smg_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
 		smg_reload				: default
                 
 	}
