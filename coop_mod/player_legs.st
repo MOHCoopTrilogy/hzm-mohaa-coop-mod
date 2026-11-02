@@ -62,9 +62,13 @@ state STAND
 
 		// HZM coop - TAKE COVER [214]: engine-validated pose requests (Player::TickCoopCover).
 		// COOP_COVER = standing back-to-wall, COOP_COVER_LOW = low obstacle ahead (the COVER_LOW
-		// state's modheight "duck" tucks the player automatically). The engine clears the request
-		// on any movement input, so these can sit above the walk/run edges safely.
-		COVER_WALL			: COOP_COVER
+		// state's modheight "duck" tucks the player automatically).
+		// [cover v3, user 2026-11-01] Moving no longer cancels cover (you slide along it), so these
+		// rows must win over the walk/run edges below - and AIMING from wall cover is a plain
+		// standing aim (the body turns to the view, pmove pops it out past the corner), so a peek
+		// stays in STAND with the torso in COVER_PEEK_TORSO. Both rows are ALSO in every walk/run/
+		// crouch-walk state: cover can now engage while the legs are still in a move state.
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
 		COVER_LOW			: COOP_COVER_LOW
 
 		RUN_FORWARD			: RUN FORWARD HAS_VELOCITY !BLOCKED "2"
@@ -121,6 +125,9 @@ state RUN_FORWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_FORWARD	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		SPRINT_FORWARD		: COOP_SPRINTING
 
@@ -176,6 +183,9 @@ state RUN_BACKWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_BACKWARD	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -229,6 +239,9 @@ state RUN_LEFT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_LEFT	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -282,6 +295,9 @@ state RUN_RIGHT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_RIGHT	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -341,6 +357,9 @@ state WALK_FORWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_FORWARD	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -394,6 +413,9 @@ state WALK_BACKWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_BACKWARD	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -447,6 +469,9 @@ state WALK_LEFT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_LEFT	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -500,6 +525,9 @@ state WALK_RIGHT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		LIMP_RIGHT	: COOP_LIMPING		// HZM coop bug-1291 - low-health limp
 		FALL				: FALLING
 		PRONE_IDLE			: COOP_PRONE		// HZM coop [bug-3560] see STAND
@@ -583,6 +611,8 @@ state CROUCH_IDLE
 
 		// HZM coop - TAKE COVER [214]: already crouched at a low obstacle when the pose engages
 		COVER_LOW				: COOP_COVER_LOW
+		// [cover v3] a key press crouched against a TALL wall gives wall cover (COVER_WALL stands up)
+		COVER_WALL				: COOP_COVER !COOP_COVER_PEEK
 
 		// HZM coop [user 2026-08-24] PRONE. COOP_PRONE is published by Player::TickCoopProne after the
 		// crouch key has been HELD for coop_proneHold - a hold, not a tap, because tap-crouch is already
@@ -640,6 +670,9 @@ state CROUCH_WALK_FORWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -695,6 +728,9 @@ state CROUCH_WALK_BACKWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -751,6 +787,9 @@ state CROUCH_WALK_LEFT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -807,6 +846,9 @@ state CROUCH_WALK_RIGHT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -869,6 +911,9 @@ state CROUCH_RUN_FORWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -924,6 +969,9 @@ state CROUCH_RUN_BACKWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -979,6 +1027,9 @@ state CROUCH_RUN_LEFT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -1034,6 +1085,9 @@ state CROUCH_RUN_RIGHT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
@@ -1989,15 +2043,98 @@ state COVER_WALL
 
 	legs
 	{
-		coop_cover_wall : default
+		// [cover v3] the hold faces the OPEN side: the AI cornering set has both hands-free holds
+		coop_cover_wall_r	: COOP_COVER_OPENRIGHT
+		coop_cover_wall		: default
 	}
 
 	states
 	{
 		COVER_WALL_FIRE : COOP_BLINDFIRE
 
+		// [cover v3] aiming = a plain standing aim, popped out past the corner by pmove
+		STAND : COOP_COVER_PEEK
+
+		// [cover v3] sliding along the wall, back to it
+		COVER_WALL_MOVE_L : COOP_COVER_MOVE_LEFT
+		COVER_WALL_MOVE_R : COOP_COVER_MOVE_RIGHT
+
 		STAND : !COOP_COVER
 
+		FALL : FALLING
+	}
+}
+
+// HZM coop [cover v3, user 2026-11-01] SLIDING ALONG A WALL, back to it. The body faces OUT of the wall
+// (Player::CoopCoverBodyYaw), so a slide to the body's left is a side-step left - the stand walk_left
+// set reads right with the back on the wall. Body-relative conditions: the view-relative STRAFE_* say
+// nothing here, the body is not facing the view.
+state COVER_WALL_MOVE_L
+{
+	entrycommands
+	{
+		modheight "stand"
+		movementstealth "1.0"
+		moveposflags "standing" "walking"
+	}
+
+	legs
+	{
+		mp40_stand_walk_left		: IS_WEAPON_ACTIVE "mainhand" "MP40"
+		mp44_stand_walk_left		: IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		bazooka_stand_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		bazooka_stand_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		shotgun_stand_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		steilhandgranate_stand_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Stielhandgranate"
+		pistol_stand_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		rifle_stand_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		grenade_stand_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		smg_stand_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		mg_stand_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		unarmed_stand_walk_left		: default
+	}
+
+	states
+	{
+		STAND : !COOP_COVER
+		STAND : COOP_COVER_PEEK
+		COVER_WALL_FIRE : COOP_BLINDFIRE
+		COVER_WALL : !COOP_COVER_MOVE_LEFT
+		FALL : FALLING
+	}
+}
+
+state COVER_WALL_MOVE_R
+{
+	entrycommands
+	{
+		modheight "stand"
+		movementstealth "1.0"
+		moveposflags "standing" "walking"
+	}
+
+	legs
+	{
+		mp40_stand_walk_right		: IS_WEAPON_ACTIVE "mainhand" "MP40"
+		mp44_stand_walk_right		: IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		bazooka_stand_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		bazooka_stand_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		shotgun_stand_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		steilhandgranate_stand_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Stielhandgranate"
+		pistol_stand_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		rifle_stand_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		grenade_stand_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		smg_stand_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		mg_stand_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		unarmed_stand_walk_right		: default
+	}
+
+	states
+	{
+		STAND : !COOP_COVER
+		STAND : COOP_COVER_PEEK
+		COVER_WALL_FIRE : COOP_BLINDFIRE
+		COVER_WALL : !COOP_COVER_MOVE_RIGHT
 		FALL : FALLING
 	}
 }
@@ -2014,6 +2151,8 @@ state COVER_WALL_FIRE
 		// HZM coop [215] - spray around the DETECTED corner (side probe in TickCoopCover)
 		// [216] overhead spray for RIGHT corners: the mp44 right-corner anim shoots with the
 		// LEFT hand while the gun stays on tag_weapon_right = rifle at the ceiling (bug-310)
+		// [cover v3] the ROUNDS no longer follow the anim: Weapon::Shoot bends them into the open
+		// sector from the corner (BG_CoopBlindfireAim). The anim is the look, not the aim.
 		coop_blindfire_low	: COOP_COVER_OPENRIGHT
 		coop_blindfire_wall	: default
 	}
@@ -2053,9 +2192,82 @@ state COVER_LOW
 
 		COVER_LOW_FIRE : COOP_BLINDFIRE
 
+		// [cover v3] sliding along the obstacle, still tucked
+		COVER_LOW_MOVE_L : COOP_COVER_MOVE_LEFT
+		COVER_LOW_MOVE_R : COOP_COVER_MOVE_RIGHT
+
 		// drop out still crouched - CROUCH_IDLE owns stand-up from there
 		CROUCH_IDLE : !COOP_COVER_LOW
 
+		FALL_DUCKED : FALLING
+	}
+}
+
+// HZM coop [cover v3, user 2026-11-01] SLIDING ALONG LOW COVER, facing it, crouched.
+state COVER_LOW_MOVE_L
+{
+	entrycommands
+	{
+		modheight "duck"
+		movementstealth "1.25"
+		moveposflags "crouching" "walking"
+	}
+
+	legs
+	{
+		mp40_crouch_walk_left		: IS_WEAPON_ACTIVE "mainhand" "MP40"
+		mp44_crouch_walk_left		: IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		bazooka_crouch_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		bazooka_crouch_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		shotgun_crouch_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		steilhandgranate_crouch_walk_left		: IS_WEAPON_ACTIVE "mainhand" "Stielhandgranate"
+		pistol_crouch_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		rifle_crouch_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		grenade_crouch_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		smg_crouch_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		mg_crouch_walk_left		: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		unarmed_crouch_walk_left		: default
+	}
+
+	states
+	{
+		CROUCH_IDLE : !COOP_COVER_LOW
+		COVER_LOW_PEEK : COOP_COVER_PEEK
+		COVER_LOW : !COOP_COVER_MOVE_LEFT
+		FALL_DUCKED : FALLING
+	}
+}
+
+state COVER_LOW_MOVE_R
+{
+	entrycommands
+	{
+		modheight "duck"
+		movementstealth "1.25"
+		moveposflags "crouching" "walking"
+	}
+
+	legs
+	{
+		mp40_crouch_walk_right		: IS_WEAPON_ACTIVE "mainhand" "MP40"
+		mp44_crouch_walk_right		: IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		bazooka_crouch_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		bazooka_crouch_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		shotgun_crouch_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		steilhandgranate_crouch_walk_right		: IS_WEAPON_ACTIVE "mainhand" "Stielhandgranate"
+		pistol_crouch_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		rifle_crouch_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		grenade_crouch_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		smg_crouch_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		mg_crouch_walk_right		: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		unarmed_crouch_walk_right		: default
+	}
+
+	states
+	{
+		CROUCH_IDLE : !COOP_COVER_LOW
+		COVER_LOW_PEEK : COOP_COVER_PEEK
+		COVER_LOW : !COOP_COVER_MOVE_RIGHT
 		FALL_DUCKED : FALLING
 	}
 }
@@ -2162,6 +2374,9 @@ state LIMP_FORWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// leave the instant the limp clears - checked before anything else
 		WALK_FORWARD	: !COOP_LIMPING
 
@@ -2213,6 +2428,9 @@ state LIMP_BACKWARD
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// leave the instant the limp clears - checked before anything else
 		WALK_BACKWARD	: !COOP_LIMPING
 
@@ -2264,6 +2482,9 @@ state LIMP_LEFT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// leave the instant the limp clears - checked before anything else
 		WALK_LEFT	: !COOP_LIMPING
 
@@ -2315,6 +2536,9 @@ state LIMP_RIGHT
 
 	states
 	{
+		// HZM coop [cover v3] cover can engage mid-move now (see STAND)
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
 		// leave the instant the limp clears - checked before anything else
 		WALK_RIGHT	: !COOP_LIMPING
 
