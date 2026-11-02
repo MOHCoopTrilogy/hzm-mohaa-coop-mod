@@ -146,6 +146,7 @@ def_gates:{
 // raise (open=1) or lower (open=0) BOTH arms of roadblock local.g (1 west, 2 east) together, smoothly over local.secs (at least 2 s)
 def_gate local.g local.open local.secs:{
 	if( level.def_real != 1 ){ end }
+	if( local.open == 0 && level.def_gatesLatched == 1 ){ end }	//[v1.10.56] open for good once the defence has started
 	//[v1.10.40] user: "these barriers do not open like they should". A wave that asked while the arms were still CLOSING found gateOpen still 1
 	//(it flips at the END of a move), returned at once and spawned its men behind a shut boom while two move threads fought over the angles.
 	//Now a request waits out the running move first, and every open bumps a generation so a stale close never shuts on a newer wave.
@@ -599,6 +600,7 @@ def_sn_setup:{
 	level.def_snSet = 1
 	level.coop_asnLoaded = 1
 	level.coop_asnMaxdist = 5000	//[v1.10.49] the perches are on the grey facility, 3000-4500 u from the line
+	level.coop_asnCornerTol = 6	//[v1.10.56] the four nearest roofs (fd_sn 1-4, x -2790) are pitched: corners +-3.5 u off the centre, refused at the old 3 u
 	level.coop_asnEntFloorOk = 1	//[v1.10.49] ... and that facility is made of static brush entities (alarmsnipers' world-only floor test refused it)
 	// the picker only knows the roof spots (<= 2300 u); the hill spots sit behind them in the same arrays and are spawned by def_hill
 	level.coop_asnN = level.fd_sn_nr
@@ -761,37 +763,48 @@ def_halftrack:{
 	for( local.h = 1; local.h <= local.n; local.h++ ){
 		if( level.def_running != 1 ){ end }
 		local.tries = 0
-		level.av_live = 0
-		while( level.def_running == 1 && level.av_live != 1 && local.tries < 90 ){
+		local.got = NIL
+		while( level.def_running == 1 && local.got == NIL && local.tries < 90 ){
 			// the hull appears at the hidden west entry only while no player can see it (eye lines to the whole hull box, min distance)
 			local.hs = waitthread def_seen level.fd_ht_p[1]
-			if( local.hs == 1 ){ local.tries++; wait 2; continue }
 			// [v1.10.55] user 2026-11-01 "i only saw one halftrack this time too": the v1.10.54 playtest refused the west entry 17 times in a row
 			// (nodes 2-3 of the road are in sight of the line, which def_seen does not test) and the hull never came. Now the reason is
 			// logged, and after 8 refusals the hull comes through the east roadblock instead (route 2, which arrived every time).
 			local.ri = 1
-			local.why = waitthread coop_mod/alarmveh.scr::av_entry_ok 1
+			// [v1.10.56] the 2026-11-01 harness hold: from the defence line the west entry itself is always in sight, so this hull retried
+			// silently for 3 min and never came. A seen entry now counts as a refusal and takes the same east-road fallback.
+			if( local.hs == 1 ){ local.why = "seen" }else{ local.why = waitthread coop_mod/alarmveh.scr::av_entry_ok 1 }
 			if( local.why != "" ){
 				waitthread def_log ( "halftrack " + local.h + ": west entry refused (" + local.why + "), try " + local.tries )
 				if( local.tries < 8 ){ local.tries++; wait 2; continue }
+				// [v1.10.56] never onto the east road while the east hull is on it
+				if( level.def_ht2 != NIL && level.def_ht2 != NULL && isAlive level.def_ht2 ){ local.tries++; wait 2; continue }
+				if( level.def_htLaunching == 1 ){ wait 1; continue }
 				waitthread def_ht2_route
 				local.ri = 2
 				if( ( waitthread coop_mod/alarmveh.scr::av_entry_ok 2 ) != "" ){ local.tries++; wait 2; continue }
 			}
+			while( level.def_htLaunching == 1 ){ wait 0.5 }
+			level.def_htLaunching = 1
+			level.av_live = 0
 			waitthread def_log ( "HT SPAWN route=" + local.ri + " pos=" + level.av_p[( local.ri * 100 ) + 1] + " visible=0 (checked against " + $player.size + " players)" )
 			waitthread coop_mod/alarmveh.scr::av_launch local.ri ( 0 - 7 )
-			if( level.av_live != 1 ){
+			if( level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL ){ local.got = level.av_ent }
+			level.def_htLaunching = 0
+			if( local.got == NIL ){
 				local.tries++
 				waitthread def_log ( "halftrack " + local.h + ": entry not clear, retry " + local.tries )
 				wait 3
 			}
 		}
-		level.def_ht[local.h] = level.av_ent
-		if( level.av_ent != NULL && level.av_ent != NIL && level.av_ent.av_ri == 2 ){
-			thread def_ht_assist level.av_ent
-			thread def_ht_gate_east level.av_ent
-			thread def_ht2_track level.av_ent
-		}else if( level.av_ent != NULL && level.av_ent != NIL ){ thread def_ht_assist level.av_ent; thread def_ht_gate level.av_ent; thread def_ht_track level.av_ent }
+		level.def_ht[local.h] = local.got
+		if( local.got != NIL && local.got.av_ri == 2 ){
+			level.def_htEast = local.got	//[v1.10.56] the east road is taken: def_halftrack_east must not stack a second hull on it
+			level.def_htEastAt = level.time
+			thread def_ht_assist local.got
+			thread def_ht_gate_east local.got
+			thread def_ht2_track local.got
+		}else if( local.got != NIL ){ thread def_ht_assist local.got; thread def_ht_gate local.got; thread def_ht_track local.got }
 		// the second hull comes 40 s after the first is down or after 60 s
 		if( local.h < local.n ){ wait 45 }
 	}
@@ -820,12 +833,34 @@ def_halftrack_east:{
 	while( level.def_running == 1 && ( level.def_total - level.def_remaining ) < local.due ){ wait 1 }
 	local.tries = 0
 	local.v = NIL
+	local.ri = 2
 	while( level.def_running == 1 && local.v == NIL && local.tries < 90 ){
-		if( ( waitthread def_seen level.fd_ht2_p[1] ) == 1 ){ local.tries++; wait 2; continue }
-		waitthread def_log ( "HT2 SPAWN pos=" + level.fd_ht2_p[1] + " visible=0" )
+		// [v1.10.56] the 2026-11-01 harness run: the first hull fell back to the east road just as this one was due, both came out of the same
+		// entry and stopped on the same spot, one inside the other. While a hull that came east is alive (and for 45 s after it left), this
+		// one takes the west road when that entry is clear, and otherwise waits.
+		local.ri = 2
+		local.short = 0
+		if( level.def_htEast != NIL && level.def_htEast != NULL && isAlive level.def_htEast ){
+			if( ( level.time - level.def_htEastAt ) < 45 ){ wait 2; continue }
+			if( ( waitthread coop_mod/alarmveh.scr::av_entry_ok 1 ) == "" ){
+				local.ri = 1
+			}else{
+				// the west entry is in sight from the line (it always is from the defence zone): down the east road as well, but this one
+				// stops two waypoints short (~600 u behind the first hull's stop) so the two never stack
+				if( ( waitthread coop_mod/alarmveh.scr::av_entry_ok 2 ) != "" ){ wait 2; continue }
+				local.short = 1
+			}
+		}else if( ( waitthread def_seen level.fd_ht2_p[1] ) == 1 ){ local.tries++; wait 2; continue }
+		if( level.def_htLaunching == 1 ){ wait 1; continue }
+		level.def_htLaunching = 1
+		waitthread def_log ( "HT2 SPAWN route=" + local.ri + " short=" + local.short + " pos=" + level.av_p[( local.ri * 100 ) + 1] + " visible=0" )
 		level.av_live = 0
-		waitthread coop_mod/alarmveh.scr::av_launch 2 ( 0 - 7 )
-		if( level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL && level.av_ent.av_ri == 2 ){
+		if( local.short == 1 ){ level.av_n[2] = level.fd_ht2_n - 2 }
+		waitthread coop_mod/alarmveh.scr::av_launch local.ri ( 0 - 7 )
+		if( local.short == 1 && level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL ){ level.av_ent.def_n = level.fd_ht2_n - 2 }	// def_ht_assist reads it
+		level.av_n[2] = level.fd_ht2_n
+		level.def_htLaunching = 0
+		if( level.av_live == 1 && level.av_ent != NULL && level.av_ent != NIL && level.av_ent.av_ri == local.ri ){
 			local.v = level.av_ent
 		}else{
 			local.tries++
@@ -836,6 +871,11 @@ def_halftrack_east:{
 	if( local.v == NIL ){ end }
 	level.def_ht2 = local.v
 	thread def_ht_assist local.v
+	if( local.ri == 1 ){
+		thread def_ht_gate local.v
+		thread def_ht_track local.v
+		end
+	}
 	thread def_ht_gate_east local.v
 	thread def_ht2_track local.v
 }end
@@ -843,6 +883,7 @@ def_halftrack_east:{
 // [v1.10.48] where the east hull is, every 4 s until it stops (the v1.10.47 run left no trace of it after the spawn)
 def_ht2_track local.v:{
 	local.stop = level.fd_ht2_p[level.fd_ht2_n]
+	if( local.v.def_n != NIL ){ local.stop = level.fd_ht2_p[local.v.def_n] }
 	while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
 		local.dd = local.v.origin - local.stop
 		local.dd[2] = 0
@@ -931,6 +972,7 @@ def_ht_assist local.v:{
 	local.ri = local.v.av_ri
 	if( local.ri == NIL ){ local.ri = 1 }
 	local.n = level.av_n[local.ri]
+	if( local.v.def_n != NIL ){ local.n = local.v.def_n }	//[v1.10.56] the second east hull stops two waypoints short
 	while( local.v != NULL && local.v != NIL && isAlive local.v && level.def_running == 1 ){
 		wait 0.5
 		if( local.v == NULL || local.v == NIL ){ break }
@@ -1436,6 +1478,12 @@ def_hold:{
 	level.coop_czSrc = "objx"
 	thread coop_mod/coop_counter.scr::counter_marker_start
 	level.def_running = 1
+	// [v1.10.56] user 2026-11-01: "Instead of having the wooden fences near the train open and close, just open them once the defense
+	// kicks off and keep them open." Both roadblocks rise now and def_gate refuses every close from here on.
+	waitthread def_gates
+	thread def_gate 1 1 2
+	thread def_gate 2 1 2
+	level.def_gatesLatched = 1
 	thread def_gate_watch		//[v1.10.47] the gates now follow the men through the hold (see def_gate_watch)
 	//[v1.10.47] user: "they just seem to not be pushing the point very hard to try to stop us" - wave men close in to about half their usual
 	//stand-off before fighting from where they stand (officer.scr::coop_wave_hunt reads this)
