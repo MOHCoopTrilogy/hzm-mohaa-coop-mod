@@ -2153,6 +2153,10 @@ state COVER_WALL_FIRE
 		// LEFT hand while the gun stays on tag_weapon_right = rifle at the ceiling (bug-310)
 		// [cover v3] the ROUNDS no longer follow the anim: Weapon::Shoot bends them into the open
 		// sector from the corner (BG_CoopBlindfireAim). The anim is the look, not the aim.
+		// [cover v3, user 2026-11-02] right corners use the real right-corner clip: the engine moves the gun
+		// to the LEFT hand for it (Player::CoopCoverOffhandTick), as the AI TIKI does. Bodies without
+		// tag_weapon_left keep the overhead crate spray.
+		coop_blindfire_wall_r	: COOP_COVER_OPENRIGHT COOP_COVER_BFOFFHAND
 		coop_blindfire_low	: COOP_COVER_OPENRIGHT
 		coop_blindfire_wall	: default
 	}
