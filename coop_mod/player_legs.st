@@ -2321,7 +2321,7 @@ state COVER_LOW_FIRE
 
 	legs
 	{
-		coop_blindfire_low : default
+		coop_blindfire_low_back : default // [cover v3.2] back to the bags, gun over the head
 	}
 
 	states

@@ -1,0 +1,1329 @@
+// coop_mod/finale_m2l3_air.scr
+// HZM coop [finair 2026-11-02] Norway finale (m2l3): a player-mannable Flakvierling in the station compound and
+// Stuka strafing passes over the hold, before the blizzard builds and again after it clears.
+//
+// user 2026-11-02: "add a flak cannon that is player mannable (make sure it sits perfectly and doesn't collide with any
+// objects) and occasionally have stukas attack (without colliding with geo) you should hear them coming and see them a
+// long way off, time enough to be shot down and have them crash) they should fire their machine guns around you and not
+// do too much damage. They should come through several times between the blizzard before and after."
+//
+// REUSED, NOT REINVENTED
+//  - The plane is coop_mod/aircraft.scr: profile / prepare / pose / spawnPlane / drive / crash. Forced perspective (drawn
+//    at scale s, flown at s x speed), moved every server frame, +broadcast, shootable through the engine's coop_aircraft
+//    (MOD_AAGUN full damage), cgame Doppler + fog see-through. Only the TRACK is built here: a long level approach, a
+//    wide turn around the compound, a shallow strafing dive, pull-out, climb and exit, every sample checked against the
+//    world before the plane is spawned.
+//  - The gun is the Breakthrough Flakvierling (P_aagun_base_w.tik spawnturret P_aagun_cannon_w.tik, FixedTurret,
+//    mannable natively), the bunker.scr::aagun_emplacement recipe without its German crew: it is the players' gun.
+//    coop_ targetname (global/turret.scr scans the literal stock names).
+//  - The strafe is a ProjectileGenerator_Gun per wing (the engine class FakeGunfire.scr drives): REAL bullets with
+//    tracers and surface impacts and a script-set damage (bulletdamage), aimed at a walking script_origin. Not
+//    script_aimedstrafinggunfire: that fires stukaround.tik (150 HE per round, damage not settable, bug-1172/1185).
+//
+// SCRIPT TRACES ARE TERRAIN-BLIND on this map (finale_m2l3_def.scr def_seen / def_cover_set): every floor and terrain
+// height here comes from a droptofloor probe (air_gz), traces are used only for brushes and entities.
+//
+// CVARS (seeded nowhere; "" = default)
+//   coop_finStukas 0|1          Stuka passes (default 1)          coop_finFlak 0|1      the flak gun (default 1)
+//   coop_finStukaDmg <n>        damage per MG hit (default 12)     coop_finStukaHp <n>   plane hit points (default 540 = 3 flak hits)
+//   coop_finStukaSpeed <f>      game speed at scale 0.6 (0.42)  coop_finStukaScale <f> drawn scale (default 1.2)
+//   coop_finStukaBefore <n> / coop_finStukaAfter <n>               passes before / after the storm (default 3 / 2, 3 after at tier 3+)
+//   coop_finStukaNow 1          DEV: one pass now (resets itself)  coop_finAirTest 1|2|3 TEST modes (survey / gun video / strafe damage)
+//   Log lines: ^~^~^ FIN AIR ... (off with coop_finDebug 0, like the other finale logs)
+
+air_log local.t:{
+	if( getcvar( "coop_finDebug" ) != "0" ){ println( "^~^~^ FIN AIR " + local.t ) }
+}end
+
+// cvar as a float, the default when unset
+air_cf local.name local.def:{
+	local.s = getcvar local.name
+	if( local.s == "" ){ end local.def }
+	local.v = float( local.s )
+}end local.v
+
+air_cfg:{
+	level.fa_on = 1
+	if( getcvar( "coop_finStukas" ) == "0" ){ level.fa_on = 0 }
+	level.fa_flakOn = 1
+	if( getcvar( "coop_finFlak" ) == "0" ){ level.fa_flakOn = 0 }
+	level.fa_dmg = waitthread air_cf "coop_finStukaDmg" 12
+	level.fa_hp = waitthread air_cf "coop_finStukaHp" 540
+	level.fa_speed = waitthread air_cf "coop_finStukaSpeed" 0.42
+	//[QA 2026-11-02] 0.6 read as a few pixels at 3-4k u: drawn 1.2 (a gull-winged plane, not a dot), flown at the same game speed
+	level.fa_s = waitthread air_cf "coop_finStukaScale" 1.2
+	if( level.fa_s < 0.3 ){ level.fa_s = 0.3 }
+	if( level.fa_s > 1.6 ){ level.fa_s = 1.6 }
+	level.fa_H = waitthread air_cf "coop_finStukaHeight" 0
+	level.fa_test = getcvar "coop_finAirTest"
+	if( level.fa_test == "" ){ level.fa_test = "0" }
+}end
+
+
+//=========================================================================
+// ENTRY (finale_m2l3.scr fin_main, map load): the gun is placed now - nobody is near the yard yet - and the passes wait
+// for the hold clock (finale_m2l3_def.scr def_hold sets level.def_running / def_clockOn).
+//=========================================================================
+air_main:{
+	if( level.fa_run == 1 ){ end }
+	level.fa_run = 1
+	waitthread air_cfg
+	// the map crates are lowered / thinned by def_cover_adjust in the same frame: let it finish first
+	wait 3
+	if( level.fa_flakOn == 1 ){ waitthread air_flak_place }
+	thread air_devwatch
+	if( level.fa_test == "1" ){ thread air_survey }
+	if( level.fa_test == "5" ){ thread air_survey_def }
+	if( level.fa_test == "2" || level.fa_test == "3" ){ thread air_test }
+	if( level.fa_test == "4" ){ thread air_test_stills }
+	if( level.fa_on != 1 ){
+		waitthread air_log "Stuka passes off (coop_finStukas 0)"
+		end
+	}
+	if( level.fa_test == "2" || level.fa_test == "3" ){ end }
+	while( level.def_running != 1 || level.def_clockOn != 1 ){
+		wait 1
+		if( level.fin_stage != NIL && level.fin_stage >= 6 ){ end }
+	}
+	thread air_schedule
+}end
+
+
+// DEV: coop_finStukaNow 1 = one pass right now, anywhere in the map's life (the cvar resets itself)
+air_devwatch:{
+	while( 1 ){
+		if( level.fa_test == "2" ){ waitframe } else { wait 0.5 }
+		local.s = getcvar "coop_finStukaNow"
+		if( local.s == "" || local.s == "0" ){ continue }
+		setcvar "coop_finStukaNow" "0"
+		if( level.coop_finAirDbg == 1 ){ println ( "^~^~^ FIN AIR DEV fire t=" + level.time ) }
+		if( level.fa_busy == 1 ){
+			waitthread air_log "dev pass refused: a pass is already flying"
+			continue
+		}
+		thread air_pass "dev" 0
+	}
+}end
+
+
+//=========================================================================
+// SCHEDULE. The hold weather (finale_m2l3_wx.scr fw_main, v1.10.61): calm light snow until the train is 45 % of the way,
+// then the storm (score, push, train stopped, "Survive"), released 84 s after it began, clear ~114 s after. Stukas fly only
+// in the calm before it and after it has cleared - never into the blizzard (air_prestorm / air_poststorm).
+//=========================================================================
+air_wx:{
+	local.s = level.coop_wxS
+	if( local.s == NIL ){ local.s = 0 }
+}end local.s
+
+air_prog:{
+	local.p = 0
+	if( level.def_total != NIL && level.def_total > 0 && level.def_remaining != NIL ){ local.p = ( level.def_total - level.def_remaining ) / level.def_total }
+}end local.p
+
+
+
+air_schedule:{
+	local.tier = waitthread coop_mod/finale_m2l3_def.scr::def_scale
+	// [v1.10.61 storm] the storm no longer runs on the hold clock: it starts when the train is 45 % of the way (on the
+	// next intro-music loop boundary, ~2 min in), stops the train ("Survive", def_storm_hold 1), is released 84 s after it
+	// began and has cleared ~114 s after (def_storm_hold 0). So the gates read the LIVE state, never the clock.
+	local.nb = 3
+	local.na = 2
+	if( local.tier >= 3 ){ local.na = 3 }
+	local.ov = getcvar "coop_finStukaBefore"
+	if( local.ov != "" ){ local.nb = int( local.ov ) }
+	local.ov = getcvar "coop_finStukaAfter"
+	if( local.ov != "" ){ local.na = int( local.ov ) }
+	waitthread air_log ( "schedule tier=" + local.tier + " before=" + local.nb + " after=" + local.na + " (gated on the storm state, not the clock)" )
+	thread air_storm_seen
+	// BEFORE: the first ~10 s in, then one every ~30 s, each only while the storm has not begun and the train is short of
+	// 37 % (a pass flies ~25 s; the storm comes at 45 %, so a pass never runs into it)
+	local.next = level.time + 10 + ( randomint 5 )
+	for( local.k = 1; local.k <= local.nb; local.k++ ){
+		while( level.def_running == 1 && ( level.time < local.next || level.fa_busy == 1 ) && level.fa_stormSeen != 1 ){ wait 0.5 }
+		if( level.def_running != 1 ){ end }
+		if( ( waitthread air_prestorm ) != 1 ){
+			waitthread air_log ( "before-storm pass " + local.k + " skipped: storm begun or near (train " + level.def_trainP + ", strength " + ( waitthread air_wx ) + ", storm push " + ( level.fw_storm == 1 ) + ")" )
+			break
+		}
+		waitthread air_pass "before" local.k
+		local.next = level.time + 4 + ( randomint 5 )
+	}
+	// AFTER: once the storm has been and gone - the train released (def_stormHold back to 0) or, without that, the storm
+	// score has started and the snow is back under 0.3 with no storm push
+	while( level.def_running == 1 && ( waitthread air_poststorm ) != 1 ){ wait 1 }
+	if( level.def_running != 1 ){ end }
+	waitthread air_log ( "storm over (train " + level.def_trainP + ", strength " + ( waitthread air_wx ) + ", train held " + ( level.def_stormHold == 1 ) + "): after passes start" )
+	wait ( 4 + ( randomint 5 ) )
+	for( local.k = 1; local.k <= local.na; local.k++ ){
+		if( level.def_running != 1 ){ end }
+		// a pass takes about 25 s; never start one the train would cut short
+		if( level.def_remaining != NIL && level.def_remaining < 32 ){
+			waitthread air_log ( "after pass " + local.k + " skipped: " + level.def_remaining + " s of hold left" )
+			break
+		}
+		while( level.fa_busy == 1 ){ wait 0.5 }
+		waitthread air_pass "after" local.k
+		wait ( 6 + ( randomint 6 ) )
+	}
+}end
+
+// the storm has begun at some point this hold (its first stage starts the storm score, then the push and the train stop)
+air_storm_seen:{
+	level.fa_stormSeen = 0
+	level.fa_stormPeak = 0
+	while( level.def_running == 1 ){
+		if( level.fa_stormSeen != 1 ){
+			local.w = getcvar "coop_wxNow"
+			if( level.fin_stormMusic == 1 || level.fw_storm == 1 || level.def_stormHold == 1 || ( local.w != "" && local.w != "0" ) ){
+				level.fa_stormSeen = 1
+				level.fa_stormT0 = level.time
+				waitthread air_log ( "storm begun (train " + level.def_trainP + ")" )
+			}
+		}
+		// the storm proper: its push (fw_storm) or the train stopped ("Survive") - the after passes wait for it to have come AND gone
+		if( level.fa_stormSeen == 1 && level.fa_stormPeak != 1 && ( level.fw_storm == 1 || level.def_stormHold == 1 ) ){
+			level.fa_stormPeak = 1
+			waitthread air_log ( "storm at full strength (train held " + ( level.def_stormHold == 1 ) + ")" )
+			end
+		}
+		wait 0.5
+	}
+}end
+
+air_prestorm:{
+	if( level.fa_stormSeen == 1 || level.fw_storm == 1 || level.def_stormHold == 1 ){ end 0 }
+	local.w = getcvar "coop_wxNow"
+	if( local.w != "" && local.w != "0" ){ end 0 }
+	if( ( waitthread air_wx ) >= 0.25 ){ end 0 }
+	if( level.def_trainP != NIL && level.def_trainP >= 0.37 ){ end 0 }
+}end 1
+
+air_poststorm:{
+	if( level.fa_stormSeen != 1 ){ end 0 }
+	// it has to have peaked (push or train stopped); a storm that never got there counts as over 150 s after it began
+	if( level.fa_stormPeak != 1 && ( level.time - level.fa_stormT0 ) < 150 ){ end 0 }
+	if( level.fw_storm == 1 || level.def_stormHold == 1 ){ end 0 }
+	if( ( waitthread air_wx ) >= 0.3 ){ end 0 }
+}end 1
+
+
+//=========================================================================
+// HEIGHT PROBE. One reusable dummy dropped from just under the sky: the top of whatever is below a point - terrain,
+// roof or crate (droptofloor sees the terrain, script traces do not). A start inside solid reports the start height.
+//=========================================================================
+air_gz local.p local.top:{
+	if( level.fa_probe == NIL || level.fa_probe == NULL ){
+		level.fa_probe = spawn script_model
+		level.fa_probe model "models/fx/dummy.tik"
+		level.fa_probe notsolid
+		level.fa_probe hide
+	}
+	if( local.top == NIL ){ local.top = 1800 }
+	local.q = local.p
+	local.q[2] = local.top
+	level.fa_probe.origin = local.q
+	level.fa_probe droptofloor 6000
+	local.z = level.fa_probe.origin[2]
+}end local.z
+
+// cached 256 u cells for the flight checks (terrain does not move)
+air_gzc local.p:{
+	local.ix = int( ( local.p[0] + 8192 ) / 256 )
+	local.iy = int( ( local.p[1] + 8192 ) / 256 )
+	local.key = local.ix * 100 + local.iy
+	if( level.fa_gzc[local.key] != NIL ){ end level.fa_gzc[local.key] }
+	local.c = ( 0 0 0 )
+	local.c[0] = local.ix * 256 - 8192 + 128
+	local.c[1] = local.iy * 256 - 8192 + 128
+	local.z = waitthread air_gz local.c
+	// the probe stays where it started when nothing is below it (outside the playable map) or it started inside solid
+	if( local.z >= 1799 ){
+		local.t = traced ( local.c + ( 0 0 1800 ) ) ( local.c + ( 0 0 1700 ) ) 0 ( 0 0 0 ) ( 0 0 0 ) 1
+		if( local.t["startSolid"] != 1 && local.t["allSolid"] != 1 ){ local.z = -99999 }
+	}
+	level.fa_gzc[local.key] = local.z
+}end local.z
+
+
+//=========================================================================
+// THE FLAK GUN
+//=========================================================================
+// 2D distance from p to the segment a-b
+air_segd local.p local.a local.b:{
+	local.ab = local.b - local.a
+	local.ab[2] = 0
+	local.ap = local.p - local.a
+	local.ap[2] = 0
+	local.l2 = local.ab[0] * local.ab[0] + local.ab[1] * local.ab[1]
+	local.t = 0
+	if( local.l2 > 0.01 ){ local.t = ( local.ap[0] * local.ab[0] + local.ap[1] * local.ab[1] ) / local.l2 }
+	if( local.t < 0 ){ local.t = 0 }
+	if( local.t > 1 ){ local.t = 1 }
+	local.d = local.ap - ( vector_scale local.ab local.t )
+	local.d[2] = 0
+	local.r = vector_length local.d
+}end local.r
+
+// nearest distance from p to every authored lane / route the hold uses; ["what"] names the nearest
+air_lanes local.p:{
+	local.best = 99999
+	local.what = "none"
+	if( level.fd_rt_n != NIL ){
+		for( local.r = 1; local.r <= level.fd_rt_n; local.r++ ){
+			for( local.j = 1; local.j < level.fd_rt_len[local.r]; local.j++ ){
+				local.d = waitthread air_segd local.p level.fd_rt_p[local.r][local.j] level.fd_rt_p[local.r][local.j + 1]
+				if( local.d < local.best ){ local.best = local.d; local.what = ( "route " + local.r ) }
+			}
+		}
+	}
+	if( level.fd_ht_n != NIL ){
+		for( local.j = 1; local.j < level.fd_ht_n; local.j++ ){
+			local.d = ( waitthread air_segd local.p level.fd_ht_p[local.j] level.fd_ht_p[local.j + 1] ) - 100
+			if( local.d < local.best ){ local.best = local.d; local.what = "halftrack W" }
+		}
+	}
+	if( level.fd_ht2_n != NIL ){
+		for( local.j = 1; local.j < level.fd_ht2_n; local.j++ ){
+			local.d = ( waitthread air_segd local.p level.fd_ht2_p[local.j] level.fd_ht2_p[local.j + 1] ) - 100
+			if( local.d < local.best ){ local.best = local.d; local.what = "halftrack E" }
+		}
+	}
+	if( level.fd_mg_n != NIL ){
+		for( local.j = 1; local.j <= level.fd_mg_n; local.j++ ){
+			local.d = vector_length ( local.p - level.fd_mg_sp[local.j] )
+			if( local.d < local.best ){ local.best = local.d; local.what = "mg team spot" }
+		}
+	}
+	if( level.fd_relay_pos != NIL ){
+		local.d = ( vector_length ( local.p - level.fd_relay_pos ) ) - 350
+		if( local.d < local.best ){ local.best = local.d; local.what = "platform front" }
+	}
+	if( level.fd_gate_n != NIL ){
+		for( local.j = 1; local.j <= level.fd_gate_n; local.j++ ){
+			local.d = ( vector_length ( local.p - level.fd_gate_pos[local.j] ) ) - 250
+			if( local.d < local.best ){ local.best = local.d; local.what = "gate" }
+		}
+	}
+	local.o["d"] = local.best
+	local.o["what"] = local.what
+}end local.o
+
+// nearest gap between p and the authored cover footprints (fd_cv boxes)
+air_cover local.p:{
+	local.best = 99999
+	if( level.fd_cv_n == NIL ){ end local.best }
+	for( local.i = 1; local.i <= level.fd_cv_n; local.i++ ){
+		local.c = level.fd_cv_pos[local.i]
+		local.h = level.fd_cv_half[local.i]
+		local.dx = abs( local.p[0] - local.c[0] ) - local.h[0]
+		local.dy = abs( local.p[1] - local.c[1] ) - local.h[1]
+		if( local.dx < 0 ){ local.dx = 0 }
+		if( local.dy < 0 ){ local.dy = 0 }
+		local.d = vector_length ( local.dx local.dy 0 )
+		if( local.d < local.best ){ local.best = local.d }
+	}
+}end local.best
+
+// Full check of a gun spot. Returns ["ok"] 1/0, ["why"], ["z"] floor, ["dz"] flatness, ["sw"] swing radius clear, ["cv"]
+// cover gap, ["ln"] lane gap + ["lw"] which lane. local.full 0 = the cheap trace part only (the survey's first sieve).
+air_flak_check local.p local.full:{
+	local.o["ok"] = 0
+	local.o["why"] = ""
+	local.z = waitthread air_gz local.p 200
+	local.o["z"] = local.z
+	if( local.z < -560 || local.z > -380 ){ local.o["why"] = ( "floor z " + local.z ); end local.o }
+	local.g = local.p
+	local.g[2] = local.z
+	// the gun body (55 u half-size, 128 tall) plus the gunner: nothing solid in it, entities included (crates are script_objects)
+	local.t = traced ( local.g + ( 0 0 6 ) ) ( local.g + ( 0 0 8 ) ) 0 ( -72 -72 0 ) ( 72 72 140 ) 34155265
+	if( local.t["startSolid"] == 1 || local.t["allSolid"] == 1 || local.t["fraction"] < 1.0 ){ local.o["why"] = "body box blocked"; end local.o }
+	// the swing: barrels (tips ~120 u out at scale 0.52) + the seated gunner turning a full circle, 16-150 u up
+	local.sw = 0
+	for( local.r = 96; local.r <= 224; local.r = local.r + 32 ){
+		local.mn = ( 0 0 0 )
+		local.mn[0] = 0 - local.r
+		local.mn[1] = 0 - local.r
+		local.mx = ( 0 0 140 )
+		local.mx[0] = local.r
+		local.mx[1] = local.r
+		local.t = traced ( local.g + ( 0 0 16 ) ) ( local.g + ( 0 0 18 ) ) 0 local.mn local.mx 34155265
+		if( local.t["startSolid"] == 1 || local.t["allSolid"] == 1 || local.t["fraction"] < 1.0 ){ break }
+		local.sw = local.r
+	}
+	local.o["sw"] = local.sw
+	if( local.sw < 192 ){ local.o["why"] = ( "swing clear only to " + local.sw ); end local.o }
+	// open ground round it: of eight bearings, how many are clear for 700 u at gun height (a fenced corridor is not a gun pit)
+	local.op = 0
+	for( local.a = 0; local.a < 360; local.a = local.a + 45 ){
+		local.av = ( 0 0 0 )
+		local.av[1] = local.a
+		local.t = traced ( local.g + ( 0 0 100 ) ) ( local.g + ( 0 0 100 ) + ( vector_scale ( angles_toforward local.av ) 700 ) ) 0 ( -12 -12 -12 ) ( 12 12 12 ) 34155265
+		if( local.t["fraction"] >= 1.0 ){ local.op++ }
+	}
+	local.o["op"] = local.op
+	if( local.op < 6 ){ local.o["why"] = ( "hemmed in: " + local.op + "/8 bearings open" ); end local.o }
+	// open sky over the gun (brushes: a roof or an overhang is a brush)
+	local.t = traced ( local.g + ( 0 0 160 ) ) ( local.g + ( 0 0 4000 ) ) 0 ( -32 -32 0 ) ( 32 32 8 ) 1
+	if( local.t["fraction"] < 1.0 ){
+		local.sky = 0
+		if( local.t["surfaceFlags"] != NIL ){
+			local.q = int( local.t["surfaceFlags"] / 4 )
+			if( local.q - int( local.q / 2 ) * 2 == 1 ){ local.sky = 1 }
+		}
+		if( local.sky == 0 ){ local.o["why"] = ( "no open sky (roof at z " + local.t["endpos"][2] + ")" ); end local.o }
+	}
+	// the rails (the train runs along y -2292, a car is ~150 u wide) and the squad's spawn points
+	if( local.g[1] < -1880 ){ local.o["why"] = "too near the rails"; end local.o }
+	for( local.i = 1; local.i <= 16; local.i++ ){
+		local.so = level.flags["coop_spawn" + local.i + "origin"]
+		if( local.so == NIL ){ continue }
+		if( ( vector_length ( local.so - local.g ) ) < 260 ){ local.o["why"] = ( "player spawn " + local.i ); end local.o }
+	}
+	local.cv = waitthread air_cover local.g
+	local.o["cv"] = local.cv
+	// [v1.10.61] user 2026-11-03 "that flak needs to be closer to the train entrance where the players will defend from": a spot on the
+	// defence line (level.fa_relax 1, set per authored spot by fa_sr) may stand nearer the crates and the lanes - the players are there anyway
+	local.cvMin = 200
+	local.lnMin = 260
+	if( level.fa_relax == 1 ){ local.cvMin = 110; local.lnMin = 140 }
+	if( local.cv < local.cvMin ){ local.o["why"] = ( "cover crate " + local.cv + " u" ); end local.o }
+	local.ln = waitthread air_lanes local.g
+	local.o["ln"] = local.ln["d"]
+	local.o["lw"] = local.ln["what"]
+	if( local.ln["d"] < local.lnMin ){ local.o["why"] = ( local.ln["what"] + " " + local.ln["d"] + " u" ); end local.o }
+	if( local.full != 1 ){ local.o["ok"] = 1; end local.o }
+	// flat: eight probes on a 100 u ring within 10 u of the centre
+	local.dz = 0
+	for( local.a = 0; local.a < 360; local.a = local.a + 45 ){
+		local.q = local.g + ( vector_scale ( angles_toforward ( 0 local.a 0 ) ) 100 )
+		local.qz = waitthread air_gz local.q 200
+		local.e = abs( local.qz - local.z )
+		if( local.e > local.dz ){ local.dz = local.e }
+	}
+	local.o["dz"] = local.dz
+	if( local.dz > 10 ){ local.o["why"] = ( "not flat (" + local.dz + " u)" ); end local.o }
+	local.o["ok"] = 1
+}end local.o
+
+// authored spots, best first (the survey's ranking, coop_finAirTest 1); each is re-checked live before use
+air_flak_spots:{
+	// survey 2026-11-02 (coop_finAirTest 1: 662 spots on a 128 u grid over the compound; world + fences + clips + crates; the
+	// swing clear to 192 u, 6 of 8 bearings open to 700 u, 260 u off every assault route, rails, halftrack road, gate and
+	// spawn): 6 passed. The open north-west yard between the west lanes, and the east road short of the gate.
+	// [v1.10.61] user 2026-11-03 "that flak needs to be closer to the train entrance where the players will defend from": the defence-line
+	// survey (coop_finAirTest 5: 563 spots on a 64 u grid round the platform approach, crate / lane gaps relaxed) passed ONE spot - the east
+	// end of the defence line by the ammo crates. It is first; the old yard spots stay as fallbacks (and the second gun at 3+ players).
+	// fa_sr 1 = checked with the relaxed crate / lane gaps.
+	level.fa_sp_n = 4
+	level.fa_sp[1] = ( -180 -1552 -512 )
+	level.fa_sy[1] = 90
+	level.fa_sr[1] = 1
+	level.fa_sp[2] = ( -1704 388 -512 )
+	level.fa_sy[2] = 20
+	level.fa_sr[2] = 0
+	level.fa_sp[3] = ( -40 772 -512 )
+	level.fa_sy[3] = 200
+	level.fa_sr[3] = 0
+	level.fa_sp[4] = ( -1704 260 -512 )
+	level.fa_sy[4] = 20
+	level.fa_sr[4] = 0
+}end
+
+air_flak_place:{
+	waitthread air_flak_spots
+	local.want = 1
+	local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+	if( local.pc >= 3 ){ local.want = 2 }
+	level.fa_gunN = 0
+	for( local.i = 1; local.i <= level.fa_sp_n && level.fa_gunN < local.want; local.i++ ){
+		level.fa_relax = level.fa_sr[local.i]
+		local.c = waitthread air_flak_check level.fa_sp[local.i] 1
+		level.fa_relax = 0
+		if( local.c["ok"] != 1 ){
+			waitthread air_log ( "flak spot " + local.i + " " + level.fa_sp[local.i] + " refused: " + local.c["why"] )
+			continue
+		}
+		// a second gun must stand clear of the first one's swing
+		if( level.fa_gunN >= 1 ){
+			if( ( vector_length ( level.fa_sp[local.i] - level.fa_gun[1].origin ) ) < 600 ){ continue }
+		}
+		local.p = level.fa_sp[local.i]
+		local.p[2] = local.c["z"]
+		waitthread air_flak_spawn local.p level.fa_sy[local.i]
+		waitthread air_log ( "FLAK " + level.fa_gunN + " at " + local.p + " yaw " + level.fa_sy[local.i] + " floor flat to " + local.c["dz"] + " u, swing clear to " + local.c["sw"] + " u, " + local.c["op"] + "/8 bearings open to 700 u, cover gap " + local.c["cv"] + " u, nearest lane " + local.c["lw"] + " " + local.c["ln"] + " u" )
+	}
+	if( level.fa_gunN == 0 ){ waitthread air_log "NO flak spot passed its checks - no gun" }
+	// the second gun at 3+ players: if the count only rises later, place it when the hold starts
+	if( level.fa_gunN < 2 && level.fa_sp_n >= 2 ){ thread air_flak_late }
+}end
+
+air_flak_late:{
+	while( level.def_running != 1 ){
+		wait 2
+		if( level.fin_stage != NIL && level.fin_stage >= 6 ){ end }
+	}
+	local.pc = waitthread coop_mod/coop_counter.scr::counter_players
+	if( local.pc < 3 || level.fa_gunN >= 2 ){ end }
+	for( local.i = 1; local.i <= level.fa_sp_n && level.fa_gunN < 2; local.i++ ){
+		if( level.fa_gunN >= 1 ){
+			if( ( vector_length ( level.fa_sp[local.i] - level.fa_gun[1].origin ) ) < 600 ){ continue }
+		}
+		level.fa_relax = level.fa_sr[local.i]
+		local.c = waitthread air_flak_check level.fa_sp[local.i] 1
+		level.fa_relax = 0
+		if( local.c["ok"] != 1 ){ continue }
+		// never in view
+		if( ( waitthread coop_mod/finale_m2l3_def.scr::def_seen level.fa_sp[local.i] ) == 1 ){ continue }
+		local.p = level.fa_sp[local.i]
+		local.p[2] = local.c["z"]
+		waitthread air_flak_spawn local.p level.fa_sy[local.i]
+		waitthread air_log ( "FLAK " + level.fa_gunN + " (3+ players) at " + local.p )
+	}
+}end
+
+air_flak_spawn local.p local.yaw:{
+	level.fa_gunN++
+	local.tn = "coop_finflak" + level.fa_gunN
+	local.gun = spawn "models/statweapons/P_aagun_base_w.tik" targetname local.tn
+	if( local.gun == NULL ){
+		level.fa_gunN--
+		end
+	}
+	local.gun.origin = local.p
+	local.gun.angles = ( 0 local.yaw 0 )
+	// the players' gun: the Stukas' rounds and German fire never wreck it
+	local.gun nodamage
+	local.c = local.gun QueryTurretSlotEntity 0
+	if( local.c != NIL && local.c != NULL ){ local.c nodamage }
+	// the AI path around it rather than into it
+	local.gun disconnect_paths
+	level.fa_gun[level.fa_gunN] = local.gun
+	level.fa_can[level.fa_gunN] = local.c
+	if( level.coop_finAirDbg == 1 && local.c != NIL && local.c != NULL ){
+		local.b1 = local.c gettagposition "tag_barrel1"
+		waitthread air_log ( "flak barrel tag at " + local.b1 + " (" + ( vector_length ( local.b1 - local.p ) ) + " u from the foot)" )
+	}
+}end
+
+
+//=========================================================================
+// THE PASS
+//=========================================================================
+// living players inside the compound: their centre (the zone centre when nobody is in it)
+air_centre:{
+	local.n = 0
+	local.s = ( 0 0 0 )
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( local.p.flags["coop_isActive"] != 1 || !( isAlive local.p ) ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		if( ( vector_length ( local.p.origin - level.fd_zone_pos ) ) > level.fd_zone_r ){ continue }
+		local.s = local.s + local.p.origin
+		local.n++
+	}
+	if( local.n == 0 ){ end level.fd_zone_pos }
+	local.c = vector_scale local.s ( 1.0 / local.n )
+}end local.c
+
+// The top under one flight point. A cell that is solid where the probe starts (just under the lowest sky) is the map's
+// boundary (sky walls, the void outside) or a sky brush: a plane well above the lowest sky is clear of it - nothing above
+// the sky ceiling is ever drawn (the plane itself is +broadcast and drawn over the sky), so nothing there can be clipped.
+air_topat local.q:{
+	local.top = waitthread air_gzc local.q
+	if( local.top < 1799 || local.q[2] < level.fa_skyz + 200 ){ end local.top }
+	// above the sky only what is under the sky can be clipped, and the probe (from just under it) found nothing there
+	local.top = -99999
+}end local.top
+
+// Highest obstacle under a flight point and its two wingtips (droptofloor cells), and a brush-trace check of the segment
+// from the previous point when both are under the sky. ["clr"] clearance (plane z minus the top), ["bad"] reason or "".
+air_ptchk local.p local.prev local.half:{
+	local.o["bad"] = ""
+	if( abs( local.p[0] ) > 7800 || abs( local.p[1] ) > 7800 ){ local.o["bad"] = "outside the world box"; local.o["clr"] = 0; end local.o }
+	local.ang = ( 0 0 0 )
+	if( local.prev != NIL ){ local.ang = vector_toangles ( local.p - local.prev ) }
+	local.ang[0] = 0
+	local.lf = angles_toleft local.ang
+	local.top = waitthread air_topat local.p
+	local.t2 = waitthread air_topat ( local.p + ( vector_scale local.lf local.half ) )
+	if( local.t2 > local.top ){ local.top = local.t2 }
+	local.t2 = waitthread air_topat ( local.p - ( vector_scale local.lf local.half ) )
+	if( local.t2 > local.top ){ local.top = local.t2 }
+	local.o["clr"] = local.p[2] - local.top
+	local.o["top"] = local.top
+	if( local.prev != NIL && local.p[2] < level.fa_skyz && local.prev[2] < level.fa_skyz ){
+		local.t = traced local.prev local.p 0 ( -40 -40 -24 ) ( 40 40 24 ) 1
+		if( local.t["startSolid"] == 1 || local.t["allSolid"] == 1 || local.t["fraction"] < 1.0 ){ local.o["bad"] = ( "brush between samples at " + local.t["endpos"] ) }
+	}
+}end local.o
+
+// Build one track for the attack heading yaw (degrees) onto aim point A, turning in from side (+1 left, -1 right) through
+// turn degrees. Returns the sample array (1..n) with ["n"], ["iDive"], ["iBot"], ["min"] clearance, or NIL + level.fa_why.
+air_track local.A local.yaw local.side local.turn:{
+	local.s = level.fa_s
+	local.fwd = angles_toforward ( 0 local.yaw 0 )
+	local.lf = angles_toleft ( 0 local.yaw 0 )
+	local.gA = local.A[2]
+	// cruise above the sky brush (the map's boundary walls stand under it; aircraft.scr flies its Stuka there too)
+	local.H = level.fa_skyz + 360 + level.fa_Hadd - local.gA
+	if( level.fa_H > local.H ){ local.H = level.fa_H }
+	local.th = 30.0
+	local.Rp = 1400.0
+	local.R = 2000.0
+	local.hb = 620.0
+	local.climb = 26.0
+	local.Rt = 2200.0
+	local.L1 = 1200.0
+	local.xb = 500.0
+	local.half = 720 * local.s * 0.5
+	local.cth = cos local.th
+	local.sth = sin local.th
+	local.tth = local.sth / local.cth
+	// the bottom of the pull-out must clear everything around the aim point by 400 u (raised in 120 u steps, at most 4)
+	// (the whole low part of the run: from 1600 u short of the bottom to 1400 u past it, both wingtips)
+	local.topb = local.gA
+	for( local.xx = local.xb - 1600; local.xx <= local.xb + 1400; local.xx = local.xx + 200 ){
+		for( local.w = 0 - 1; local.w <= 1; local.w++ ){
+			local.q = local.A + ( vector_scale local.fwd local.xx ) + ( vector_scale local.lf ( local.w * 220 ) )
+			local.t2 = waitthread air_gzc local.q
+			if( local.t2 < 1799 && local.t2 > local.topb ){ local.topb = local.t2 }
+		}
+	}
+	if( local.gA + local.hb - local.topb < 420 ){ local.hb = local.topb + 420 - local.gA }
+	if( local.hb > 1300 ){ level.fa_why = ( "structures at z " + int( local.topb ) + " under the low part of the run" ); end NIL }
+	// vertical profile along fwd from A (x) - heights above gA (z)
+	local.xde = local.xb - local.R * local.sth
+	local.zde = local.hb + local.R * ( 1 - local.cth )
+	local.xpe = local.xde - ( local.H - local.Rp * ( 1 - local.cth ) - local.zde ) / local.tth
+	local.xps = local.xpe - local.Rp * local.sth
+	local.cz = local.H - local.Rp
+	local.ccx = local.xb
+	local.ccz = local.hb + local.R
+	local.xce = local.ccx + local.R * ( sin local.climb )
+	local.zce = local.ccz - local.R * ( cos local.climb )
+	local.xcl = local.xce + ( local.H - local.zce ) / ( ( sin local.climb ) / ( cos local.climb ) )
+	// exit: straight on to near the world box (the cgame fades it toward the edge)
+	local.ex = waitthread coop_mod/aircraft.scr::boxDist local.A local.fwd
+	local.ex = local.ex - 250
+	if( local.ex > 9000 ){ local.ex = 9000 }
+	if( local.ex < local.xce + 1200 ){ level.fa_why = "exit too short"; end NIL }
+	// the box may come before the climb is done: it leaves still climbing (the cgame fades it at the edge)
+	local.zcl = local.H
+	if( local.xcl > local.ex ){
+		local.zcl = local.zce + ( local.ex - local.xce ) * ( ( sin local.climb ) / ( cos local.climb ) )
+		local.xcl = local.ex
+	}
+	// the turn ends at the start of the line-up, heading yaw; it starts heading yaw - side*turn
+	local.S0 = local.A + ( vector_scale local.fwd ( local.xps - local.L1 ) )
+	local.S0[2] = local.gA + local.H
+	local.Ct = local.S0 + ( vector_scale local.lf ( local.Rt * local.side ) )
+	local.h0 = local.yaw - local.side * local.turn
+	local.T0 = waitthread air_turnpt local.Ct local.Rt local.h0 local.side
+	local.T0[2] = local.S0[2]
+	local.edir = angles_toforward ( 0 local.h0 0 )
+	local.Le = waitthread coop_mod/aircraft.scr::boxDist local.T0 ( vector_scale local.edir ( 0 - 1 ) )
+	local.Le = local.Le - 250
+	if( local.Le > 8000 ){ local.Le = 8000 }
+	local.need = 1500
+	if( local.turn < 1 ){ local.need = 3000 }
+	if( local.Le < local.need ){ level.fa_why = ( "entry leg only " + int( local.Le ) ); end NIL }
+	// samples
+	local.n = 0
+	local.ne = int( local.Le / 600 ) + 1
+	for( local.k = 0; local.k < local.ne; local.k++ ){
+		local.n++
+		local.P[local.n] = local.T0 - ( vector_scale local.edir ( local.Le * ( 1.0 - local.k * 1.0 / local.ne ) ) )
+	}
+	for( local.a = 0; local.a < local.turn; local.a = local.a + 6 ){
+		local.n++
+		local.q = waitthread air_turnpt local.Ct local.Rt ( local.h0 + local.side * local.a ) local.side
+		local.q[2] = local.S0[2]
+		local.P[local.n] = local.q
+	}
+	local.n++
+	local.P[local.n] = local.S0
+	// line-up end, push-over arc, dive, pull-out arc, climb, exit
+	local.m = 0
+	local.m++
+	local.xs[local.m] = local.xps
+	local.zs[local.m] = local.H
+	for( local.a = 5; local.a <= local.th; local.a = local.a + 5 ){
+		local.m++
+		local.xs[local.m] = local.xps + local.Rp * ( sin local.a )
+		local.zs[local.m] = local.cz + local.Rp * ( cos local.a )
+	}
+	local.mDive = local.m
+	local.dl = local.xde - local.xpe
+	local.nd = int( local.dl / 500 ) + 1
+	for( local.k = 1; local.k < local.nd; local.k++ ){
+		local.m++
+		local.xs[local.m] = local.xpe + local.dl * local.k / local.nd
+		local.zs[local.m] = local.zde + ( local.xde - local.xs[local.m] ) * local.tth
+	}
+	local.mBot = NIL
+	for( local.g = 0 - local.th; local.g <= local.climb; local.g = local.g + 5 ){
+		local.m++
+		local.xs[local.m] = local.ccx + local.R * ( sin local.g )
+		local.zs[local.m] = local.ccz - local.R * ( cos local.g )
+		if( local.g >= 0 && local.mBot == NIL ){ local.mBot = local.m }
+	}
+	local.nc = int( ( local.xcl - local.xce ) / 600 ) + 1
+	for( local.k = 1; local.k <= local.nc; local.k++ ){
+		local.m++
+		local.xs[local.m] = local.xce + ( local.xcl - local.xce ) * local.k / local.nc
+		local.zs[local.m] = local.zce + ( local.zcl - local.zce ) * local.k / local.nc
+	}
+	local.nx = 0
+	if( local.ex > local.xcl + 50 ){ local.nx = int( ( local.ex - local.xcl ) / 700 ) + 1 }
+	for( local.k = 1; local.k <= local.nx; local.k++ ){
+		local.m++
+		local.xs[local.m] = local.xcl + ( local.ex - local.xcl ) * local.k / local.nx
+		local.zs[local.m] = local.H
+	}
+	local.base = local.n
+	for( local.k = 1; local.k <= local.m; local.k++ ){
+		local.n++
+		local.q = local.A + ( vector_scale local.fwd local.xs[local.k] )
+		local.q[2] = local.gA + local.zs[local.k]
+		local.P[local.n] = local.q
+	}
+	// every sample and every leg against the world: 450 u over the terrain / roofs on the level legs, 380 u in the dive
+	local.min = 99999
+	for( local.k = 1; local.k <= local.n; local.k++ ){
+		local.pv = NIL
+		if( local.k > 1 ){ local.pv = local.P[local.k - 1] }
+		local.c = waitthread air_ptchk local.P[local.k] local.pv local.half
+		if( local.c["bad"] != "" ){ level.fa_why = ( "sample " + local.k + ": " + local.c["bad"] ); end NIL }
+		local.need = 450
+		if( local.k > local.base + local.mDive && local.k <= local.base + local.mBot + 3 ){ local.need = 380 }
+		if( local.c["clr"] < local.need ){ level.fa_why = ( "sample " + local.k + " at " + local.P[local.k] + " only " + int( local.c["clr"] ) + " u over the top at " + int( local.c["top"] ) ); end NIL }
+		if( local.c["clr"] < local.min ){ local.min = local.c["clr"] }
+		// a long leg: its midpoint too
+		if( local.pv != NIL ){
+			if( ( vector_length ( local.P[local.k] - local.pv ) ) > 400 ){
+				local.mid = vector_scale ( local.P[local.k] + local.pv ) 0.5
+				local.c = waitthread air_ptchk local.mid NIL local.half
+				if( local.c["clr"] < local.need ){ level.fa_why = ( "midpoint before sample " + local.k + " only " + int( local.c["clr"] ) + " u" ); end NIL }
+			}
+		}
+	}
+	local.out = local.P
+	local.out["n"] = local.n
+	local.out["iDive"] = local.base + local.mDive
+	local.out["iBot"] = local.base + local.mBot
+	local.out["min"] = local.min
+	local.out["hb"] = local.hb
+	local.out["Le"] = local.Le
+}end local.out
+
+// point on the turn circle (centre c, radius r) where the heading is h, for a left (side 1) or right (side -1) turn
+air_turnpt local.c local.r local.h local.side:{
+	local.sh = sin local.h
+	local.ch = cos local.h
+	local.v = ( 0 0 0 )
+	local.v[0] = local.sh * local.r * local.side
+	local.v[1] = ( 0 - local.ch ) * local.r * local.side
+	local.p = local.c + local.v
+}end local.p
+
+// One Stuka pass: pick an aim point beside the squad, find a clear track, fly it, strafe on the way down.
+air_pass local.tag local.k:{
+	if( level.fa_busy == 1 ){ end }
+	level.fa_busy = 1
+	waitthread coop_mod/aircraft.scr::init
+	if( level.fa_skyz == NIL ){
+		level.fa_skyz = 1800
+		if( level.ac_env != NIL ){ level.fa_skyz = level.ac_env["sky"] - 40 }
+	}
+	local.C = waitthread air_centre
+	// the impacts walk past the squad, not through its middle: aim 220-520 u to one side
+	local.off = 220 + ( randomint 300 )
+	if( level.fa_aimOff != NIL ){ local.off = level.fa_aimOff }
+	if( getcvar( "coop_finAirAim" ) != "" ){ local.off = float( getcvar "coop_finAirAim" ) }
+	local.ay = randomint 360
+	if( getcvar( "coop_finAirAimYaw" ) != "" ){ local.ay = float( getcvar "coop_finAirAimYaw" ) }
+	local.av = ( 0 0 0 )
+	local.av[1] = local.ay
+	local.A = local.C + ( vector_scale ( angles_toforward local.av ) local.off )
+	local.A[2] = waitthread air_gz local.A 200
+	local.path = NIL
+	local.y0 = randomint 360
+	if( level.fa_forceYaw != NIL ){ local.y0 = level.fa_forceYaw }
+	local.tries = 0
+	// the longest look first: a wide turn round the compound, then a shorter one, then straight in - each heading, both sides
+	local.tt[1] = 100 + ( randomint 50 )
+	local.tt[2] = 50
+	local.tt[3] = 0
+	if( getcvar( "coop_finAirYaw" ) != "" ){ local.y0 = float( getcvar "coop_finAirYaw" ) }
+	if( getcvar( "coop_finAirTurn" ) != "" ){ local.tt[1] = float( getcvar "coop_finAirTurn" ) }
+	level.fa_Hadd = 0
+	for( local.qq = 1; local.qq <= 6 && local.path == NIL; local.qq++ ){
+		// three turn sizes at the low cruise, then the same three 450 u higher (over the western hills / the tall facility)
+		local.q = local.qq
+		if( local.qq > 3 ){
+			local.q = local.qq - 3
+			level.fa_Hadd = 450
+		}
+		for( local.i = 0; local.i < 24 && local.path == NIL; local.i++ ){
+			local.yaw = local.y0 + local.i * 15
+			local.side = 1
+			if( ( randomint 2 ) == 0 ){ local.side = 0 - 1 }
+			if( getcvar( "coop_finAirSide" ) != "" ){ local.side = int( getcvar "coop_finAirSide" ) }
+			for( local.sd = 0; local.sd < 2 && local.path == NIL; local.sd++ ){
+				local.tries++
+				local.cand = waitthread air_track local.A local.yaw local.side local.tt[local.q]
+				if( local.cand != NIL ){
+					local.path = local.cand
+					local.turn = local.tt[local.q]
+				} else {
+					if( level.coop_finAirDbg == 1 ){ waitthread air_log ( "track yaw " + local.yaw + " side " + local.side + " turn " + local.tt[local.q] + " refused: " + level.fa_why ) }
+					local.side = 0 - local.side
+				}
+				if( local.tt[local.q] == 0 ){ local.sd = 2 }
+				waitframe
+			}
+		}
+	}
+	if( local.path == NIL ){
+		waitthread air_log ( "pass " + local.tag + " " + local.k + ": no clear track in " + local.tries + " tries - skipped" )
+		level.fa_busy = 0
+		end
+	}
+	// the plane: the aircraft.scr Stuka, slower (a gunner on a quad 20 mm must be able to track it), tougher for the finale
+	local.prof = waitthread coop_mod/aircraft.scr::profile "stuka"
+	// coop_finStukaSpeed is the speed at the reference scale 0.6: a bigger drawn plane flies the same game speed (the
+	// tracks, timings and the gunner's lead do not change with coop_finStukaScale)
+	local.prof["v"] = local.prof["v"] * level.fa_speed * 0.6 / level.fa_s
+	// dive brakes out: the strafing dive holds the cruise speed (it closed 5000 -> 1000 u in ~2.4 s at the old dive speed,
+	// too fast to lead from a quad mount)
+	local.prof["vd"] = local.prof["v"] * 1.1
+	local.prof["hp"] = level.fa_hp
+	local.n = local.path["n"]
+	for( local.i = 1; local.i <= local.n; local.i++ ){ local.P[local.i] = local.path[local.i] }
+	local.pp = waitthread coop_mod/aircraft.scr::prepare local.P local.prof level.fa_s
+	local.st = waitthread coop_mod/aircraft.scr::pose local.pp 0
+	local.e = waitthread coop_mod/aircraft.scr::spawnPlane local.prof level.fa_s local.st["p"] local.st["a"]
+	if( local.e == NULL || local.e == NIL ){
+		waitthread air_log "plane spawn failed (entity pool?)"
+		level.fa_busy = 0
+		end
+	}
+	level.fa_plane = local.e
+	local.e.fa_A = local.A
+	local.planes[1] = local.e
+	local.offs[1] = ( 0 0 0 )
+	local.F = waitthread coop_mod/aircraft.scr::fogDist
+	local.dDive = local.pp["D"][local.path["iDive"]]
+	local.dBot = local.pp["D"][local.path["iBot"]]
+	local.secs = local.pp["len"] / ( local.prof["v"] * level.fa_s )
+	waitthread air_log ( "PASS " + local.tag + " " + local.k + " yaw=" + local.yaw + " turn=" + local.turn + " side=" + local.side + " aim=" + local.A + " (" + local.off + " u off the squad) entry=" + local.st["p"] + " len=" + int( local.pp["len"] ) + " ~" + int( local.secs ) + " s, bottom " + int( local.path["hb"] ) + " u, min clearance " + int( local.path["min"] ) + " u, fog " + int( local.F ) + ", wx " + ( waitthread air_wx ) + ", hp " + level.fa_hp )
+	// no crash into the compound: the wreck comes down outside it (aircraft.scr crashPointOk reads these)
+	level.ac_noCrashPos = level.fd_zone_pos
+	level.ac_noCrashR = level.fd_zone_r + 300
+	// and not on a roof of the station or the facility (a wreck on a roof edge hangs): within 4500 u only on the yard floor
+	level.ac_crashLowR = 4500
+	level.ac_crashLowZ = level.fd_zone_pos[2] + 140
+	// and where the squad can see it come down if there is such a spot (aircraft.scr crashSeen)
+	level.ac_crashSeeFrom = local.C + ( 0 0 64 )
+	thread coop_mod/aircraft.scr::drive local.pp local.planes local.offs local.F
+	waitthread air_watch local.e local.A local.dDive local.dBot local.yaw
+	level.fa_busy = 0
+}end
+
+// Per-frame watcher: the siren at the push-over, the strafe in the dive, the log of how it ended.
+air_watch local.e local.A local.dDive local.dBot local.yaw:{
+	local.fwd = angles_toforward ( 0 local.yaw 0 )
+	local.siren = 0
+	local.fired = 0
+	local.dead = 0
+	local.t0 = level.time
+	local.minD = 99999
+	while( local.e != NULL ){
+		if( local.e.ac_dead == 1 ){
+			if( local.dead == 0 ){
+				local.dead = 1
+				local.who = "?"
+				local.atk = local.e.coop_acAttacker
+				if( local.atk != NIL && local.atk != NULL ){ local.who = local.atk.classname }
+				waitthread air_log ( "SHOT DOWN at " + local.e.origin + " after " + ( level.time - local.t0 ) + " s, " + int( vector_length ( local.e.origin - local.A ) ) + " u from the aim point, by " + local.who )
+				if( level.fa_downs == NIL ){ level.fa_downs = 0 }
+				level.fa_downs++
+				local.tdead = level.time
+			}
+			// the wreck is aircraft.scr's now (crash / impact delete it); the next pass may come once it is down
+			if( level.time - local.tdead > 10 ){
+				waitthread air_log ( "wreck at " + local.e.origin )
+				break
+			}
+			wait 0.5
+			continue
+		}
+		local.d = local.e.ac_d
+		if( local.d != NIL ){
+			local.r = vector_length ( local.e.origin - local.A )
+			if( local.r < local.minD ){ local.minD = local.r }
+			if( local.siren == 0 && local.d >= local.dDive - 300 ){
+				local.siren = 1
+				local.e playsound coop_finair_siren
+			}
+			if( local.fired == 0 && local.d >= local.dDive && local.r < 3000 ){
+				local.fired = 1
+				thread air_strafe local.e local.A local.fwd local.dBot
+			}
+		}
+		waitframe
+	}
+	if( local.dead == 0 ){ waitthread air_log ( "pass over, the Stuka left (closest " + int( local.minD ) + " u to the aim point, " + ( level.time - local.t0 ) + " s)" ) }
+}end
+
+// The strafe: two wing guns (real rounds, tracers, impacts), aimed where the nose points, walked across the ground from
+// ~700 u short of the aim point to ~500 u past it while the plane dives, until the bottom of the pull-out.
+air_strafe local.e local.A local.fwd local.dBot:{
+	local.aim = spawn script_origin
+	local.aim.origin = local.A
+	for( local.g = 1; local.g <= 2; local.g++ ){
+		local.gun = spawn ProjectileGenerator_Gun
+		if( local.gun == NULL ){ continue }
+		local.gun.origin = local.e.origin
+		// the rounds are the look and the sound of it (tracers, impacts, the crack past your head): a generator round never
+		// registered a hit on a player in the harness (coop_dmgProbe saw none, point blank), so the damage is dealt below
+		local.gun bulletdamage 0
+		local.gun bulletspread 0 0
+		local.gun bulletrange 8000
+		local.gun bulletlarge 1
+		local.gun tracerfrequency 1
+		local.gun tracerspeed 1
+		local.gun Accuracy 4
+		local.gun MinDuration 0.2
+		local.gun MaxDuration 0.2
+		local.gun MinNumShots 2
+		local.gun MaxNumShots 2
+		local.gun MinDelay 0
+		local.gun MaxDelay 0
+		local.gun target local.aim
+		local.guns[local.g] = local.gun
+	}
+	local.sp = 720 * local.e.ac_s
+	local.fa = vector_toangles local.fwd
+	local.fa[0] = 0
+	local.fa[2] = 0
+	local.lf = angles_toleft local.fa
+	local.on = 0
+	local.t0 = level.time
+	local.tb = level.time
+	waitthread air_hp_snap
+	local.tshot = 0
+	local.tdmg = 0
+	local.nshot = 0
+	if( level.fa_passN == NIL ){ level.fa_passN = 0 }
+	level.fa_passN++
+	while( local.e != NULL && local.e.ac_dead != 1 ){
+		local.d = local.e.ac_d
+		if( local.d == NIL || local.d > local.dBot + 150 ){ break }
+		// where the nose meets the ground, walked and clamped to the strip across the aim point
+		local.rel = local.e.origin - local.A
+		local.x = local.rel[0] * local.fwd[0] + local.rel[1] * local.fwd[1]
+		local.h = local.e.origin[2] - local.A[2]
+		// the burst walks across the strip from 700 u short of the aim point to 500 u past it while the plane closes
+		// from where it opened fire to the bottom of its pull-out
+		if( local.d0 == NIL ){ local.d0 = local.d }
+		local.fr = 1
+		if( local.dBot - local.d0 > 1 ){ local.fr = ( local.d - local.d0 ) / ( local.dBot - local.d0 ) }
+		if( local.fr < 0 ){ local.fr = 0 }
+		if( local.fr > 1 ){ local.fr = 1 }
+		local.xa = 1200 * local.fr - 700
+		local.wob = 50 * ( sin ( ( level.time - local.t0 ) * 400 ) )
+		local.ap = local.A + ( vector_scale local.fwd local.xa ) + ( vector_scale local.lf local.wob )
+		local.aim.origin = local.ap
+		// each gun just ahead of its wing, out along the line of fire past the plane's own hit sphere
+		local.dir = vector_normalize ( local.ap - local.e.origin )
+		for( local.g = 1; local.g <= 2; local.g++ ){
+			if( local.guns[local.g] == NULL || local.guns[local.g] == NIL ){ continue }
+			local.sd = local.sp * 0.28
+			if( local.g == 2 ){ local.sd = 0 - local.sd }
+			local.guns[local.g].origin = local.e.origin + ( vector_scale local.lf local.sd ) + ( vector_scale local.dir ( local.sp * 0.75 + 60 ) )
+		}
+		if( local.on == 0 ){
+			local.on = 1
+			for( local.g = 1; local.g <= 2; local.g++ ){ if( local.guns[local.g] != NULL && local.guns[local.g] != NIL ){ local.guns[local.g] TurnOn } }
+			waitthread air_log ( "STRAFE start, plane " + int( vector_length ( local.e.origin - local.A ) ) + " u from the aim point, " + int( local.h ) + " u up" )
+		}
+		// TEST: every health drop of player 1 during the strafe, with his distance to the aim point
+		if( level.coop_finAirDbg == 1 && $player[1] != NULL && $player[1] != NIL ){
+			local.ph = $player[1].health
+			if( local.lastH != NIL && local.ph < local.lastH ){ waitthread air_log ( "STRAFE HIT player 1 -" + ( local.lastH - local.ph ) + " (" + local.ph + " left), " + int( vector_length ( $player[1].origin - local.ap ) ) + " u from the stream" ) }
+			local.lastH = local.ph
+		}
+		// TEST 3: the player watches the stream walk in, a still every 0.3 s
+		if( level.fa_test == "3" && $player[1] != NULL && level.time >= local.tshot ){
+			local.tshot = level.time + 0.3
+			local.va = vector_toangles ( ( local.ap + ( vector_scale local.fwd 300 ) ) - ( $player[1].origin + ( 0 0 70 ) ) )
+			local.va[2] = 0
+			$player[1].viewangles = local.va
+			local.nshot++
+			$player[1] stufftext ( "screenshotJPEG dmg_s" + level.fa_passN + "_" + local.nshot )
+		}
+		// THE DAMAGE: a player the stream is walking across (inside 100 u of where it strikes, any height within 120 u)
+		// is hit on a 0.1 s tick with a 45 % chance, coop_finStukaDmg each (torso). A full direct pass is ~3-5 hits.
+		if( level.time >= local.tdmg ){
+			local.tdmg = level.time + 0.1
+			for( local.i = 1; local.i <= $player.size; local.i++ ){
+				local.pl = $player[local.i]
+				if( local.pl == NULL || local.pl == NIL ){ continue }
+				if( !( isAlive local.pl ) || local.pl.dmteam == "spectator" ){ continue }
+				local.dd = local.pl.origin - local.ap
+				if( abs( local.dd[2] ) > 120 ){ continue }
+				local.dd[2] = 0
+				if( ( vector_length local.dd ) > 100 ){ continue }
+				if( ( randomint 100 ) >= 45 ){ continue }
+				local.pl damage local.e level.fa_dmg local.e local.pl.origin local.fwd ( 0 0 1 ) 0 0 18 3
+				if( level.coop_finAirDbg == 1 ){ waitthread air_log ( "STRAFE ROUND player " + local.i + " -" + level.fa_dmg + " (" + int( vector_length local.dd ) + " u from the strike)" ) }
+			}
+		}
+		if( level.time >= local.tb ){
+			local.e playsound coop_finair_burst
+			local.tb = level.time + 0.55
+		}
+		waitframe
+	}
+	for( local.g = 1; local.g <= 2; local.g++ ){
+		if( local.guns[local.g] != NULL && local.guns[local.g] != NIL ){
+			local.guns[local.g] TurnOff
+			local.guns[local.g] remove
+		}
+	}
+	local.aim remove
+	waitthread air_log ( "STRAFE end after " + ( level.time - local.t0 ) + " s" )
+	wait 1.5
+	waitthread air_hp_report local.A
+}end
+
+// damage report per strafe (players' health before / after; the test mode reads it)
+air_hp_snap:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		level.fa_hp0[local.i] = local.p.health
+	}
+}end
+
+air_hp_report local.A:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL || level.fa_hp0[local.i] == NIL ){ continue }
+		local.lost = level.fa_hp0[local.i] - local.p.health
+		waitthread air_log ( "STRAFE DAMAGE player " + local.i + " lost " + local.lost + " hp (" + level.fa_hp0[local.i] + " -> " + local.p.health + "), " + int( vector_length ( local.p.origin - local.A ) ) + " u from the aim point" )
+	}
+}end
+
+
+//=========================================================================
+// TESTS
+//=========================================================================
+// coop_finAirTest 5: SURVEY of the defence line only (user 2026-11-03: the gun belongs by the station entrance the players hold) - a 64 u
+// grid within 1000 u of the platform approach, relaxed crate / lane gaps (fa_relax), every spot printed with its verdict and its distance
+air_survey_def:{
+	level.coop_finAirDbg = 1
+	level.fa_relax = 1
+	wait 2
+	local.ctr = ( -1000 -1650 -512 )
+	local.n = 0
+	local.ok = 0
+	local.nf = 0
+	for( local.x = -2100; local.x <= 100; local.x = local.x + 64 ){
+		for( local.y = -2000; local.y <= -700; local.y = local.y + 64 ){
+			local.p = ( 0 0 -512 )
+			local.p[0] = local.x
+			local.p[1] = local.y
+			local.d = vector_length ( local.p - local.ctr )
+			if( local.d > 1000 ){ continue }
+			local.n++
+			local.c = waitthread air_flak_check local.p 1
+			if( local.c["ok"] == 1 ){
+				local.ok++
+				println ( "^~^~^ FIN AIR DEFSURVEY ok " + local.p + " d=" + int( local.d ) + " z=" + local.c["z"] + " dz=" + local.c["dz"] + " sw=" + local.c["sw"] + " op=" + local.c["op"] + " cv=" + local.c["cv"] + " ln=" + local.c["ln"] + " " + local.c["lw"] )
+			}
+			else{
+				println ( "^~^~^ FIN AIR DEFSURVEY no " + local.p + " d=" + int( local.d ) + " why=" + local.c["why"] )
+			}
+			local.nf++
+			if( local.nf >= 4 ){ local.nf = 0; waitframe }
+		}
+	}
+	level.fa_relax = 0
+	println ( "^~^~^ FIN AIR DEFSURVEY done tested=" + local.n + " passed=" + local.ok )
+}end
+
+// coop_finAirTest 1: SURVEY - every gun spot candidate on a 128 u grid over the compound (cheap sieve, then the full
+// check), the floor seen by traces vs droptofloor, and how many of 48 tracks onto the zone centre are clear.
+air_survey:{
+	level.coop_finAirDbg = 1
+	wait 2
+	local.n = 0
+	local.nf = 0
+	local.ok = 0
+	for( local.x = -2600; local.x <= 600; local.x = local.x + 128 ){
+		for( local.y = -2300; local.y <= 900; local.y = local.y + 128 ){
+			local.p = ( 0 0 -512 )
+			local.p[0] = local.x
+			local.p[1] = local.y
+			if( ( vector_length ( local.p - level.fd_zone_pos ) ) > level.fd_zone_r - 150 ){ continue }
+			local.n++
+			local.c = waitthread air_flak_check local.p 0
+			if( local.c["ok"] == 1 ){
+				local.c = waitthread air_flak_check local.p 1
+				if( local.c["ok"] == 1 ){
+					local.ok++
+					local.tz = traced ( local.p + ( 0 0 200 ) ) ( local.p - ( 0 0 400 ) ) 0 ( 0 0 0 ) ( 0 0 0 ) 1
+					println ( "^~^~^ FIN AIR SURVEY ok " + local.p + " z=" + local.c["z"] + " tracez=" + local.tz["endpos"][2] + " dz=" + local.c["dz"] + " sw=" + local.c["sw"] + " op=" + local.c["op"] + " cv=" + local.c["cv"] + " ln=" + local.c["ln"] + " " + local.c["lw"] )
+				}
+			}
+			local.nf++
+			if( local.nf >= 6 ){ local.nf = 0; waitframe }
+		}
+	}
+	println ( "^~^~^ FIN AIR SURVEY spots tested=" + local.n + " passed=" + local.ok )
+	// floor: droptofloor vs trace on a coarse ring (is the terrain really invisible to traces?)
+	for( local.r = 0; local.r <= 6000; local.r = local.r + 1500 ){
+		for( local.a = 0; local.a < 360; local.a = local.a + 45 ){
+			local.p = level.fd_zone_pos + ( vector_scale ( angles_toforward ( 0 local.a 0 ) ) local.r )
+			local.z1 = waitthread air_gz local.p
+			local.t = traced ( local.p + ( 0 0 2300 ) ) ( local.p - ( 0 0 3000 ) ) 0 ( 0 0 0 ) ( 0 0 0 ) 1
+			println ( "^~^~^ FIN AIR SURVEY floor r=" + local.r + " a=" + local.a + " drop=" + local.z1 + " trace=" + local.t["endpos"][2] + " frac=" + local.t["fraction"] )
+			if( local.r == 0 ){ break }
+		}
+		waitframe
+	}
+	// tracks onto the zone centre: 24 headings x both turn sides
+	waitthread coop_mod/aircraft.scr::init
+	level.fa_skyz = 1800
+	if( level.ac_env != NIL ){ level.fa_skyz = level.ac_env["sky"] - 40 }
+	local.A = level.fd_zone_pos
+	local.A[2] = waitthread air_gz local.A 200
+	local.good = 0
+	level.fa_Hadd = 0
+	local.tt[1] = 130
+	local.tt[2] = 50
+	local.tt[3] = 0
+	for( local.q = 1; local.q <= 3; local.q++ ){
+		for( local.yaw = 0; local.yaw < 360; local.yaw = local.yaw + 15 ){
+			for( local.side = 0 - 1; local.side <= 1; local.side = local.side + 2 ){
+				local.t = waitthread air_track local.A local.yaw local.side local.tt[local.q]
+				if( local.t == NIL ){
+					println ( "^~^~^ FIN AIR SURVEY track turn=" + local.tt[local.q] + " yaw=" + local.yaw + " side=" + local.side + " NO: " + level.fa_why )
+				} else {
+					local.good++
+					println ( "^~^~^ FIN AIR SURVEY track turn=" + local.tt[local.q] + " yaw=" + local.yaw + " side=" + local.side + " ok n=" + local.t["n"] + " min=" + int( local.t["min"] ) + " entry=" + int( local.t["Le"] ) + " bottom=" + int( local.t["hb"] ) )
+				}
+				waitframe
+			}
+		}
+	}
+	println ( "^~^~^ FIN AIR SURVEY tracks ok=" + local.good + "/144 fog=" + $world.farplane )
+	println "^~^~^ FIN AIR SURVEY done"
+	thread air_test_stills
+}end
+
+// coop_finAirTest 2 (gun video): the harness player is put on gun 1 as soon as he is alive and cannot die. The passes come
+// from the pad script (set coop_finStukaNow 1 at fixed times) with a fixed track (coop_finAirYaw / Side / Turn / Aim /
+// AimYaw), so a dry run (coop_finAirLog 1: the plane every frame) gives the harness the mouse motion that keeps the gun
+// on it in the next run - script view angles do not turn a turret (it integrates the raw usercmd angles). Shot down:
+// the gunner climbs off and his eyes follow the wreck; a later pass is watched on foot beside the gun.
+// coop_finAirTest 3 (strafe damage) runs air_test_damage instead.
+air_test:{
+	level.coop_finAirDbg = 1
+	while( $player[1] == NULL || !( isAlive $player[1] ) || $player[1].dmteam == "spectator" ){ wait 0.5 }
+	if( level.fa_test == "3" ){
+		thread coop_mod/finale_m2l3.scr::fin_holdtest_clear
+		wait 2
+		thread air_test_damage
+		end
+	}
+	while( level.fa_gunN == NIL || level.fa_gunN < 1 ){ wait 0.5 }
+	wait 4
+	local.p = $player[1]
+	local.p nodamage
+	thread air_test_keep
+	local.gun = level.fa_gun[1]
+	local.ga = local.gun.angles
+	local.ga[1] = local.ga[1] + 180
+	local.p.origin = local.gun.origin + ( vector_scale ( angles_toforward local.ga ) 90 ) + ( 0 0 8 )
+	wait 0.5
+	local.gun doUse local.p
+	wait 1
+	level.fa_tMounted = 1
+	local.c = level.fa_can[1]
+	local.eye = local.c gettagposition "eyebone"
+	waitthread air_log ( "TEST mounted owner=" + ( waitthread air_owner 1 ) + " eye=" + local.eye + " va=" + local.p.viewangles + " gun=" + local.gun.origin )
+	thread air_test_track
+}end
+
+air_owner local.i:{
+	local.c = level.fa_can[local.i]
+	if( local.c == NIL || local.c == NULL ){ end "nocannon" }
+	if( local.c.owner == NIL || local.c.owner == NULL ){ end "none" }
+	local.o = local.c.owner.classname
+}end local.o
+
+air_test_keep:{
+	while( 1 ){
+		local.p = $player[1]
+		if( local.p != NULL && local.p != NIL && isAlive local.p ){
+			local.p nodamage
+			local.p.health = 5000
+		}
+		wait 0.5
+	}
+}end
+
+// the log the harness builds its mouse track from, and the follow-the-wreck camera
+air_test_track:{
+	local.p = $player[1]
+	local.lastPlane = NULL
+	local.pass = 0
+	local.tva = level.time
+	local.onGun = 1
+	while( 1 ){
+		waitframe
+		local.e = level.fa_plane
+		if( local.e != NULL && local.e != NIL && local.e != local.lastPlane ){
+			local.lastPlane = local.e
+			local.pass++
+			local.t0 = level.time
+			println ( "^~^~^ FIN AIR TRK start pass=" + local.pass + " t=" + level.time )
+		}
+		// view angles ten times a second while mounted (the calibration and the check)
+		if( local.onGun == 1 && level.time >= local.tva ){
+			local.tva = level.time + 0.1
+			println ( "^~^~^ FIN AIR VA t=" + level.time + " va=" + local.p.viewangles )
+		}
+		if( local.e == NULL || local.e == NIL ){
+			if( local.pass >= 2 && local.ended != 1 && level.fa_busy != 1 ){
+				local.ended = 1
+				println "^~^~^ FIN AIR TEST video end"
+			}
+			continue
+		}
+		if( getcvar( "coop_finAirLog" ) == "1" && local.e.ac_dead != 1 ){
+			println ( "^~^~^ FIN AIR TRK p=" + local.pass + " t=" + ( level.time - local.t0 ) + " o=" + local.e.origin )
+		}
+		// shot down: off the gun, and the eyes follow the wreck down
+		if( local.e.ac_dead == 1 && local.onGun == 1 ){
+			local.onGun = 0
+			level.fa_gun[1] doUse local.p
+			waitframe
+			println ( "^~^~^ FIN AIR TEST off the gun owner=" + ( waitthread air_owner 1 ) )
+		}
+		if( local.onGun == 0 ){
+			local.eye = local.p.origin + ( 0 0 82 )
+			local.a = vector_toangles ( local.e.origin - local.eye )
+			local.a[2] = 0
+			local.p.viewangles = local.a
+		}
+	}
+}end
+
+// coop_finAirTest 4: placement stills - the gun from four sides at standing eye height, then mounted and swung a full
+// circle (a still every 45 degrees), the client writes finair_<n>.jpg
+air_test_stills:{
+	level.coop_finAirDbg = 1
+	while( $player[1] == NULL || !( isAlive $player[1] ) || $player[1].dmteam == "spectator" ){ wait 1 }
+	while( level.fa_gunN == NIL || level.fa_gunN < 1 ){ wait 0.5 }
+	wait 6
+	local.p = $player[1]
+	local.p nodamage
+	local.p stufftext "cg_3rd_person 0"
+	for( local.gi = 1; local.gi <= level.fa_gunN; local.gi++ ){
+		local.gun = level.fa_gun[local.gi]
+		local.g = local.gun.origin
+		for( local.k = 0; local.k < 4; local.k++ ){
+			local.a = local.gun.angles[1] + 35 + local.k * 90
+			local.av = ( 0 0 0 )
+			local.av[1] = local.a
+			local.v = local.g + ( vector_scale ( angles_toforward local.av ) 330 )
+			local.v[2] = ( waitthread air_gz local.v 200 ) + 4
+			local.p.origin = local.v
+			local.va = vector_toangles ( ( local.g + ( 0 0 50 ) ) - ( local.v + ( 0 0 70 ) ) )
+			local.p.viewangles = local.va
+			wait 1.2
+			local.p.viewangles = local.va
+			local.p stufftext ( "screenshotJPEG finair_g" + local.gi + "_side" + local.k )
+			wait 0.8
+		}
+		local.ga = local.gun.angles
+		local.ga[1] = local.ga[1] + 180
+		local.p.origin = local.g + ( vector_scale ( angles_toforward local.ga ) 90 ) + ( 0 0 8 )
+		wait 0.5
+		local.gun doUse local.p
+		wait 2
+		local.c = level.fa_can[local.gi]
+		local.own = "none"
+		if( local.c != NIL && local.c != NULL ){ if( local.c.owner != NIL && local.c.owner != NULL ){ local.own = local.c.owner.classname } }
+		println ( "^~^~^ FIN AIR STILLS gun " + local.gi + " mounted owner=" + local.own )
+		for( local.k = 0; local.k < 8; local.k++ ){
+			local.va = ( -8 0 0 )
+			local.va[1] = local.gun.angles[1] + local.k * 45
+			local.p.viewangles = local.va
+			wait 2.2
+			local.p stufftext ( "screenshotJPEG finair_g" + local.gi + "_on" + local.k )
+			wait 0.5
+		}
+		local.p stufftext "+use"
+		wait 0.3
+		local.p stufftext "-use"
+		wait 2
+	}
+	println "^~^~^ FIN AIR STILLS done"
+}end
+
+// 3: the player stands at the zone centre at 750 hp, no god mode; each strafe is aimed AT him (offset 0-150) and the
+// damage is logged by air_hp_report. coop_finAirTest 3 forces three passes in a row.
+air_test_damage:{
+	local.p = $player[1]
+	// before the hold: only the garrison is about, and fin_holdtest_clear kills any of it inside the zone every 3 s
+	wait 8
+	// does a ProjectileGenerator_Gun round hurt a player at all? one gun 400 u away, aimed at his chest, one second
+	local.p = $player[1]
+	local.p.health = 750
+	local.tg = spawn script_origin
+	local.tg.origin = local.p.origin + ( 0 0 40 )
+	local.g = spawn ProjectileGenerator_Gun
+	local.g.origin = local.p.origin + ( 400 0 120 )
+	local.g bulletdamage level.fa_dmg
+	local.g bulletspread 0 0
+	local.g bulletrange 8000
+	local.g tracerfrequency 1
+	local.g Accuracy 0
+	local.g MinDuration 0.2
+	local.g MaxDuration 0.2
+	local.g MinNumShots 2
+	local.g MaxNumShots 2
+	local.g MinDelay 0
+	local.g MaxDelay 0
+	local.g target local.tg
+	local.h0 = local.p.health
+	local.g TurnOn
+	wait 1
+	local.on = local.g isturnedon
+	local.g TurnOff
+	waitthread air_log ( "DMGTEST point-blank gun: on=" + local.on + " health " + local.h0 + " -> " + local.p.health )
+	local.g remove
+	local.tg remove
+	level.fa_aimOff = 0
+	for( local.k = 1; local.k <= 3; local.k++ ){
+		local.p = $player[1]
+		if( local.p != NULL && local.p != NIL ){
+			local.p.health = 750
+			local.p.origin = level.fd_zone_pos + ( 0 0 24 )
+		}
+		if( local.k == 2 ){ level.fa_aimOff = 150 }
+		if( local.k == 3 ){ level.fa_aimOff = 350 }
+		while( level.fa_busy == 1 ){ wait 0.5 }
+		waitthread air_pass "dmgtest" local.k
+		wait 2
+	}
+	println "^~^~^ FIN AIR DMGTEST done"
+}end
