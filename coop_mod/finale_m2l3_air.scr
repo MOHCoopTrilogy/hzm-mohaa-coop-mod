@@ -26,8 +26,8 @@
 // CVARS (seeded nowhere; "" = default)
 //   coop_finStukas 0|1          Stuka passes (default 1)          coop_finFlak 0|1      the flak gun (default 1)
 //   coop_finStukaDmg <n>        damage per MG hit (default 12)     coop_finStukaHp <n>   plane hit points (default 540 = 3 flak hits)
-//   coop_finStukaSpeed <f>      speed x real Ju 87 (default 0.42)  coop_finStukaScale <f> drawn scale (default 0.6)
-//   coop_finStukaBefore <n> / coop_finStukaAfter <n>               passes before / after the storm (default 2 / 2, 3 at tier 3+)
+//   coop_finStukaSpeed <f>      game speed at scale 0.6 (0.42)  coop_finStukaScale <f> drawn scale (default 1.2)
+//   coop_finStukaBefore <n> / coop_finStukaAfter <n>               passes before / after the storm (default 3 / 2, 3 after at tier 3+)
 //   coop_finStukaNow 1          DEV: one pass now (resets itself)  coop_finAirTest 1|2|3 TEST modes (survey / gun video / strafe damage)
 //   Log lines: ^~^~^ FIN AIR ... (off with coop_finDebug 0, like the other finale logs)
 
@@ -50,9 +50,10 @@ air_cfg:{
 	level.fa_dmg = waitthread air_cf "coop_finStukaDmg" 12
 	level.fa_hp = waitthread air_cf "coop_finStukaHp" 540
 	level.fa_speed = waitthread air_cf "coop_finStukaSpeed" 0.42
-	level.fa_s = waitthread air_cf "coop_finStukaScale" 0.6
+	//[QA 2026-11-02] 0.6 read as a few pixels at 3-4k u: drawn 1.2 (a gull-winged plane, not a dot), flown at the same game speed
+	level.fa_s = waitthread air_cf "coop_finStukaScale" 1.2
 	if( level.fa_s < 0.3 ){ level.fa_s = 0.3 }
-	if( level.fa_s > 1 ){ level.fa_s = 1 }
+	if( level.fa_s > 1.6 ){ level.fa_s = 1.6 }
 	level.fa_H = waitthread air_cf "coop_finStukaHeight" 0
 	level.fa_test = getcvar "coop_finAirTest"
 	if( level.fa_test == "" ){ level.fa_test = "0" }
@@ -105,9 +106,9 @@ air_devwatch:{
 
 
 //=========================================================================
-// SCHEDULE. The hold weather (finale_m2l3_wx.scr fw_main): calm light snow for ~50 s, a staged build to 0.88 by ~150 s,
-// released at clock fraction 0.6 and easing back. Stukas fly only in the calm before (strength under 0.25, storm push not
-// up) and after (released and back under 0.3) - never into the blizzard.
+// SCHEDULE. The hold weather (finale_m2l3_wx.scr fw_main, v1.10.61): calm light snow until the train is 45 % of the way,
+// then the storm (score, push, train stopped, "Survive"), released 84 s after it began, clear ~114 s after. Stukas fly only
+// in the calm before it and after it has cleared - never into the blizzard (air_prestorm / air_poststorm).
 //=========================================================================
 air_wx:{
 	local.s = level.coop_wxS
@@ -119,42 +120,44 @@ air_prog:{
 	if( level.def_total != NIL && level.def_total > 0 && level.def_remaining != NIL ){ local.p = ( level.def_total - level.def_remaining ) / level.def_total }
 }end local.p
 
-air_calm:{
-	if( level.fw_storm == 1 ){ end 0 }
-	local.s = waitthread air_wx
-	if( local.s >= 0.25 ){ end 0 }
-}end 1
+
 
 air_schedule:{
 	local.tier = waitthread coop_mod/finale_m2l3_def.scr::def_scale
-	local.nb = 2
+	// [v1.10.61 storm] the storm no longer runs on the hold clock: it starts when the train is 45 % of the way (on the
+	// next intro-music loop boundary, ~2 min in), stops the train ("Survive", def_storm_hold 1), is released 84 s after it
+	// began and has cleared ~114 s after (def_storm_hold 0). So the gates read the LIVE state, never the clock.
+	local.nb = 3
 	local.na = 2
 	if( local.tier >= 3 ){ local.na = 3 }
 	local.ov = getcvar "coop_finStukaBefore"
 	if( local.ov != "" ){ local.nb = int( local.ov ) }
 	local.ov = getcvar "coop_finStukaAfter"
 	if( local.ov != "" ){ local.na = int( local.ov ) }
-	waitthread air_log ( "schedule tier=" + local.tier + " before=" + local.nb + " after=" + local.na )
-	local.t0 = level.def_clockT0
-	if( local.t0 == NIL ){ local.t0 = level.time }
+	waitthread air_log ( "schedule tier=" + local.tier + " before=" + local.nb + " after=" + local.na + " (gated on the storm state, not the clock)" )
+	thread air_storm_seen
+	// BEFORE: the first ~10 s in, then one every ~30 s, each only while the storm has not begun and the train is short of
+	// 37 % (a pass flies ~25 s; the storm comes at 45 %, so a pass never runs into it)
+	local.next = level.time + 10 + ( randomint 5 )
 	for( local.k = 1; local.k <= local.nb; local.k++ ){
-		local.due = local.t0 + 10 + ( local.k - 1 ) * 24 + ( randomint 5 )
-		while( level.def_running == 1 && ( level.time < local.due || level.fa_busy == 1 ) ){ wait 0.5 }
+		while( level.def_running == 1 && ( level.time < local.next || level.fa_busy == 1 ) && level.fa_stormSeen != 1 ){ wait 0.5 }
 		if( level.def_running != 1 ){ end }
-		if( ( waitthread air_calm ) != 1 ){
-			waitthread air_log ( "before-storm pass " + local.k + " skipped: the storm is building (strength " + ( waitthread air_wx ) + ")" )
+		if( ( waitthread air_prestorm ) != 1 ){
+			waitthread air_log ( "before-storm pass " + local.k + " skipped: storm begun or near (train " + level.def_trainP + ", strength " + ( waitthread air_wx ) + ", storm push " + ( level.fw_storm == 1 ) + ")" )
 			break
 		}
 		waitthread air_pass "before" local.k
+		local.next = level.time + 4 + ( randomint 5 )
 	}
-	// after: the blizzard released (clock fraction 0.6, the weather thread's own rule) and the snow back under 0.3
-	while( level.def_running == 1 && ( ( waitthread air_prog ) < 0.6 || ( waitthread air_wx ) >= 0.3 || level.fw_storm == 1 ) ){ wait 1 }
+	// AFTER: once the storm has been and gone - the train released (def_stormHold back to 0) or, without that, the storm
+	// score has started and the snow is back under 0.3 with no storm push
+	while( level.def_running == 1 && ( waitthread air_poststorm ) != 1 ){ wait 1 }
 	if( level.def_running != 1 ){ end }
-	waitthread air_log ( "storm over (clock " + ( waitthread air_prog ) + ", strength " + ( waitthread air_wx ) + "): after passes start" )
+	waitthread air_log ( "storm over (train " + level.def_trainP + ", strength " + ( waitthread air_wx ) + ", train held " + ( level.def_stormHold == 1 ) + "): after passes start" )
 	wait ( 4 + ( randomint 5 ) )
 	for( local.k = 1; local.k <= local.na; local.k++ ){
 		if( level.def_running != 1 ){ end }
-		// a pass takes about 30 s; never start one the train would cut short
+		// a pass takes about 25 s; never start one the train would cut short
 		if( level.def_remaining != NIL && level.def_remaining < 32 ){
 			waitthread air_log ( "after pass " + local.k + " skipped: " + level.def_remaining + " s of hold left" )
 			break
@@ -164,6 +167,45 @@ air_schedule:{
 		wait ( 6 + ( randomint 6 ) )
 	}
 }end
+
+// the storm has begun at some point this hold (its first stage starts the storm score, then the push and the train stop)
+air_storm_seen:{
+	level.fa_stormSeen = 0
+	level.fa_stormPeak = 0
+	while( level.def_running == 1 ){
+		if( level.fa_stormSeen != 1 ){
+			local.w = getcvar "coop_wxNow"
+			if( level.fin_stormMusic == 1 || level.fw_storm == 1 || level.def_stormHold == 1 || ( local.w != "" && local.w != "0" ) ){
+				level.fa_stormSeen = 1
+				level.fa_stormT0 = level.time
+				waitthread air_log ( "storm begun (train " + level.def_trainP + ")" )
+			}
+		}
+		// the storm proper: its push (fw_storm) or the train stopped ("Survive") - the after passes wait for it to have come AND gone
+		if( level.fa_stormSeen == 1 && level.fa_stormPeak != 1 && ( level.fw_storm == 1 || level.def_stormHold == 1 ) ){
+			level.fa_stormPeak = 1
+			waitthread air_log ( "storm at full strength (train held " + ( level.def_stormHold == 1 ) + ")" )
+			end
+		}
+		wait 0.5
+	}
+}end
+
+air_prestorm:{
+	if( level.fa_stormSeen == 1 || level.fw_storm == 1 || level.def_stormHold == 1 ){ end 0 }
+	local.w = getcvar "coop_wxNow"
+	if( local.w != "" && local.w != "0" ){ end 0 }
+	if( ( waitthread air_wx ) >= 0.25 ){ end 0 }
+	if( level.def_trainP != NIL && level.def_trainP >= 0.37 ){ end 0 }
+}end 1
+
+air_poststorm:{
+	if( level.fa_stormSeen != 1 ){ end 0 }
+	// it has to have peaked (push or train stopped); a storm that never got there counts as over 150 s after it began
+	if( level.fa_stormPeak != 1 && ( level.time - level.fa_stormT0 ) < 150 ){ end 0 }
+	if( level.fw_storm == 1 || level.def_stormHold == 1 ){ end 0 }
+	if( ( waitthread air_wx ) >= 0.3 ){ end 0 }
+}end 1
 
 
 //=========================================================================
@@ -732,8 +774,12 @@ air_pass local.tag local.k:{
 	}
 	// the plane: the aircraft.scr Stuka, slower (a gunner on a quad 20 mm must be able to track it), tougher for the finale
 	local.prof = waitthread coop_mod/aircraft.scr::profile "stuka"
-	local.prof["v"] = local.prof["v"] * level.fa_speed
-	local.prof["vd"] = local.prof["vd"] * level.fa_speed
+	// coop_finStukaSpeed is the speed at the reference scale 0.6: a bigger drawn plane flies the same game speed (the
+	// tracks, timings and the gunner's lead do not change with coop_finStukaScale)
+	local.prof["v"] = local.prof["v"] * level.fa_speed * 0.6 / level.fa_s
+	// dive brakes out: the strafing dive holds the cruise speed (it closed 5000 -> 1000 u in ~2.4 s at the old dive speed,
+	// too fast to lead from a quad mount)
+	local.prof["vd"] = local.prof["v"] * 1.1
 	local.prof["hp"] = level.fa_hp
 	local.n = local.path["n"]
 	for( local.i = 1; local.i <= local.n; local.i++ ){ local.P[local.i] = local.path[local.i] }
@@ -760,6 +806,8 @@ air_pass local.tag local.k:{
 	// and not on a roof of the station or the facility (a wreck on a roof edge hangs): within 4500 u only on the yard floor
 	level.ac_crashLowR = 4500
 	level.ac_crashLowZ = level.fd_zone_pos[2] + 140
+	// and where the squad can see it come down if there is such a spot (aircraft.scr crashSeen)
+	level.ac_crashSeeFrom = local.C + ( 0 0 64 )
 	thread coop_mod/aircraft.scr::drive local.pp local.planes local.offs local.F
 	waitthread air_watch local.e local.A local.dDive local.dBot local.yaw
 	level.fa_busy = 0
