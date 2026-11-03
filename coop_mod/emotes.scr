@@ -1,0 +1,266 @@
+//=========================================================================
+// emotes.scr - the Tab wheel's EMOTES page, server side (v1.10.62/63)
+//=========================================================================
+// user 2026-11-03: "adds player... unlockable animations [emotes]. Build into the tab menu as a third
+// option. Everyone starts with salute, but the rest should have lock icons and be tied to our service
+// record and rank unlocks. Once they are unlocked they will no longer have a lock on them."
+//
+// The table (names, states, caps, unlock rules, requirement text) is GENERATED into emotes_gen.scr by
+// docs/tools/gen_emotes.py, which also writes the EMOTE_W_* legs states (player_legs.st), the anim
+// aliases (anims_shared.txt), the rank grants (xp.scr) and the cgame slice table. Edit the generator,
+// never the outputs.
+//
+// The recipe is the [211] emote system's (player.scr::playerEmote): a forced LEGS state whose legs clip
+// owns every bone while the torso STAND state is action none. Two things it lacked and this adds:
+//  - the weapon is SLUNG first (safeholster 1). The retail clips are unarmed; with a gun in the hand the
+//    rifle swung round with the saluting arm. Put back (safeholster 0) when the emote ends.
+//  - the end is WATCHED. Input exits live in the statemap; damage, the cap (looping clips never fire
+//    ANIMDONE - TRAPS T16) and being downed are checked here every frame.
+// First person stays first person: the gun lowering is the feedback, and there is no camera to fight the
+// over-shoulder / ADS / cover cameras or the client's prediction. Everyone else sees the body.
+//
+// Coop progression only. MP (mp.scr) never threads this file and the cgame hides the page outside a
+// coop session (coop_isCoopSession), so MP has no emotes.
+//=========================================================================
+
+//=========================================================================
+// the client picked a slot: " ,em<i>" on the name bus (player.scr index 53, data = the slot digits)
+//=========================================================================
+emote_request local.player local.data:{
+	if( local.player == NULL ){ end }
+	waitthread coop_mod/emotes_gen.scr::main
+	if( local.player == NULL ){ end }
+	local.i = 0
+	local.found = 0
+	local.k = 0
+	while( local.k < level.coop_emoteN ){
+		if( local.data == ( "" + local.k ) ){
+			local.i = local.k
+			local.found = 1
+		}
+		local.k++
+	}
+	if( local.found != 1 ){ println ( "^~^~^ EMOTE: bad slot '" + local.data + "'" ); end }
+
+	local.why = waitthread emote_blocked local.player
+	if( local.why != "" ){
+		println ( "^~^~^ EMOTE refused " + level.coop_emoteId[local.i] + ": " + local.why )
+		if( local.why != "busy" ){ waitthread coop_mod/feed.scr::feed_player local.player 2 "emote" ( "Can't emote: " + local.why ) }
+		end
+	}
+	if( local.player.flags["coop_emoteNext"] != NIL && level.time < local.player.flags["coop_emoteNext"] ){
+		println ( "^~^~^ EMOTE refused " + level.coop_emoteId[local.i] + ": cooldown" )
+		end
+	}
+	if( !(waitthread emote_isUnlocked local.player local.i) ){
+		println ( "^~^~^ EMOTE refused " + level.coop_emoteId[local.i] + ": locked" )
+		waitthread coop_mod/feed.scr::feed_player local.player 2 "emote" ( level.coop_emoteName[local.i] + " is locked - " + level.coop_emoteReq[local.i] )
+		end
+	}
+	local.player thread emote_play local.player local.i
+}end
+
+//=========================================================================
+// "" = may emote now, else the reason (shown to the player)
+//=========================================================================
+emote_blocked local.player:{
+	if( local.player == NULL ){ end "gone" }
+	if( !isAlive local.player ){ end "dead" }
+	if( local.player.dmteam == "spectator" ){ end "spectating" }
+	if( local.player.flags["coop_emoteBusy"] == 1 ){ end "busy" }
+	if( local.player.flags["coop_dbno_active"] == 1 ){ end "you are down" }
+	if( local.player.turret != NULL ){ end "on a gun" }
+	if( local.player.vehicle != NULL ){ end "in a vehicle" }
+	if( local.player.coop_incover > 0 ){ end "in cover" }
+	if( level.coop_lobbyActive == 1 ){ end "in the lobby" }
+	//the legs must be the plain standing state: this one test refuses prone, crouched, moving, falling,
+	//laddering, mounted and every forced pose (DBNO, revive, lobby) without a list that can fall behind
+	local.ls = local.player getlegsstate
+	if( local.ls != "STAND" ){
+		println ( "^~^~^ EMOTE legs state " + local.ls )
+		end "stand still first"
+	}
+}end ""
+
+//=========================================================================
+// 1 when the player may use slot i. The token in the unlock record is the persistent truth (granted by
+// the rank table or chal_grant); rank and the challenge's done flag are read too, so a player who earned
+// it before emotes existed is not asked to earn it again.
+//=========================================================================
+emote_isUnlocked local.player local.i:{
+	if( local.player == NULL ){ end 0 }
+	local.tok = level.coop_emoteTok[local.i]
+	if( local.tok == NIL || local.tok == "" ){ end 1 }
+	local.r = level.coop_emoteRank[local.i]
+	if( local.r > 0 && local.player.flags["coop_xp_rank"] != NIL ){
+		if( local.player.flags["coop_xp_rank"] >= local.r ){ end 1 }
+	}
+	local.c = level.coop_emoteChal[local.i]
+	if( local.c != "" ){
+		if( local.player.flags["coop_chalD_" + local.c] == 1 ){ end 1 }
+	}
+	local.u = local.player.flags["coop_chal_unlocks"]
+	if( local.u == NIL ){ local.u = "" }
+	if( waitthread coop_mod/main.scr::containsText ( "|" + local.u + "|" ) ( "|" + local.tok + "|" ) 0 ){ end 1 }
+}end 0
+
+//=========================================================================
+// play slot i: sling, force the state, watch it, put the gun back
+//=========================================================================
+emote_play local.player local.i:{
+	if( local.player == NULL ){ end }
+	local.player.flags["coop_emoteBusy"] = 1
+	local.st = level.coop_emoteState[local.i]
+	local.cap = level.coop_emoteDur[local.i]
+
+	//sling the weapon first, and only force the pose once it is off the hands - forcing first takes the
+	//state's +HAS_WEAPON / NEW_WEAPON churn mid-putaway (the lobby's twitching-rifle lesson, player.cpp)
+	local.slung = 0
+	local.w = waitthread coop_mod/itemhandler.scr::returnActiveWeapon local.player
+	if( local.w != NULL && local.w != NIL ){
+		local.player safeholster 1
+		local.slung = 1
+		local.t = 0
+		while( local.t < 24 ){
+			waitframe
+			if( local.player == NULL ){ end }
+			local.w = waitthread coop_mod/itemhandler.scr::returnActiveWeapon local.player
+			if( local.w == NULL || local.w == NIL ){ local.t = 99 }
+			local.t++
+		}
+	}
+	//anything may have changed while the gun went away (moved, downed, shot)
+	local.why = ""
+	if( !isAlive local.player ){ local.why = "dead" }
+	if( local.why == "" && local.player.flags["coop_dbno_active"] == 1 ){ local.why = "down" }
+	if( local.why == "" ){
+		local.ls = local.player getlegsstate
+		if( local.ls != "STAND" ){ local.why = "moved" }
+	}
+	if( local.why == "" ){
+		local.h0 = local.player.health
+		local.player forcelegsstate local.st
+		//a prop in the hand (cigarette, canteen) - attached exactly as build mode does for its actors
+		local.prop = level.coop_emoteProp[local.i]
+		if( local.prop != "" ){
+			local.player attachmodel local.prop level.coop_emoteTag[local.i]
+			local.player.flags["coop_emotePropTag"] = level.coop_emoteTag[local.i]
+		}
+		local.t0 = level.time
+		local.o0 = local.player.origin
+		println ( "^~^~^ EMOTE start " + level.coop_emoteId[local.i] + " e" + local.player.entnum + " slung=" + local.slung )
+		local.why = "cap"
+		waitframe
+		while( local.player != NULL ){
+			if( !isAlive local.player ){ local.why = "dead"; break }
+			if( local.player.flags["coop_dbno_active"] == 1 ){ local.why = "down"; break }
+			local.ls = local.player getlegsstate
+			if( local.ls != local.st ){
+				local.why = "ended (" + local.ls + ")"
+				break
+			}
+			if( local.player.health < local.h0 ){
+				local.why = "damage"
+				local.player forcelegsstate STAND
+				break
+			}
+			//the statemap's input exits are the first line; these are the backstop. The harness found five clips
+			//(thumbs up, look around, lean, clean boots, jumping jacks) whose FORWARD exit never fired while the body
+			//slid away under the pose - so a step off the spot, or a trigger held, ends it here whatever the clip does
+			if( vector_length ( local.player.origin - local.o0 ) > 8 ){
+				local.why = "moved"
+				local.player forcelegsstate STAND
+				break
+			}
+			if( local.player.fireheld == 1 || local.player.secfireheld == 1 ){
+				local.why = "fire"
+				local.player forcelegsstate STAND
+				break
+			}
+			if( ( level.time - local.t0 ) >= local.cap ){
+				local.why = "cap"
+				local.player forcelegsstate STAND
+				break
+			}
+			waitframe
+		}
+	}
+	if( local.player == NULL ){ end }
+	if( local.player.flags["coop_emotePropTag"] != NIL ){
+		local.player removeattachedmodel local.player.flags["coop_emotePropTag"]
+		local.player.flags["coop_emotePropTag"] = NIL
+	}
+	println ( "^~^~^ EMOTE end " + level.coop_emoteId[local.i] + " e" + local.player.entnum + " " + local.why )
+	if( local.slung == 1 && isAlive local.player && local.player.flags["coop_dbno_active"] != 1 ){
+		local.player safeholster 0
+	}
+	local.player.flags["coop_emoteBusy"] = NIL
+	local.player.flags["coop_emoteNext"] = level.time + 2.5
+}end
+
+//=========================================================================
+// publish which slots are unlocked: coop_emoteU = one '0'/'1' per slot (the cgame draws the padlocks
+// from it; the server above still owns every gate). Called on connect (player.scr ::manage), on every
+// emote_ grant (challenges.scr::chal_add_unlock) and re-pushed every 2 s with the session flag, because
+// a stuffed line can be lost (TRAPS T8). Plain set, never seta: it must not reach the player's config.
+//=========================================================================
+emote_export local.player:{
+	if( local.player == NULL ){ end }
+	local.player.flags["coop_emoteDirty"] = 1
+	if( local.player.flags["coop_emoteExp"] == 1 ){ end }	//the running export sees the dirty flag and goes round again
+	local.player.flags["coop_emoteExp"] = 1
+	//one frame's grace: a multi-rank jump grants a dozen emote tokens in one frame, and they fold into one push
+	waitframe
+	if( local.player == NULL ){ end }
+	waitthread coop_mod/emotes_gen.scr::main
+	waitthread coop_mod/challenges.scr::chal_ensure local.player
+	if( local.player == NULL ){ end }
+	local.s = ""
+	while( local.player.flags["coop_emoteDirty"] == 1 ){
+		local.player.flags["coop_emoteDirty"] = NIL
+		local.s = ""
+		local.k = 0
+		while( local.k < level.coop_emoteN ){
+			if( waitthread emote_isUnlocked local.player local.k ){ local.s = local.s + "1" }
+			else { local.s = local.s + "0" }
+			local.k++
+		}
+	}
+	local.player.flags["coop_emoteU"] = local.s
+	local.player.flags["coop_emoteExp"] = NIL
+	local.player stufftext ( "set coop_emoteU " + local.s )
+	println ( "^~^~^ EMOTE unlocks e" + local.player.entnum + " " + local.s )
+}end
+
+//=========================================================================
+// the 2 s re-push from player.scr ::manage (cheap: the cached string, recomputed only when NIL)
+//=========================================================================
+emote_repush local.player:{
+	if( local.player == NULL ){ end }
+	if( local.player.flags["coop_emoteU"] == NIL ){
+		if( local.player.flags["coop_xp_rank"] != NIL ){ local.player thread emote_export local.player }
+		end
+	}
+	local.player stufftext ( "set coop_emoteU " + local.player.flags["coop_emoteU"] )
+}end
+
+//=========================================================================
+// challenges.scr::chal_grant: a Service Record challenge that pays an emote was just completed
+//=========================================================================
+emote_onChallenge local.player local.cid:{
+	if( local.player == NULL ){ end }
+	waitthread coop_mod/emotes_gen.scr::main
+	local.ei = level.coop_emoteByChal[local.cid]
+	if( local.ei == NIL ){ end }
+	waitthread coop_mod/challenges.scr::chal_add_unlock local.player level.coop_emoteTok[local.ei]
+}end
+
+//=========================================================================
+// display name of an emote_<id> unlock token ("" when it is not one)
+//=========================================================================
+emote_tokenName local.tok:{
+	waitthread coop_mod/emotes_gen.scr::main
+	local.ei = level.coop_emoteByTok[local.tok]
+	if( local.ei == NIL ){ end "" }
+	local.nm = "Emote: " + level.coop_emoteName[local.ei]
+}end local.nm
