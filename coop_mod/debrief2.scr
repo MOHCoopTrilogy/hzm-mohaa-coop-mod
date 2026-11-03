@@ -1,0 +1,283 @@
+//=========================================================================
+// debrief2.scr - END-OF-MISSION DEBRIEF, take two  [user 2026-11-03, v1.10.62/63]
+//
+// "Can we do an overhaul of the progression at the end of each level, make a more visually appealing rank up bar,
+// make sure the rank insignia look crisp. The unlock items would be nice if it came on screen one at a time with a
+// picture of what it unlocked... like modern games do."
+//
+// The card is DRAWN by cgame (code/cgame/cg_coopdebrief.c): an animated service-record sheet, the XP bar filling
+// through every rank crossed (flash, insignia swap, ping, PROMOTED stamp), the category tally typed in line by line,
+// then one card per new unlock with its picture. Skippable on the client (USE / JUMP), and never on the server's
+// clock: xp.scr::xp_summary still holds coop_xpSummaryTime and the map change follows it whatever the client shows.
+//
+// WIRE: per-player `iprint` lines (reliable server commands, same channel and same colour-byte guard as the event
+// feed's ~f tags), each   ~d<op>~<fields joined by "|">   - sent in ONE frame by db2_send, then ~dG~ starts it:
+//   ~dB~hardcore|mapXP|rank0|rank1|xpFrom|xpTo|mission name      begin (resets the client state)
+//   ~dK~rank|floor XP|rank name                                  one per rank the bar can show (rank0 .. rank1 + 1)
+//   ~dT~label|xp                                                 a tally line (kills, valor ...), only non-zero ones
+//   ~dU~kind|picture shader|name|what it is                      one unlock card, in the order they were earned
+//   ~dM~n                                                        "+n more" (cards past the cap of 6)
+//   ~dG~                                                         go
+// Text: no "|", no "~", no double quote (db2_clean). A client advertises the cgame in its userinfo
+// (cg_hzmDebrief 1); any other client keeps the old script card (xp.scr::xp_summary_card, slots 62-73 / 127-134).
+// coop_debrief2 0 on the server forces the old card for everybody.
+//
+// The per-map reveal list (player.flags coop_mapRevealList, "token^name" entries joined by "~", stamped with the map
+// name like coop_mapUnlockList) is fed by challenges.scr::chal_add_unlock (every reward token, rank grants included)
+// and feed.scr::feed_mapList (medals, challenges, prestige stars).
+//
+// COOP ONLY: called from xp.scr / challenges.scr / feed.scr coop paths; MP never reaches it. No wait anywhere.
+//=========================================================================
+
+//=========================================================================
+db2_capable local.p:{
+//=========================================================================
+	if( local.p == NULL ){ end 0 }
+	if( (getcvar "coop_debrief2") == "0" ){ end 0 }
+	local.v = info_valueforkey local.p.userinfo "cg_hzmDebrief"
+	if( local.v == "1" ){ end 1 }
+	end 0
+}end
+
+//=========================================================================
+// db2_record <player> <token> <display name> - one earned thing for this map's reveal cards
+//=========================================================================
+db2_record local.p local.token local.name:{
+	if( local.p == NULL ){ end }
+	if( local.token == NIL || local.token == "" ){ end }
+	if( local.name == NIL ){ local.name = "" }
+	if( local.p.flags["coop_mapRevealStamp"] != level.coop_mapname ){
+		local.p.flags["coop_mapRevealStamp"] = level.coop_mapname
+		local.p.flags["coop_mapRevealList"] = ""
+	}
+	local.e = ( local.token + "^" + local.name )
+	local.l = local.p.flags["coop_mapRevealList"]
+	if( local.l == NIL || local.l == "" ){ local.l = local.e }
+	else { local.l = local.l + "~" + local.e }
+	local.p.flags["coop_mapRevealList"] = local.l
+}end
+
+//=========================================================================
+// db2_recordLine <player> <text> - feed.scr::feed_mapList lines ("Medal: X", "Challenge: X", "Prestige star N")
+//=========================================================================
+db2_recordLine local.p local.text:{
+	if( local.p == NULL ){ end }
+	if( local.text == NIL || local.text == "" ){ end }
+	if( waitthread coop_mod/main.scr::containsText local.text "Medal: " 0 ){
+		local.n = waitthread coop_mod/feed.scr::feed_after local.text 7
+		waitthread db2_record local.p ( "medal:" + local.n ) local.n
+		end
+	}
+	if( waitthread coop_mod/main.scr::containsText local.text "Challenge: " 0 ){
+		local.n = waitthread coop_mod/feed.scr::feed_after local.text 11
+		waitthread db2_record local.p "chal:" local.n
+		end
+	}
+	if( waitthread coop_mod/main.scr::containsText local.text "Prestige star " 0 ){
+		waitthread db2_record local.p "prestige:" local.text
+		end
+	}
+	waitthread db2_record local.p "line:" local.text
+}end
+
+// text safe for the wire: "|", "~" and "^" become spaces
+db2_clean local.s:{
+	local.out = ""
+	if( local.s == NIL ){ end local.out }
+	local.s = "" + local.s
+	for( local.i = 0; local.i < local.s.size; local.i++ ){
+		local.c = local.s[local.i]
+		if( local.c == "|" || local.c == "~" || local.c == "^" ){ local.out += " " }
+		else { local.out += local.c }
+	}
+	end local.out
+}end
+
+// "Headgear: Ranger Helmet" -> "Ranger Helmet" (the card names the kind itself)
+db2_afterColon local.s:{
+	local.out = local.s
+	if( local.s == NIL ){ end "" }
+	for( local.i = 0; local.i < ( local.s.size - 1 ); local.i++ ){
+		if( local.s[local.i] == ":" && local.s[local.i + 1] == " " ){
+			local.out = waitthread coop_mod/feed.scr::feed_after local.s ( local.i + 2 )
+			end local.out
+		}
+	}
+	end local.out
+}end
+
+db2_startsWith local.s local.head:{
+	if( local.s == NIL ){ end 0 }
+	if( local.s.size < local.head.size ){ end 0 }
+	for( local.i = 0; local.i < local.head.size; local.i++ ){
+		if( local.s[local.i] != local.head[local.i] ){ end 0 }
+	}
+	end 1
+}end
+
+//=========================================================================
+// db2_card <token> <name> - the wire line for one unlock card: "kind|picture|name|what it is"
+//=========================================================================
+db2_card local.tok local.name:{
+	waitthread coop_mod/debrief2_gen.scr::main
+	local.cat = "textures/hud/coop_db2/"
+	local.kind = "UNLOCKED"
+	local.pic = local.cat + "cat_challenge"
+	local.desc = "Added to your Service Record"
+	local.nm = waitthread db2_afterColon local.name
+
+	if( waitthread db2_startsWith local.tok "medal:" ){
+		local.kind = "MEDAL AWARDED"
+		local.pic = level.coop_db2Medal[local.nm]
+		if( local.pic == NIL ){ local.pic = local.cat + "cat_challenge" }
+		local.desc = "Pinned to your Service Record"
+		local.mc = level.coop_medal_count
+		if( local.mc == NIL ){ local.mc = 0 }
+		for( local.m = 0; local.m < local.mc; local.m++ ){
+			if( level.coop_medal_name[local.m] == local.nm ){ local.desc = level.coop_medal_desc[local.m] }
+		}
+	} else if( waitthread db2_startsWith local.tok "chal:" ){
+		local.kind = "CHALLENGE COMPLETE"
+		local.desc = "Commendation entered in your Service Record"
+	} else if( waitthread db2_startsWith local.tok "prestige:" ){
+		local.kind = "PRESTIGE"
+		local.pic = local.cat + "cat_prestige"
+		local.desc = "A star on your Service Record for serving past General of the Army"
+	} else if( waitthread db2_startsWith local.tok "models/weapons/" ){
+		local.kind = "WEAPON"
+		local.pic = level.coop_db2Pic[local.tok]
+		if( local.pic == NIL ){ local.pic = "textures/hud/loot/coop_loot_gun" }
+		local.desc = "Issued: pick it in the Armory"
+	} else if( waitthread db2_startsWith local.tok "models/coop_helmets/" ){
+		local.kind = "HEADGEAR"
+		local.pic = local.cat + "cat_helmet"
+		local.desc = "Wear it from the Armory"
+	} else if( waitthread db2_startsWith local.tok "models/player/" ){
+		local.kind = "UNIFORM"
+		local.pic = local.cat + "cat_uniform"
+		local.desc = "Wear it from the Armory"
+	} else if( waitthread db2_startsWith local.tok "glv_" ){
+		local.kind = "GLOVES"
+		local.pic = local.cat + "cat_gloves"
+		local.desc = "Wear them from the Armory"
+	} else if( waitthread db2_startsWith local.tok "finish_" ){
+		local.kind = "WEAPON FINISH"
+		local.pic = level.coop_db2Pic[local.tok]
+		if( local.pic == NIL ){ local.pic = "textures/hud/loot/coop_loot_gun" }
+		local.desc = "Apply it to your guns in the Armory"
+	} else if( waitthread db2_startsWith local.tok "mv_" ){
+		local.kind = "WEAPON VARIANT"
+		local.pic = "textures/hud/loot/coop_loot_gun"
+		local.desc = "A new model of your weapon, in the Armory"
+	} else if( waitthread db2_startsWith local.tok "perk_" ){
+		local.kind = "PERK"
+		local.pic = local.cat + "cat_perk"
+		local.desc = "Active from your next deployment"
+	} else if( waitthread db2_startsWith local.tok "attach_" ){
+		local.kind = "ATTACHMENT"
+		local.pic = local.cat + "cat_attach"
+		local.desc = "Fit it in the Armory"
+	} else if( waitthread db2_startsWith local.tok "emote_" ){
+		local.kind = "EMOTE"
+		local.pic = local.cat + "cat_emote"
+		local.desc = "Use it from the Tab wheel"
+		if( local.nm == "" || ( waitthread db2_startsWith local.nm "emote" ) ){
+			local.raw = waitthread coop_mod/feed.scr::feed_after local.tok 6
+			local.nm = waitthread coop_mod/challenges.scr::chal_pend_pretty local.raw
+		}
+	}
+	if( local.nm == "" ){ local.nm = local.kind }
+	local.nm = waitthread db2_clean local.nm
+	local.desc = waitthread db2_clean local.desc
+	local.out = ( local.kind + "|" + local.pic + "|" + local.nm + "|" + local.desc )
+}end local.out
+
+//=========================================================================
+// db2_send <player> - the whole debrief to one client, then go. Called from xp.scr::xp_summary_card.
+//=========================================================================
+db2_send local.p:{
+	if( local.p == NULL ){ end }
+	if( level.coop_xp_rankMax == NIL ){ level.coop_xp_rankMax = 21 }
+	local.rank0 = local.p.flags["coop_xp_rankmapstart"]
+	local.rank1 = local.p.flags["coop_xp_rank"]
+	if( local.rank1 == NIL ){ local.rank1 = 0 }
+	if( local.rank0 == NIL ){ local.rank0 = local.rank1 }
+	local.total = local.p.flags["coop_xp_total"]
+	if( local.total == NIL ){ local.total = 0 }
+	local.map = local.p.flags["coop_xp_map"]
+	if( local.map == NIL ){ local.map = 0 }
+	local.from = local.total - local.map
+	if( local.from < 0 ){ local.from = 0 }
+	local.hc = 0
+	if( level.coop_hardcore == 1 ){ local.hc = 1 }
+	local.mname = level.coop_mapDescription[level.coop_mapname]
+	if( local.mname == NIL || local.mname == "" ){ local.mname = level.coop_mapname }
+	local.mname = waitthread db2_clean local.mname
+
+	local.p iprint ( "~dB~" + local.hc + "|" + local.map + "|" + local.rank0 + "|" + local.rank1 + "|" + local.from + "|" + local.total + "|" + local.mname ) 0
+
+	local.rTop = local.rank1 + 1
+	if( local.rTop > level.coop_xp_rankMax ){ local.rTop = level.coop_xp_rankMax }
+	for( local.r = local.rank0; local.r <= local.rTop; local.r++ ){
+		local.p iprint ( "~dK~" + local.r + "|" + level.coop_xp_rankXP[local.r] + "|" + level.coop_xp_rankName[local.r] ) 0
+	}
+
+	local.keys[0] = "kills"
+	local.keys[1] = "valor"
+	local.keys[2] = "objective"
+	local.keys[3] = "support"
+	local.keys[4] = "revive"
+	local.keys[5] = "mission"
+	local.names[0] = "Kills"
+	local.names[1] = "Valor"
+	local.names[2] = "Objectives"
+	local.names[3] = "Support"
+	local.names[4] = "Revives"
+	local.names[5] = "Mission"
+	for( local.k = 0; local.k < 6; local.k++ ){
+		local.v = local.p.flags["coop_xp_b_" + local.keys[local.k]]
+		if( local.v != NIL && local.v > 0 ){
+			local.p iprint ( "~dT~" + local.names[local.k] + "|" + local.v ) 0
+		}
+	}
+
+	// this map's reveal list, in the order earned; at most 6 cards, the rest counted
+	local.pd = ""
+	if( local.p.flags["coop_mapRevealStamp"] == level.coop_mapname ){ local.pd = local.p.flags["coop_mapRevealList"] }
+	if( local.pd == NIL ){ local.pd = "" }
+	local.n = 0
+	local.extra = 0
+	local.field = ""
+	for( local.i = 0; local.i <= local.pd.size; local.i++ ){
+		local.done = 0
+		if( local.i == local.pd.size ){ local.done = 1 }
+		else if( local.pd[local.i] == "~" ){ local.done = 1 }
+		if( local.done == 1 ){
+			if( local.field != "" ){
+				if( local.n < 6 ){
+					// split "token^name"
+					local.tok = ""
+					local.nm = ""
+					local.side = 0
+					for( local.j = 0; local.j < local.field.size; local.j++ ){
+						local.c = local.field[local.j]
+						if( local.side == 0 && local.c == "^" ){ local.side = 1 }
+						else if( local.side == 0 ){ local.tok += local.c }
+						else { local.nm += local.c }
+					}
+					local.line = waitthread db2_card local.tok local.nm
+					local.p iprint ( "~dU~" + local.line ) 0
+					local.n++
+				} else {
+					local.extra++
+				}
+			}
+			local.field = ""
+		} else {
+			local.field += local.pd[local.i]
+		}
+	}
+	if( local.extra > 0 ){ local.p iprint ( "~dM~" + local.extra ) 0 }
+	local.p iprint "~dG~" 0
+	println ( "^~^~^ DB2 sent cl=" + local.p.entnum + " rank " + local.rank0 + "->" + local.rank1 + " xp " + local.from + "->" + local.total + " cards " + local.n + " more " + local.extra )
+}end
