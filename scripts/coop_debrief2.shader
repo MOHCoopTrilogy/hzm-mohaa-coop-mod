@@ -279,6 +279,150 @@ textures/hud/coop_db2/fin_woodland
 	}
 }
 
+textures/hud/coop_db2/medal_00
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_00.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_01
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_01.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_02
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_02.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_03
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_03.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_04
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_04.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_05
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_05.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_06
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_06.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_07
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_07.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_08
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_08.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_09
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_09.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_10
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_10.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
+textures/hud/coop_db2/medal_11
+{
+	nomipmaps
+	nopicmip
+	{
+		clampmap textures/hud/coop_db2/medal_11.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen global
+		alphaGen global
+	}
+}
+
 textures/hud/coop_db2/rank_00
 {
 	nomipmaps
