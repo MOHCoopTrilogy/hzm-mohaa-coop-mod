@@ -49,8 +49,8 @@ import struct.
 | 50-53 | officer + paradrop banners | officer.scr, paradrop.scr | not concurrent (officer wave vs para call) |
 | 54-59, 61 | build mode readout | buildmode.scr | **computed** (`local.i = 54`, buildmode.scr:885). dev/build tool only |
 | 62-72 | **XP system** | xp.scr | gain popup 62-69, promo ceremony 70-72. Still below 100, so the gain popup has the same latent fade problem whenever it fires while the player is still; **the debrief card reuses 62-71 SEQUENTIALLY**, gated by `coop_xp_summaryActive` (bug-553) |
-| 76-78 | challenge completion toast | challenges.scr | |
-| 84-87 | challenge progress popup | challenges.scr | |
+| 76-78 | challenge completion toast | challenges.scr | **top-right Service Record column** (srtopright 2026-11-03): left edge virtual x 400 (left-aligned), header y142, title y154, wrapped 2nd title line on 78 at y166. Below the mission-item icons 21-26 and the enemies-remaining line, clear of the hold/defend HUDs. See `challenges.scr::chal_sr_col` |
+| 84-87 | challenge progress popup | challenges.scr | same column, under the toast: title y186, plate y200-214 (x 400-550), count x 556 |
 | 88-94 | fog mode | fogmode.scr | |
 | 95-96 | arena deploy curtain | maps/e3l4_arena.scr | arena maps only; torn down on deploy, 25s failsafe |
 | 100-111 | lobby roster (3 per row × 4 rows) | lobby.scr | **computed** (`local.rankSlot = 100 + ((p-1)*3)`, lobby.scr:766) |
