@@ -14,6 +14,7 @@ scenemodel "models/menu/hub_chrome1.tik" 0 0 0 0
 scenemodel "models/menu/hub_q_gb_face.tik" 0 0 0 0
 scenemodel "models/menu/hub_q_nb_plaque_face.tik" 0 0 0 0
 scenemodel "models/menu/hub_q_nb_srface.tik" 0 0 0 0
+scenemodel "models/menu/hub_q_wd_plaque_face.tik" 0 0 0 0
 scenecam 157.5 -42.0 91.9 29.06 -90.00 0.00 52.00
 }
 resource
