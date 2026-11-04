@@ -708,6 +708,7 @@ def_snipers:{
 	waitthread def_sn_setup
 	thread def_hill
 	thread def_sn_glint
+	thread def_sn_squadfix	//[v1.10.63] a sniper whose squad blocks every shot (engine FriendlyInLineOfFire) gets it cleared
 	local.next = level.time + 45
 	while( level.def_running == 1 ){
 		wait 3
@@ -758,6 +759,44 @@ def_sn_glint:{
 		}
 		wait 3
 	}
+}end
+
+// [v1.10.63] a sniper who sees his man and still never fires (los162i: perch 2 cansee 8/9 canshoot 0/9 after the storm, every other perch 8/9).
+// Actor::CanShoot asks FriendlyInLineOfFire first, which walks the man's SQUAD and (engine bug, upstream OpenMoHAA too) projects each mate onto
+// the line with the distance clamped to 0, then tests that projection's LENGTH, not the mate's distance from the line: any squadmate that is not
+// more than 64 u ahead along the line - i.e. anyone behind or beside him, at any range - blocks every shot. Squads merge on any AI event a
+// German makes (Actor::DefaultReceiveAIEvent merges the originator), so a perch man picks up mates from the fight and goes quiet for good.
+// An origin hop of more than 1024 u disbands him (Actor::setOriginEvent) and the return rejoins only men within 32 u (JoinNearbySquads
+// compares the radius to a SQUARED distance), so the hop and back, in one frame, clears it. Only for a sniper who can see his enemy and
+// cannot shoot him. coop_finSqFix 0 switches it off (TEST: shows the bug).
+def_sn_squadfix:{
+	if( getcvar( "coop_finSqFix" ) == "0" ){ end }
+	level.def_sqFixN = 0
+	while( level.def_running == 1 ){
+		wait 1.5
+		if( level.coop_asnN2 != NIL ){
+			for( local.i = 1; local.i <= level.coop_asnN2; local.i++ ){ waitthread def_sn_unsquad level.coop_asnAct[local.i] }
+		}
+		if( level.def_hillN != NIL ){
+			for( local.i = 1; local.i <= level.def_hillN; local.i++ ){ waitthread def_sn_unsquad level.def_hillAct[local.i] }
+		}
+	}
+}end
+
+def_sn_unsquad local.a:{
+	if( local.a == NULL || local.a == NIL ){ end }
+	if( !( isAlive local.a ) ){ end }
+	local.e = local.a.enemy
+	if( local.e == NULL || local.e == NIL ){ end }
+	if( !( local.a cansee local.e 360 8000 ) ){ end }
+	if( local.a canshoot local.e ){ end }
+	local.o = local.a.origin
+	local.a.origin = local.o + ( 0 0 2048 )
+	local.a.origin = local.o
+	local.ok = 0
+	if( local.a canshoot local.e ){ local.ok = 1 }	// also refreshes the engine's cached can-shoot-enemy answer
+	level.def_sqFixN++
+	if( local.ok == 1 || level.def_sqFixN < 40 ){ waitthread def_log ( "SQFIX sniper at " + local.o + " saw his enemy and could not shoot: squad cleared, canshoot now " + local.ok + " (fix " + level.def_sqFixN + ")" ) }
 }end
 
 def_sn_flash local.a:{
@@ -2159,6 +2198,7 @@ def_main:{
 	// every LIVING player must be inside the defence zone before the objective completes (the ones outside are told)
 	waitthread coop_mod/finale_m2l3_prep.scr::fp_gather
 	waitthread def_log "STATION reached"
+	if( getcvar( "coop_finSnowFx" ) == "1" ){ thread def_snowfx }	//TEST [v1.10.63]: snow grenade / bullet impact stills
 	waitthread coop_mod/finale_m2l3.scr::fin_obj 4 3
 	// 5 - the station commander (the mod's officer boss system, released here): kill him, then the area is cleared out of sight
 	waitthread def_commander
@@ -3146,6 +3186,21 @@ def_lostest:{
 				local.e1 = level.fd_zone_pos + ( 0 0 40 )
 				local.hit = trace local.e0 local.e1 1
 				waitthread def_log ( "LOS   trace " + local.kind[local.j] + " eye=" + local.e0 + " -> zone stops at " + local.hit + " (" + int( vector_length ( local.hit - local.e0 ) ) + " of " + int( vector_length ( local.e1 - local.e0 ) ) + ") farplane=" + $world.farplane )
+				//[v1.10.63] a sniper who sees the player and cannot shoot him: hop him out of his squad (def_sn_unsquad) and ask again, same frame
+				if( ( local.kind[local.j] == "roofsniper" || local.kind[local.j] == "hillsniper" ) && ( isAlive local.a ) ){
+					local.v0 = 0
+					local.c0 = 0
+					local.c1 = 0
+					if( local.a cansee $player[1] 360 8000 ){ local.v0 = 1 }
+					if( local.a canshoot $player[1] ){ local.c0 = 1 }
+					if( local.v0 == 1 && local.c0 == 0 ){
+						local.ho = local.a.origin
+						local.a.origin = local.ho + ( 0 0 2048 )
+						local.a.origin = local.ho
+						if( local.a canshoot $player[1] ){ local.c1 = 1 }
+						waitthread def_log ( "LOS   SQUADHOP " + local.kind[local.j] + " at=" + local.ho + " cansee=1 canshoot 0 -> " + local.c1 + " after the squad reset, weapon=" + local.a.weapontype )
+					}
+				}
 			}
 		}
 		if( local.sw == 1 ){
@@ -3367,4 +3422,78 @@ def_perch_fix:{
 		waitthread def_log ( "PERCH " + local.i + " at " + local.p0 + " ok los=" + local.n + "/" + local.np )
 	}
 	waitthread def_log ( "PERCH check: " + local.good + " of " + level.fd_sn_nr + " roof perches usable" )
+}end
+
+// TEST (coop_finSnowFx 1) [v1.10.63]: stills of the snow impacts. The harness drives it with cvars: coop_sfxYaw (view yaw), coop_sfxKind
+// (1 grenade, 2 large bullets = bh_snow_hard, 3 small bullets = bh_snow_lite, 0 camera only) and coop_sfxGo (any new value = one shot).
+// Player 1 (nodamage) is stood on the defence line looking along the yaw; 0.6 s later the impact is made in front of him: the grenade is the
+// stock M2 frag's own explosion model (classname Explosion, explosioneffect grenade), so the client takes the same surface trace as a thrown
+// grenade and plays grenexp_snow on snow; the bullets are a hidden ProjectileGenerator_Gun over his head aimed at the snow.
+def_snowfx:{
+	local.p = $player[1]
+	local.p nodamage
+	local.g0 = exec coop_mod/officer.scr::coop_find_ground ( level.fd_zone_pos + ( 0 0 64 ) )
+	if( local.g0 == NIL ){ local.g0 = level.fd_zone_pos }
+	local.last = getcvar( "coop_sfxGo" )
+	println ( "^~^~^ SNOWFX ready at " + local.g0 )
+	while( 1 ){
+		waitframe
+		local.go = getcvar( "coop_sfxGo" )
+		if( local.go == local.last ){ continue }
+		local.last = local.go
+		local.yaw = int( getcvar( "coop_sfxYaw" ) )
+		local.k = int( getcvar( "coop_sfxKind" ) )
+		local.d = 400
+		local.pitch = 4
+		if( local.k == 2 || local.k == 3 ){
+			local.d = 110
+			local.pitch = 30
+		}
+		local.fwd = angles_toforward ( 0 local.yaw 0 )
+		local.p = $player[1]
+		local.p.origin = local.g0 + ( 0 0 2 )
+		local.p.velocity = ( 0 0 0 )
+		local.p.viewangles = ( local.pitch local.yaw 0 )
+		local.hit = exec coop_mod/officer.scr::coop_find_ground ( local.g0 + ( vector_scale local.fwd local.d ) + ( 0 0 64 ) )
+		if( local.hit == NIL ){ local.hit = local.g0 + ( vector_scale local.fwd local.d ) }
+		println ( "^~^~^ SNOWFX go=" + local.go + " kind=" + local.k + " yaw=" + local.yaw + " cam=" + local.g0 + " hit=" + local.hit )
+		if( local.k < 1 ){ continue }
+		wait 0.6
+		local.p.viewangles = ( local.pitch local.yaw 0 )
+		if( local.k == 1 ){
+			local.x = spawn models/fx/m2fgrenadeexplosion.tik
+			local.x.origin = local.hit + ( 0 0 8 )
+			continue
+		}
+		local.aim = spawn script_origin
+		local.aim.origin = local.hit
+		local.gun = spawn ProjectileGenerator_Gun
+		local.gun.origin = local.g0 + ( 0 0 300 ) + ( vector_scale local.fwd 30 )
+		local.gun hide
+		local.gun bulletdamage 0
+		local.gun bulletspread 0 0
+		local.gun bulletrange 2000
+		local.gun bulletlarge 0
+		if( local.k == 2 ){ local.gun bulletlarge 1 }
+		local.gun tracerfrequency 0
+		local.gun Accuracy 4
+		local.gun MinDuration 0.25
+		local.gun MaxDuration 0.25
+		local.gun MinNumShots 3
+		local.gun MaxNumShots 3
+		local.gun MinDelay 30
+		local.gun MaxDelay 30
+		local.gun target local.aim
+		local.gun TurnOn
+		thread def_snowfx_off local.gun local.aim
+	}
+}end
+
+def_snowfx_off local.gun local.aim:{
+	wait 1.5
+	if( local.gun != NULL ){
+		local.gun TurnOff
+		local.gun remove
+	}
+	if( local.aim != NULL ){ local.aim remove }
 }end
