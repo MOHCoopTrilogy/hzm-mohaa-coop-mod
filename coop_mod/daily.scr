@@ -116,11 +116,21 @@ daily_init:{
 		}
 	}
 	level.coop_dly_on = 1
+	if( level.coop_dlySlotOf["m_kick5"] != NIL ){ thread daily_kickWatch }
 	println ( "^~^~^ DAILY day=" + local.d + " row=" + local.row + " ids=" + local.ids + " reset_in=" + local.s + " mp=" + level.coop_dly_mp + " sig=" + level.coop_dlyGenSig )
 	// TEST (coop_dev 1): coop_dlyForceIds "id,id,id,id,id" replaces today's five; coop_dlySelftest 1/2 runs the self-test
 	if( local.dev == 1 ){
 		local.fi = getcvar "coop_dlyForceIds"
 		if( local.fi != "" ){ waitthread daily_forceIds local.fi }
+		// coop_dlyForceTgt N caps today's targets at N (a short harness round can then complete orders)
+		local.ft = getcvar "coop_dlyForceTgt"
+		if( local.ft != "" && int( local.ft ) > 0 ){
+			for( local.k = 0; local.k < 5; local.k++ ){
+				local.i = level.coop_dly_slot[local.k]
+				if( level.coop_dlyTgt[local.i] > int( local.ft ) ){ level.coop_dlyTgt[local.i] = int( local.ft ) }
+			}
+			println ( "^~^~^ DAILY forced targets <= " + local.ft )
+		}
 		local.st = getcvar "coop_dlySelftest"
 		if( local.st != "" && local.st != "0" ){ thread coop_mod/coop_selftest_daily.scr::main }
 	}
@@ -178,6 +188,7 @@ daily_forceIds local.list:{
 		}
 	}
 	println ( "^~^~^ DAILY forced ids=" + local.ids )
+	if( level.coop_dlySlotOf["m_kick5"] != NIL ){ thread daily_kickWatch }
 }end
 
 //=========================================================================
@@ -434,6 +445,7 @@ daily_onStat local.p local.stat local.amt:{
 daily_onXp local.p local.label:{
 	if( level.coop_dly_on != 1 ){ end }
 	if( local.p == NULL || local.label == NIL ){ end }
+	if( local.label == "MG Gunner" ){ local.p.coop_dlyGunnerMap = level.coop_mapname }	// m_turngun: the gunner first
 	waitthread daily_fire local.p ( "x:" + local.label ) 1
 }end
 
@@ -535,6 +547,41 @@ daily_onKill local.victim local.killer local.wid local.fac:{
 	local.k = waitthread daily_slot "m_quickdraw"
 	if( local.k != NIL && local.cls == "pistol" && local.killer.coop_dlyDrawT != NIL ){
 		if( ( local.t - local.killer.coop_dlyDrawT ) <= 2 ){ waitthread daily_add local.killer local.k 1 }
+	}
+	// PHASE 2 (engine exports, game.dll v1.10.63): coop_braced (N9, player.cpp brace envelope >= 0.5), coop_mgCookT (N9,
+	// weapon.cpp carried-MG cook-off time), coop_onTurret (N10, Player::EnterTurret / ExitTurret), coop_kickBoomT (N8,
+	// Projectile::Explode of a grenade this player kicked: its blast is his)
+	local.k = waitthread daily_slot "m_braced25"
+	if( local.k != NIL && local.killer.coop_braced == 1 ){ waitthread daily_add local.killer local.k 1 }
+	local.k = waitthread daily_slot "h_coolbarrel"
+	if( local.k != NIL && local.killer.coop_braced == 1 && local.cls == "mg" ){
+		if( local.killer.coop_dlyCoolMap != level.coop_mapname ){
+			local.killer.coop_dlyCoolMap = level.coop_mapname
+			local.killer.coop_dlyCoolRun = 0
+			local.killer.coop_dlyCoolSeen = local.killer.coop_mgCookT
+		}
+		// a cook-off since the last braced MG kill restarts the run
+		if( local.killer.coop_mgCookT != NIL && local.killer.coop_mgCookT != local.killer.coop_dlyCoolSeen ){
+			local.killer.coop_dlyCoolSeen = local.killer.coop_mgCookT
+			local.killer.coop_dlyCoolRun = 0
+		}
+		local.killer.coop_dlyCoolRun++
+		waitthread daily_add local.killer local.k local.killer.coop_dlyCoolRun 1
+	}
+	local.k = waitthread daily_slot "m_nest25"
+	if( local.k != NIL && local.killer.coop_onTurret == 1 ){ waitthread daily_add local.killer local.k 1 }
+	local.k = waitthread daily_slot "m_turngun"
+	if( local.k != NIL && local.killer.coop_onTurret == 1 && local.killer.coop_dlyGunnerMap == level.coop_mapname ){
+		if( local.killer.coop_dlyTurnMap != level.coop_mapname ){
+			local.killer.coop_dlyTurnMap = level.coop_mapname
+			local.killer.coop_dlyTurnK = 0
+		}
+		local.killer.coop_dlyTurnK++
+		waitthread daily_add local.killer local.k local.killer.coop_dlyTurnK 1
+	}
+	local.k = waitthread daily_slot "h_special"
+	if( local.k != NIL && local.killer.coop_kickBoomT != NIL && local.victim.fact != NIL && local.victim.fact != NULL ){
+		if( local.victim.fact.meansofdeath == 14 && ( local.t - local.killer.coop_kickBoomT ) < 0.5 ){ waitthread daily_add local.killer local.k 1 }
 	}
 	// h_laststand: kills during THIS down (zeroed on entering it)
 	if( local.killer.flags["coop_dbno_active"] == 1 ){
@@ -687,6 +734,32 @@ daily_onOfficer local.officer local.killer:{
 	}
 	local.k = waitthread daily_slot "h_coldsteel"
 	if( local.k != NIL && local.officer.fact.meansofdeath == 26 ){ waitthread daily_add local.killer local.k 1 }
+}end
+
+// N8 - m_kick5: player.cpp counts kicks of enemy grenades in the player var coop_nadeKicks; credit the increase
+daily_kickWatch:{
+	if( level.coop_dlyKickRun == 1 ){ end }
+	level.coop_dlyKickRun = 1
+	while( level.coop_dly_on == 1 ){
+		local.k = waitthread daily_slot "m_kick5"
+		if( local.k == NIL ){ break }
+		if( $player != NULL && $player != NIL ){
+			for( local.i = 1; local.i <= $player.size; local.i++ ){
+				local.p = $player[local.i]
+				if( local.p == NULL ){ continue }
+				local.v = local.p.coop_nadeKicks
+				if( local.v == NIL ){ continue }
+				local.s = local.p.coop_dlyKickSeen
+				if( local.s == NIL ){ local.s = 0 }
+				if( local.v > local.s ){
+					local.p.coop_dlyKickSeen = local.v
+					waitthread daily_add local.p local.k ( local.v - local.s )
+				}
+			}
+		}
+		wait 0.5
+	}
+	level.coop_dlyKickRun = 0
 }end
 
 // N11 - alarm.scr::alm_deactivate
@@ -925,8 +998,20 @@ daily_lobbyShow local.p:{
 	}
 }end
 
+// the client draws these virtual huddraw slots aspect-correct (cgame CG_HudAspectSlot, v1.10.63): the toast and the
+// progress popup always, the lobby panel's slots in the lobby only (mission-time tenants of 156-175 keep the old path)
+daily_aspect local.p local.lobby:{
+	if( local.p == NULL ){ end }
+	local.v = "76-78,84-87"
+	if( local.lobby == 1 ){ local.v = "76-78,84-87,156-175" }
+	if( local.p.flags["coop_dlyAspMap"] == ( level.coop_mapname + local.v ) ){ end }
+	local.p.flags["coop_dlyAspMap"] = level.coop_mapname + local.v
+	local.p stufftext ( "set coop_hudAspect " + local.v )
+}end
+
 daily_lobbyDraw local.p:{
 	if( local.p == NULL ){ end }
+	waitthread daily_aspect local.p 1
 	local.x = 0 - 250
 	local.y = 200		// bottom at 444: clear of the lobbyui buttons (y 447) at 4:3, and well under the briefing (pixel-sized, top right)
 	waitthread coop_mod/hudresend.scr::claim local.p 156 173
@@ -1035,6 +1120,7 @@ daily_lobbyClear local.p:{
 daily_lobbyHide local.p:{
 	if( local.p == NULL ){ end }
 	waitthread daily_lobbyClear local.p
+	waitthread daily_aspect local.p 0
 }end
 
 //=========================================================================
@@ -1091,6 +1177,10 @@ daily_mpLoad local.p:{
 	local.p.flags["coop_dly_id"] = local.id
 	local.p.flags["coop_dly_ok"] = 1
 	local.p.flags["coop_dly_mpLoading"] = NIL
+	if( getcvar "coop_dailyDebug" == "1" ){
+		local.dt = waitthread daily_tail local.p
+		println ( "^~^~^ DAILY mpload cl=" + local.p.entnum + " id=" + local.id + " " + local.dt )
+	}
 }end
 
 daily_mpSave local.p:{
