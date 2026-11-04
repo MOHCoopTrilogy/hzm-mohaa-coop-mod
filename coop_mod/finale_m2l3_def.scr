@@ -642,7 +642,7 @@ def_sn_setup:{
 	level.def_snSet = 1
 	level.coop_asnLoaded = 1
 	level.coop_asnMaxdist = 5000	//[v1.10.49] the perches are on the grey facility, 3000-4500 u from the line
-	level.coop_asnTakenR = 130	//[v1.10.62] the four west-arm perches are 144-255 u apart (alarmsnipers' 350 u rule let only one of them be used)
+	level.coop_asnTakenR = 100	//[v1.10.62] the four west-arm perches are 104-255 u apart (alarmsnipers' 350 u rule let only one of them be used)
 	level.coop_asnPickRange = 5200	//[v1.10.62] ... so the top-up picker must look that far too (its 2300 u default refused every perch: no roof sniper was ever topped up)
 	level.coop_asnCornerTol = 6	//[v1.10.56] the four nearest roofs (fd_sn 1-4, the west arm) are pitched: corners +-3.5 u off the centre, refused at the old 3 u
 	level.coop_asnEntFloorOk = 1	//[v1.10.49] ... and that facility is made of static brush entities (alarmsnipers' world-only floor test refused it)
@@ -2343,7 +2343,62 @@ def_roofmg:{
 	level.def_rmgEnt[level.def_rmgN + 20] = local.spot
 	waitthread def_log ( "ROOF MG nest " + level.def_rmgN + " spot=" + local.i + " at " + local.gnd + " yaw=" + local.yaw )
 	waitthread coop_mod/feed.scr::feed_all 0 "def_roofmg" "An MG42 has opened up from a rooftop"
+	thread def_roofmg_fire local.mg local.turret level.def_rmgN
 }end 1
+
+// [v1.10.62] the roof nest's fire control. The LOS test showed a manned roof MG42 with a clear view of the line (gunner cansee 8 of 9)
+// that NEVER fired (barrel heat 0 for the whole hold): the stock turret AI does not engage at 3000-4700 u. Same recipe as the MG42
+// teams that do fire (reinf_mg.scr::rmg_fire): targettype none, a script_origin aim point on the chest of the nearest player the gun
+// has a traced line to, a 0.7 s settle on a new target, 0.6-1.1 s bursts, a pause, the barrel cap (45). In the blizzard nobody past
+// 0.828 of the fog distance is engaged (the engine's own AI sight rule, finale_m2l3_wx.scr).
+def_roofmg_fire local.mg local.gun local.k:{
+	local.t = spawn script_origin
+	local.foc = NIL
+	local.since = 0
+	local.nb = 0
+	while( level.def_running == 1 && local.mg != NULL && local.gun != NULL && isAlive local.mg ){
+		wait 0.4
+		if( local.mg == NULL || local.gun == NULL || !( isAlive local.mg ) ){ break }
+		local.best = NIL
+		local.bd = 999999
+		local.q = local.gun.origin + ( 0 0 4 )
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( !( waitthread coop_mod/reinf_mg.scr::rmg_pl local.p ) ){ continue }
+			local.d = vector_length ( local.p.origin - local.gun.origin )
+			if( local.d > 5200 ){ continue }
+			if( level.fw_storm == 1 && $world.farplane > 0 && local.d > ( $world.farplane * 0.828 ) ){ continue }
+			local.tr = traced local.q ( local.p.origin + ( 0 0 38 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 270337
+			if( ( local.tr["fraction"] * local.d ) < ( local.d - 90 ) ){ continue }
+			if( local.d < local.bd ){ local.bd = local.d; local.best = local.p }
+		}
+		local.gun targettype "none"
+		if( local.best == NIL ){ local.foc = NIL; continue }
+		if( local.foc != local.best ){ local.foc = local.best; local.since = level.time + 0.7 }
+		local.t.origin = waitthread coop_mod/reinf_mg.scr::rmg_aimpt local.best
+		local.gun setAimTarget local.t
+		if( level.time < local.since ){ continue }
+		local.len = 0.6 + ( randomfloat 0.5 )
+		local.gun startFiring
+		local.b0 = level.time
+		while( ( level.time - local.b0 ) < local.len ){
+			wait 0.1
+			if( local.mg == NULL || local.gun == NULL || !( isAlive local.mg ) ){ break }
+			if( !( waitthread coop_mod/reinf_mg.scr::rmg_pl local.best ) ){ break }
+			local.t.origin = waitthread coop_mod/reinf_mg.scr::rmg_aimpt local.best
+			local.ht = local.gun.coopheat
+			if( local.ht != NIL && local.ht >= 45 ){ break }
+		}
+		if( local.gun != NULL ){ local.gun stopFiring }
+		local.nb++
+		if( local.nb == 1 || ( local.nb - ( int( local.nb / 10 ) * 10 ) ) == 0 ){
+			waitthread def_log ( "ROOF MG nest " + local.k + " burst " + local.nb + " at " + local.best.netname + " d=" + int( local.bd ) + " heat=" + local.gun.coopheat )
+		}
+		wait ( 1.2 + ( randomfloat 1.2 ) )
+	}
+	if( local.gun != NULL ){ local.gun stopFiring }
+	if( local.t != NULL ){ local.t remove }
+}end
 
 // ---- MG42 teams: the shipped reinf_mg.scr team (gunner, assistant, spotter), from a hidden entry, covering a living player's position ----
 // TEST (coop_finDump 1): positions of the halftrack, the MG42 teams and the snipers every 4 s, each with its height over a world trace floor, for the visual checks
@@ -2963,11 +3018,28 @@ def_lostest:{
 	local.p nodamage
 	local.t0 = level.time
 	thread def_lostest_heat
+	// coop_finLosAll 1: a probe sniper on EVERY free roof perch for the first sweep (removed after it), so one run proves each perch
+	local.npr = 0
+	if( getcvar( "coop_finLosAll" ) == "1" ){
+		for( local.i = 1; local.i <= level.fd_sn_nr; local.i++ ){
+			if( level.coop_asnBad[local.i] == 1 || ( waitthread coop_mod/alarmsnipers.scr::asn_taken local.i ) == 1 ){ continue }
+			local.s = waitthread coop_mod/alarmsnipers.scr::asn_spawn local.i
+			if( local.s == NIL || local.s == NULL ){ waitthread def_log ( "LOS probe: spot " + local.i + " refused by asn_spawn" ); continue }
+			local.npr++
+			local.prb[local.npr] = local.s
+			waitthread def_log ( "LOS probe sniper spot=" + local.i + " at=" + local.s.origin )
+		}
+	}
 	for( local.sw = 1; local.sw <= 3 && level.def_running == 1; local.sw++ ){
 		local.at = 60
 		if( local.sw == 2 ){ local.at = 150 }
 		if( local.sw == 3 ){ local.at = 240 }
 		while( level.def_running == 1 && ( level.time - local.t0 ) < local.at ){ wait 1 }
+		// the third sweep is the after-the-storm one: wait for the blizzard to lift (finale_m2l3_wx.scr level.fw_storm), up to 285 s in
+		if( local.sw == 3 ){
+			while( level.def_running == 1 && level.fw_storm == 1 && ( level.time - local.t0 ) < 285 ){ wait 1 }
+			wait 3
+		}
 		if( level.def_running != 1 ){ break }
 		// the shooters
 		local.n = 0
@@ -3042,7 +3114,9 @@ def_lostest:{
 					// weapon in hand, so canshoot is always 0 for him): the gun's own line from its pivot to the player's chest or head
 					local.tg = local.tur[local.j]
 					if( local.tg != NIL && local.tg != NULL ){
-						if( ( sighttrace ( local.tg.origin + ( 0 0 4 ) ) ( local.p.origin + ( 0 0 40 ) ) ) == 1 || ( sighttrace ( local.tg.origin + ( 0 0 4 ) ) ( local.p.origin + ( 0 0 76 ) ) ) == 1 ){ local.gl[local.j]++ }
+						local.gtr = traced ( local.tg.origin + ( 0 0 4 ) ) ( local.p.origin + ( 0 0 38 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 270337
+						local.gd = vector_length ( local.p.origin - local.tg.origin )
+						if( ( local.gtr["fraction"] * local.gd ) >= ( local.gd - 90 ) ){ local.gl[local.j]++ }
 					}
 				}
 			}
@@ -3069,6 +3143,21 @@ def_lostest:{
 				local.e1 = level.fd_zone_pos + ( 0 0 40 )
 				local.hit = trace local.e0 local.e1 1
 				waitthread def_log ( "LOS   trace " + local.kind[local.j] + " eye=" + local.e0 + " -> zone stops at " + local.hit + " (" + int( vector_length ( local.hit - local.e0 ) ) + " of " + int( vector_length ( local.e1 - local.e0 ) ) + ") farplane=" + $world.farplane )
+			}
+		}
+		if( local.sw == 1 ){
+			for( local.i = 1; local.i <= local.npr; local.i++ ){
+				if( local.prb[local.i] != NULL && local.prb[local.i] != NIL ){ local.prb[local.i] remove }
+			}
+		}
+		// after the first sweep: remove one roof sniper, so the run shows the top-up replacing him
+		if( local.sw == 1 && level.coop_asnN2 != NIL ){
+			for( local.i = 1; local.i <= level.coop_asnN2; local.i++ ){
+				local.a = level.coop_asnAct[local.i]
+				if( local.a == NULL || local.a == NIL || !( isAlive local.a ) ){ continue }
+				waitthread def_log ( "LOS test: removed roof sniper at " + local.a.origin + " (top-up check)" )
+				local.a remove
+				break
 			}
 		}
 	}
