@@ -1,0 +1,135 @@
+//=========================================================================
+// coop_selftest_daily.scr - Daily Orders self-test  [v1.10.63]. Started ONLY by daily.scr::daily_init with coop_dev 1 and
+// coop_dlySelftest set. Drives each pillar through the SAME call its real site makes, and kills spawned Germans through
+// the real kill path (pain hit, then the kill, credited to the player by the engine's own fact):
+//   phase 1  revives (chal_revive, dbno.scr's call) / ammo crate (chal_bump ammoboxuse, ammobox.scr's call) /
+//            objectives (chal_primary_done, global/objectives.scr's call) / DBNO (kills while flagged downed) /
+//            officers (a head-shot officer through chal_officer_killed). Then one more revive (must NOT pay twice),
+//            then coop_dlySelftest 2 and a real mission complete (debrief + next map).
+//   phase 2  the next map: print what loaded (persistence across the map change) and try to pay again (must not).
+// Use coop_dlyForceIds "e_revive4,e_ammo8,e_obj6,m_downed3,h_capbadge" for full coverage. Lines: ^~^~^ DAILYST ...
+//=========================================================================
+
+main:{
+	local.phase = int( getcvar "coop_dlySelftest" )
+	println ( "^~^~^ DAILYST start phase=" + local.phase + " map=" + level.coop_mapname )
+	local.p = NULL
+	for( local.t = 0; local.t < 480; local.t++ ){
+		if( $player != NULL && $player != NIL && $player.size >= 1 ){
+			if( $player[1] != NULL && ( local.phase == 2 || $player[1].flags["coop_isActive"] == 1 ) ){
+				local.p = $player[1]
+				break
+			}
+		}
+		wait 0.5
+	}
+	if( local.p == NULL ){
+		println "^~^~^ DAILYST FAIL no active player"
+		end
+	}
+	local.p nodamage
+	local.p notarget
+	// time for the harness's screenshots to catch up (its client commands burst after the join)
+	local.lead = int( getcvar "coop_dlySelftestLead" )
+	if( local.lead < 3 ){ local.lead = 3 }
+	wait local.lead
+	if( local.p == NULL ){ end }
+	waitthread coop_mod/daily.scr::daily_ensure local.p
+	waitthread st_state local.p "begin"
+	if( local.phase == 2 ){
+		thread coop_mod/challenges.scr::chal_revive local.p
+		wait 2
+		waitthread st_state local.p "p2_after_repay"
+		setcvar "coop_dlySelftest" "0"
+		println "^~^~^ DAILYST done phase=2"
+		end
+	}
+
+	// revives
+	for( local.i = 0; local.i < 4; local.i++ ){
+		thread coop_mod/challenges.scr::chal_revive local.p
+		wait 0.3
+	}
+	wait 1
+	waitthread st_state local.p "revives"
+	wait 5
+	// ammo crate
+	for( local.i = 0; local.i < 8; local.i++ ){
+		thread coop_mod/challenges.scr::chal_bump local.p "ammoboxuse" 1
+		wait 0.2
+	}
+	wait 1
+	waitthread st_state local.p "ammo"
+	wait 5
+	// objectives (indices no campaign feat uses)
+	for( local.i = 21; local.i < 27; local.i++ ){
+		thread coop_mod/challenges.scr::chal_primary_done local.i
+		wait 0.3
+	}
+	wait 1
+	waitthread st_state local.p "objectives"
+	wait 5
+	// DBNO: three kills while downed (the flag dbno.scr sets)
+	local.p.flags["coop_dbno_active"] = 1
+	for( local.i = 0; local.i < 3; local.i++ ){
+		waitthread st_kill local.p 0 18
+	}
+	local.p.flags["coop_dbno_active"] = NIL
+	wait 1
+	waitthread st_state local.p "dbno"
+	wait 5
+	// officers: a head shot, reported the way officer.scr::coop_officer_death_monitor does
+	local.a = waitthread st_kill local.p 0 18
+	if( local.a != NULL && local.a != NIL ){ thread coop_mod/challenges.scr::chal_officer_killed local.a }
+	wait 2
+	waitthread st_state local.p "officer"
+	// a sixth revive must not pay again
+	thread coop_mod/challenges.scr::chal_revive local.p
+	wait 2
+	waitthread st_state local.p "repay"
+	wait 6
+	setcvar "coop_dlySelftest" "2"
+	println "^~^~^ DAILYST mission complete"
+	thread coop_mod/missioncomplete.scr::main "m1l2b" 0 0
+}end
+
+st_state local.p local.tag:{
+	if( local.p == NULL ){ end }
+	local.s = ""
+	for( local.k = 0; local.k < 5; local.k++ ){
+		local.i = level.coop_dly_slot[local.k]
+		local.pr = waitthread coop_mod/daily.scr::daily_prog local.p local.k
+		local.s = local.s + " " + level.coop_dlyId[local.i] + "=" + local.pr + "/" + level.coop_dlyTgt[local.i]
+	}
+	local.b = local.p.flags["coop_chalP_dlyB"]
+	local.c = local.p.flags["coop_chalP_dlyC"]
+	local.x = local.p.flags["coop_xp_b_daily"]
+	if( local.b == NIL ){ local.b = 0 }
+	if( local.c == NIL ){ local.c = 0 }
+	if( local.x == NIL ){ local.x = 0 }
+	local.tt = local.p.flags["coop_xp_total"]
+	if( local.tt == NIL ){ local.tt = 0 }
+	println ( "^~^~^ DAILYST " + local.tag + local.s + " bonusDay=" + local.b + " lifetime=" + local.c + " dailyXP=" + local.x + " total=" + local.tt )
+}end
+
+// spawn a German in front of the player and kill him: a 1-point pain hit first (it writes victim.fact with this
+// location and means of death), then the kill. loc 0 = head. Returns the corpse.
+st_kill local.p local.loc local.mod:{
+	local.mdl = exec coop_mod/officer.scr::coop_model_for "infantry"
+	local.yaw = local.p.angles[1]
+	local.fwd = angles_toforward ( 0 local.yaw 0 )
+	local.a = spawn local.mdl
+	if( local.a == NULL || local.a == NIL ){
+		println "^~^~^ DAILYST spawn failed"
+		end
+	}
+	local.a.origin = local.p.origin + ( local.fwd * 160 )
+	wait 1
+	if( local.a == NULL ){ end }
+	local.a damage local.p 1 local.p local.a.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 local.mod local.loc
+	wait 0.4
+	if( local.a == NULL ){ end }
+	local.a damage local.p 99999 local.p local.a.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 local.mod local.loc
+	wait 1
+	end local.a
+}end
