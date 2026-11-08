@@ -10083,3 +10083,195 @@ coop_skin_welrod_camo_desert_2
 		rgbGen lightingSpherical
 	}
 }
+
+coop_skin_thompson50_gold_1
+{
+	qer_editorimage textures/models/weapons/thompson/s93_thompson.tga
+	{
+		map textures/models/weapons/Thompson/S93_Thompson.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_thompson50_gold_0
+{
+	qer_editorimage textures/models/weapons/thompson/clip50.tga
+	{
+		map textures/models/weapons/Thompson/clip50.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_thompson50_chrome_1
+{
+	qer_editorimage textures/models/weapons/thompson/s93_thompson.tga
+	{
+		map textures/models/weapons/Thompson/S93_Thompson.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_thompson50_chrome_0
+{
+	qer_editorimage textures/models/weapons/thompson/clip50.tga
+	{
+		map textures/models/weapons/Thompson/clip50.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_thompson50_blued_1
+{
+	qer_editorimage textures/models/weapons/thompson/s93_thompson.tga
+	{
+		map textures/models/weapons/Thompson/S93_Thompson.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_thompson50_blued_0
+{
+	qer_editorimage textures/models/weapons/thompson/clip50.tga
+	{
+		map textures/models/weapons/Thompson/clip50.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_thompson50_bloody_1
+{
+	qer_editorimage textures/coop_skins/thompson50/s93_thompson_bloody.jpg
+	{
+		map textures/coop_skins/thompson50/s93_thompson_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_bloody_0
+{
+	qer_editorimage textures/coop_skins/thompson50/clip50_bloody.jpg
+	{
+		map textures/coop_skins/thompson50/clip50_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/thompson50/s93_thompson_camo_woodland.jpg
+	{
+		map textures/coop_skins/thompson50/s93_thompson_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/thompson50/clip50_camo_woodland.jpg
+	{
+		map textures/coop_skins/thompson50/clip50_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/thompson50/s93_thompson_camo_winter.jpg
+	{
+		map textures/coop_skins/thompson50/s93_thompson_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/thompson50/clip50_camo_winter.jpg
+	{
+		map textures/coop_skins/thompson50/clip50_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/thompson50/s93_thompson_camo_desert.jpg
+	{
+		map textures/coop_skins/thompson50/s93_thompson_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_thompson50_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/thompson50/clip50_camo_desert.jpg
+	{
+		map textures/coop_skins/thompson50/clip50_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
