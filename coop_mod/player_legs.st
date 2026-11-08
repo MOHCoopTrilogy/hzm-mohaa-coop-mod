@@ -2696,6 +2696,7 @@ state COVER_WALL
 
 	states
 	{
+		COVER_WALL_THROW : COOP_COVER_THROW // [coverlook2] a grenade thrown from cover
 		COVER_WALL_FIRE : COOP_BLINDFIRE
 
 		// [cover v3] aiming = a plain standing aim, popped out past the corner by pmove
@@ -2785,6 +2786,56 @@ state COVER_WALL_MOVE_R
 	}
 }
 
+////////////////////////////////////////////////////////////////
+// HZM coop [coverlook2, user v1.10.63] THROW FROM COVER. COOP_COVER_THROW = a grenade throw was asked for in cover
+// (quick grenade, or fire with a grenade in hand). At a wall edge the AI corner throw leans round the open side; mid-
+// wall the overhand throw goes out from the wall; low cover (COVER_LOW_THROW) turns to face the cover and throws over
+// the top. The engine (Player::TickCoopCoverThrow) releases the grenade from the hand at its peak and clears the
+// request, so ANIMDONE returns to the hold (the request is gone by then - no re-entry loop).
+////////////////////////////////////////////////////////////////
+state COVER_WALL_THROW
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_cover_throw_r	: COOP_COVER_ATEDGE COOP_COVER_OPENRIGHT
+		coop_cover_throw_l	: COOP_COVER_ATEDGE
+		coop_cover_throw_mid	: default
+	}
+
+	states
+	{
+		STAND : !COOP_COVER
+		COVER_WALL : ANIMDONE_LEGS
+		FALL : FALLING
+	}
+}
+
+state COVER_LOW_THROW
+{
+	entrycommands
+	{
+		modheight "duck"
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_cover_throw_low : default
+	}
+
+	states
+	{
+		CROUCH_IDLE : !COOP_COVER_LOW
+		COVER_LOW : ANIMDONE_LEGS
+		FALL_DUCKED : FALLING
+	}
+}
+
 state COVER_WALL_FIRE
 {
 	entrycommands
@@ -2839,6 +2890,8 @@ state COVER_LOW
 		// shoot over the obstacle (user: "increase their height when you aim over shoulder").
 		// Must sit above the blindfire row: while peeked, fire is AIMED (torso dispatch).
 		COVER_LOW_PEEK : COOP_COVER_PEEK
+
+		COVER_LOW_THROW : COOP_COVER_THROW // [coverlook2] over the top
 
 		COVER_LOW_FIRE : COOP_BLINDFIRE
 
