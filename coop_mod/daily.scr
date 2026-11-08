@@ -252,7 +252,16 @@ daily_add local.p local.k local.amt local.max:{
 	if( local.p.flags["coop_dly_ok"] != 1 ){ end }
 	local.i = level.coop_dly_slot[local.k]
 	local.tgt = level.coop_dlyTgt[local.i]
-	local.old = waitthread daily_prog local.p local.k
+	//[v1.10.64] ATOMIC read-modify-write: no waitthread between reading the stored value and writing the new one. Several
+	//kills in one frame (an MG burst) run their hooks as separate threads; with daily_prog called here two of them read the
+	//same old value and one increment was lost (mg1 run: three kills, e_mg30 1, 1, 2).
+	local.old = 0
+	local.v = local.p.flags["coop_chalP_dly" + local.k]
+	if( local.v != NIL ){
+		local.v = int( local.v )
+		local.dd = int( local.v / 1000 )
+		if( local.dd == level.coop_dly_day ){ local.old = local.v - ( local.dd * 1000 ) }
+	}
 	if( local.old >= local.tgt ){ end }
 	if( local.max == 1 ){
 		if( local.amt <= local.old ){ end }
@@ -302,6 +311,20 @@ daily_grant local.p local.k:{
 	}
 	waitthread daily_bonusCheck local.p
 	thread daily_saveSoon local.p 1
+	// TEST (coop_dev 1, coop_dlyQuitAfterGrant 1): quit the server 1 s after a grant - proves the shutdown flush (v1.10.64)
+	if( getcvar "coop_dev" == "1" && getcvar "coop_dlyQuitAfterGrant" == "1" ){ thread daily_testQuit local.p }
+}end
+
+daily_testQuit local.p:{
+	setcvar "coop_dlyQuitAfterGrant" "0"
+	wait 1
+	if( local.p == NULL ){ end }
+	// XP earned inside the MP flush throttle (xp.scr writes the file at most every 30 s): only the session cvar holds it
+	level.coop_xp_mpLastFlush = level.time
+	waitthread coop_mod/xp.scr::xp_award_mp local.p 7 "daily" "Test"
+	if( local.p == NULL ){ end }
+	println ( "^~^~^ DAILY testquit cl=" + local.p.entnum + " id=" + local.p.flags["coop_xp_id"] + " xp=" + local.p.flags["coop_xp_total"] )
+	stuffsrv "quit"
 }end
 
 // the bonus: every order this mode can do is complete, paid once per day (dlyB = day)
@@ -583,6 +606,8 @@ daily_onKill local.victim local.killer local.wid local.fac:{
 	if( local.k != NIL && local.killer.coop_kickBoomT != NIL && local.victim.fact != NIL && local.victim.fact != NULL ){
 		if( local.victim.fact.meansofdeath == 14 && ( local.t - local.killer.coop_kickBoomT ) < 0.5 ){ waitthread daily_add local.killer local.k 1 }
 	}
+	//[v1.10.64] a kill on a mounted MG42 / .30 cal is an MG kill too (Base of Fire): the held-weapon id is empty on a turret
+	if( local.killer.coop_onTurret == 1 && local.cls != "mg" ){ waitthread daily_fire local.killer "c:mg" 1 }
 	// h_laststand: kills during THIS down (zeroed on entering it)
 	if( local.killer.flags["coop_dbno_active"] == 1 ){
 		if( local.killer.coop_dlyDownK == NIL ){ local.killer.coop_dlyDownK = 0 }
@@ -1217,12 +1242,12 @@ daily_mpSave local.p:{
 	println ( "^~^~^ DAILY mpsave cl=" + local.p.entnum + " " + local.dt )
 }end
 
-// MP: progress is written at most every 20 s per player (a busy PvP server must not write a file per kill)
+// MP: progress is written at most every 5 s per player (v1.10.64: was 20; the engine also flushes the session cvars on quit) (a busy PvP server must not write a file per kill)
 daily_mpSaveSoon local.p:{
 	if( local.p == NULL ){ end }
 	if( local.p.flags["coop_dly_mpSaveQ"] == 1 ){ end }
 	local.p.flags["coop_dly_mpSaveQ"] = 1
-	wait 20
+	wait 5
 	if( local.p == NULL ){ end }
 	local.p.flags["coop_dly_mpSaveQ"] = NIL
 	waitthread daily_mpSave local.p

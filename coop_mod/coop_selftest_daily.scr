@@ -36,6 +36,14 @@ main:{
 	if( local.p == NULL ){ end }
 	waitthread coop_mod/daily.scr::daily_ensure local.p
 	waitthread st_state local.p "begin"
+	if( local.phase == 5 ){
+		waitthread st_mg local.p
+		end
+	}
+	if( local.phase == 4 ){
+		waitthread st_burst local.p
+		end
+	}
 	if( local.phase == 3 ){
 		waitthread st_phase2 local.p
 		end
@@ -186,4 +194,132 @@ st_phase2 local.p:{
 	waitthread st_state local.p "braced_scripted"
 	setcvar "coop_dlySelftest" "0"
 	println "^~^~^ DAILYST done phase=3"
+}end
+
+// phase 4 = bug-10495: EIGHT challenges completed in ONE frame on a record with a big unlock set (600 extra tokens).
+// The server frame is measured by the exe's lag probe (sv_lagProbe 1 -> ^~^~^ SVFRAME worst=...). The unlock set and
+// the eight challenges' progress are restored afterwards (in memory and on disk) so the profile is left as it was.
+st_burst local.p:{
+	local.u0 = local.p.flags["coop_chal_unlocks"]
+	if( local.u0 == NIL ){ local.u0 = "" }
+	local.big = local.u0
+	for( local.i = 0; local.i < 600; local.i++ ){
+		if( local.big == "" ){ local.big = "zz_burst_pad_" + local.i } else { local.big = local.big + "|zz_burst_pad_" + local.i }
+	}
+	local.p.flags["coop_chal_unlocks"] = local.big
+	// eight not-yet-done challenges that pay a reward
+	local.n = 0
+	for( local.i = 0; local.i < level.coop_chal_count && local.n < 8; local.i++ ){
+		local.cid = level.coop_chal_id[local.i]
+		local.rw = level.coop_chal_reward[local.i]
+		if( local.p.flags["coop_chalD_" + local.cid] != 1 && local.rw != NIL && local.rw != "" ){
+			local.pick[local.n] = local.i
+			local.n++
+		}
+	}
+	println ( "^~^~^ GRANTBURST picked=" + local.n + " unlockChars=" + local.big.size )
+	wait 2
+	println ( "^~^~^ GRANTBURST go t=" + level.time )
+	for( local.j = 0; local.j < local.n; local.j++ ){
+		local.i = local.pick[local.j]
+		waitthread coop_mod/challenges.scr::chal_apply local.p local.i level.coop_chal_target[local.i]
+	}
+	println ( "^~^~^ GRANTBURST same-frame part done t=" + level.time )
+	wait 8
+	println ( "^~^~^ GRANTBURST settled t=" + level.time )
+	// restore
+	for( local.j = 0; local.j < local.n; local.j++ ){
+		local.cid = level.coop_chal_id[local.pick[local.j]]
+		local.p.flags["coop_chalD_" + local.cid] = NIL
+		local.p.flags["coop_chalP_" + local.cid] = NIL
+	}
+	local.p.flags["coop_chal_unlocks"] = local.u0
+	local.id = local.p.flags["coop_chal_id"]
+	if( local.id != NIL ){
+		setcvar ( "coop_unlocks_" + local.id ) local.u0
+		fs_write_content ( "coop_mod/save/unlocks_" + local.id + ".dat" ) local.u0
+	}
+	waitthread coop_mod/challenges.scr::chal_save_player local.p
+	setcvar "coop_dlySelftest" "0"
+	println "^~^~^ DAILYST done phase=4"
+}end
+
+// phase 5 = REAL mounted-MG and carried-MG play (coop_dlyForceIds "m_nest25,m_turngun,h_coolbarrel,e_mg30,m_braced25").
+// The harness pad holds the trigger in two windows; this script only sets the scene:
+//  A) an emplaced MG42 in front of the player, mounted through the turret's own use path (doUse = pressing USE on it:
+//     TurretGun::TurretUsed -> P_TurretUsed -> Player::EnterTurret, which publishes coop_onTurret), Germans downrange.
+//  B) a carried MG42 (mg42portable): Germans downrange, the trigger held long enough to COOK OFF (weapon.cpp publishes
+//     coop_mgCookT), then one more German - the Cool Barrel run must restart after the cook-off.
+// Brace cannot be produced by a harness; for (B) coop_braced is set by the script (the engine export itself is proven
+// to exist in phase 3). Lines: ^~^~^ DAILYST mg ...
+st_mg local.p:{
+	local.yaw = local.p.angles[1]
+	local.fwd = angles_toforward ( 0 local.yaw 0 )
+	local.ng = spawn "models/statweapons/mg42_gun.tik"
+	local.ng.origin = local.p.origin + ( local.fwd * 34 ) + ( 0 0 42 )
+	local.ng.angles = ( 0 local.yaw 0 )
+	local.ng startyaw local.yaw
+	wait 1
+	// recoil climbs the view into the sky within a burst: hold the aim level (a player would pull down)
+	thread st_holdaim local.p local.yaw
+	local.ng doUse local.p
+	wait 1
+	local.e1 = local.p.coop_onTurret
+	if( local.e1 == NIL ){ local.e1 = "NIL" }
+	println ( "^~^~^ DAILYST mg mounted onTurret=" + local.e1 + " t=" + level.time )
+	// "Turn the Gun" needs an MG gunner killed first this mission (the MG Gunner award); set the stamp it leaves
+	local.p.coop_dlyGunnerMap = level.coop_mapname
+	for( local.n = 0; local.n < 3; local.n++ ){
+		waitthread st_downrange local.p local.fwd 230 4
+		wait 7
+		waitthread st_state local.p ( "turret" + local.n )
+	}
+	local.ng doUse local.p
+	wait 1
+	local.e1 = local.p.coop_onTurret
+	if( local.e1 == NIL ){ local.e1 = "NIL" }
+	println ( "^~^~^ DAILYST mg dismounted onTurret=" + local.e1 + " t=" + level.time )
+	local.ng remove
+	// B) carried MG42
+	local.p give "models/weapons/mg42portable.tik"
+	wait 0.5
+	local.p use "MG42"
+	local.p.coop_braced = 1
+	setcvar "coop_fireDebug" "1"
+	for( local.n = 0; local.n < 8; local.n++ ){
+		waitthread st_downrange local.p local.fwd 200 3
+		wait 6
+		local.ck = local.p.coop_mgCookT
+		if( local.ck == NIL ){ local.ck = "NIL" }
+		local.rn = local.p.coop_dlyCoolRun
+		if( local.rn == NIL ){ local.rn = "NIL" }
+		println ( "^~^~^ DAILYST mg carried n=" + local.n + " cookT=" + local.ck + " coolRun=" + local.rn + " t=" + level.time )
+		waitthread st_state local.p ( "carried" + local.n )
+	}
+	setcvar "coop_fireDebug" "0"
+	setcvar "coop_dlySelftest" "0"
+	level.coop_stHold = 0
+	println "^~^~^ DAILYST done phase=5"
+}end
+
+// <n> Germans <dist> u in front of the player, side by side (they are left to the player's gun)
+st_downrange local.p local.fwd local.dist local.n:{
+	local.rt = angles_toleft ( 0 local.p.angles[1] 0 )
+	for( local.i = 0; local.i < local.n; local.i++ ){
+		local.mdl = exec coop_mod/officer.scr::coop_model_for "infantry"
+		local.a = spawn local.mdl
+		local.off = ( local.i * 40 ) - ( local.n * 20 )
+		local.a.origin = local.p.origin + ( local.fwd * local.dist ) + ( local.rt * local.off )
+		local.y2 = local.p.angles[1] + 180
+		local.a.angles = ( 0 local.y2 0 )
+		local.a.health = 40
+	}
+}end
+
+st_holdaim local.p local.yaw:{
+	level.coop_stHold = 1
+	while( level.coop_stHold == 1 && local.p != NULL ){
+		local.p.viewangles = ( 0 local.yaw 0 )
+		wait 0.25
+	}
 }end

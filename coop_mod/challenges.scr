@@ -1239,7 +1239,59 @@ chal_apply local.player local.idx local.amt:{
 //=========================================================================
 // A challenge just completed: record the unlock, toast the player, persist.
 //=========================================================================
+//=========================================================================
+//[v1.10.64, bug-10495] GRANTS ARE QUEUED, ONE PER FRAME, AND THE HEAVY REFRESH RUNS ONCE. A mission end can complete
+//many challenges in one frame (eight in the debrief2 harness): each grant used to save the record, re-check every
+//medal and re-export the armory there and then, on top of a whole-set containsText dedup, and the frame blew the VM's
+//3 s loop guard ("Command overflow", 4.7 s hitch). chal_apply still marks the challenge done at once; chal_grant only
+//queues it; chal_grant_pump pays one per frame (unlock, toast, XP, debrief list - all light) and chal_grant_settle then
+//saves, re-checks medals and re-exports ONCE for the whole batch. Eight grants land within ~0.2 s, well before the
+//mission-end debrief reads them.
+//=========================================================================
 chal_grant local.player local.idx:{
+	if( local.player == NULL ){ end }
+	if( local.player.coop_grantQN == NIL ){ local.player.coop_grantQN = 0 }
+	if( local.player.coop_grantQH == NIL ){ local.player.coop_grantQH = 0 }
+	local.player.coop_grantQ[local.player.coop_grantQN] = local.idx
+	local.player.coop_grantQN = local.player.coop_grantQN + 1
+	if( local.player.coop_grantRun != 1 ){ thread chal_grant_pump local.player }
+}end
+
+chal_grant_pump local.player:{
+	if( local.player == NULL ){ end }
+	if( local.player.coop_grantRun == 1 ){ end }
+	local.player.coop_grantRun = 1
+	local.n = 0
+	while( local.player != NULL && local.player.coop_grantQH < local.player.coop_grantQN ){
+		local.idx = local.player.coop_grantQ[local.player.coop_grantQH]
+		local.player.coop_grantQH = local.player.coop_grantQH + 1
+		waitthread chal_grant_one local.player local.idx
+		local.n++
+		waitframe
+	}
+	if( local.player == NULL ){ end }
+	local.player.coop_grantRun = NIL
+	waitthread chal_grant_settle local.player
+	if( getcvar "coop_unlockDebug" == "1" ){ println ( "^~^~^ CHALGRANT batch cl=" + local.player.entnum + " n=" + local.n + " t=" + level.time ) }
+}end
+
+// once per batch: persist, medals, armory chips / padlocks
+chal_grant_settle local.player:{
+	if( local.player == NULL ){ end }
+	waitthread chal_save_player local.player
+	if( local.player == NULL ){ end }
+	thread coop_mod/medals.scr::medal_checkAll local.player
+	if( local.player.coop_grantFin == 1 ){
+		local.player.coop_grantFin = NIL
+		thread coop_mod/loadoutpick.scr::loadout_slotLocksExport local.player
+	}
+	if( local.player.coop_grantRw == 1 ){
+		local.player.coop_grantRw = NIL
+		thread coop_mod/loadoutpick.scr::loadout_ui_exportUnlocks local.player
+	}
+}end
+
+chal_grant_one local.player local.idx:{
 	if( local.player == NULL ){ end }
 	local.reward = level.coop_chal_reward[local.idx]
 	local.title  = level.coop_chal_title[local.idx]
@@ -1259,7 +1311,7 @@ chal_grant local.player local.idx:{
 	local.mvx = level.coop_skinMvByElite[level.coop_chal_id[local.idx]]
 	if( local.mvx != NIL && local.mvx != "" ){ local.cxp = local.cxp + 250 }
 	thread coop_mod/xp.scr::xp_award local.player local.cxp "challenge" "Challenge"
-	waitthread chal_save_player local.player
+	//[v1.10.64, bug-10495] saved once per batch by chal_grant_settle
 	//[user 08-07] failsafe: nothing left to track once a challenge is done - if it happened to be
 	//pinned already, drop it automatically (frees the slot; chal_pin_toggle's own unpin branch
 	//fires here since it's currently pinned, this call always removes rather than adds).
@@ -1282,13 +1334,10 @@ chal_grant local.player local.idx:{
 	}
 
 	//[user 2026-10-19, killchal-next] a per-gun FINISH has no reward token (nothing for loadout_ui_exportUnlocks to refresh), so re-push the slot chip locks directly
-	if( level.coop_finIs[local.cid] == 1 ){ thread coop_mod/loadoutpick.scr::loadout_slotLocksExport local.player }
+	if( level.coop_finIs[local.cid] == 1 ){ local.player.coop_grantFin = 1 }	//[v1.10.64] exported once by chal_grant_settle
 	//[401] HZM MEDALS - a completed challenge may just have finished its whole category
-	thread coop_mod/medals.scr::medal_checkAll local.player
-	//[user 07-16] a just-earned weapon lights up the armory without a reconnect
-	if( local.reward != NIL && local.reward != "" ){
-		thread coop_mod/loadoutpick.scr::loadout_ui_exportUnlocks local.player
-	}
+	//[v1.10.64, bug-10495] medals and the armory refresh run once per batch (chal_grant_settle)
+	if( local.reward != NIL && local.reward != "" ){ local.player.coop_grantRw = 1 }
 }end
 
 
@@ -1336,21 +1385,24 @@ chal_add_unlock local.player local.reward local.noReveal:{
 	if( local.u == NIL ){ local.u = "" }
 
 	// membership test with delimiters so "bar" != "bar.tik" collisions can't happen
-	local.probe = "|" + local.reward + "|"
-	local.hay   = "|" + local.u + "|"
-	if( waitthread coop_mod/main.scr::containsText local.hay local.probe 0 ){ end }
+	//[v1.10.64, bug-10495] O(1) dedup (coop_mod/unlockset.scr) - was a containsText scan of the whole set
+	if( waitthread coop_mod/unlockset.scr::has local.player local.reward ){ end }
 
 	if( local.u == "" ){ local.u = local.reward }
 	else { local.u = local.u + "|" + local.reward }
 	local.player.flags["coop_chal_unlocks"] = local.u
+	waitthread coop_mod/unlockset.scr::add local.player local.reward
 
+	//[v1.10.64, bug-10495] the session cvar at once (it is what the next map reads, and what the engine flushes on quit);
+	//the FILE once per burst, from chal_unlock_refresh
 	local.id = local.player.flags["coop_chal_id"]
 	if( local.id != NIL && local.id != "" ){
 		setcvar ( "coop_unlocks_" + local.id ) local.u
-		fs_write_content ( "coop_mod/save/unlocks_" + local.id + ".dat" ) local.u
+		local.player.coop_urDirtyU = 1
+		thread chal_unlock_refresh local.player
 	}
 	//[emotes 2026-11-03] a new emote: refresh the Tab wheel's padlocks now, not at the next 2 s re-push
-	if( waitthread coop_mod/main.scr::containsText local.reward "emote_" 0 ){ local.player thread coop_mod/emotes.scr::emote_export local.player }
+	if( waitthread coop_mod/main.scr::containsText local.reward "emote_" 0 ){ local.player.coop_urEmote = 1; thread chal_unlock_refresh local.player }
 
 	//[user 07-18] LOBBY UNLOCK LIST: reaching here means the reward passed the dedup above =
 	//genuinely NEW. Queue its human display name for the lobby's "NEW UNLOCKS" list (persists
@@ -1384,21 +1436,40 @@ chal_add_unlock local.player local.reward local.noReveal:{
 	//armory lock icons - re-push the per-page lock state so the picker unlocks it immediately
 	//(diff-only; the path probe skips non-skin rewards). Covers challenge rewards AND xp.scr rank
 	//grants (both funnel through here).
-	if( waitthread coop_mod/main.scr::containsText local.reward "models/player/" 0 ){
-		thread coop_mod/helmet.scr::armory_skin_exportLocks local.player
-	}
+	if( waitthread coop_mod/main.scr::containsText local.reward "models/player/" 0 ){ local.player.coop_urSkin = 1; thread chal_unlock_refresh local.player }
 	//[user 07-18 pre-release] same for a new HELMET unlock (diff-only; path probe skips non-helmet
 	//rewards).
-	if( waitthread coop_mod/main.scr::containsText local.reward "models/coop_helmets/" 0 ){
-		thread coop_mod/helmet.scr::armory_helmet_exportLocks local.player
-	}
+	if( waitthread coop_mod/main.scr::containsText local.reward "models/coop_helmets/" 0 ){ local.player.coop_urHelm = 1; thread chal_unlock_refresh local.player }
 	//[bug-2082] GLOVES NEED THEIR OWN BRANCH. This call sat inside the helmet test above, which only
 	//fires when the reward path contains "models/coop_helmets/" - and a glove reward is a bare token
 	//(glv_wool), so it could never match. Earning a glove therefore never refreshed its padlock: the
 	//armory kept showing it locked until the next join.
-	if( waitthread coop_mod/main.scr::containsText local.reward "glv_" 0 ){
-		thread coop_mod/gloves.scr::armory_glove_exportLocks local.player
+	if( waitthread coop_mod/main.scr::containsText local.reward "glv_" 0 ){ local.player.coop_urGlove = 1; thread chal_unlock_refresh local.player }
+}end
+
+//=========================================================================
+//[v1.10.64, bug-10495] ONE refresh per burst of unlocks: the unlocks / pending files, and each armory padlock export
+//(skins, helmets, gloves, emotes) at most once, a beat after the last unlock of the burst.
+//=========================================================================
+chal_unlock_refresh local.player:{
+	if( local.player == NULL ){ end }
+	if( local.player.coop_urRun == 1 ){ end }
+	local.player.coop_urRun = 1
+	wait 0.3
+	while( local.player != NULL && local.player.coop_grantRun == 1 ){ wait 0.1 }
+	if( local.player == NULL ){ end }
+	local.player.coop_urRun = NIL
+	local.id = local.player.flags["coop_chal_id"]
+	if( local.id != NIL && local.id != "" ){
+		if( local.player.coop_urDirtyU == 1 ){ fs_write_content ( "coop_mod/save/unlocks_" + local.id + ".dat" ) local.player.flags["coop_chal_unlocks"] }
+		if( local.player.coop_urDirtyP == 1 ){ fs_write_content ( "coop_mod/save/pend_" + local.id + ".dat" ) local.player.flags["coop_unlockPend"] }
 	}
+	local.player.coop_urDirtyU = NIL
+	local.player.coop_urDirtyP = NIL
+	if( local.player.coop_urSkin == 1 ){ local.player.coop_urSkin = NIL; thread coop_mod/helmet.scr::armory_skin_exportLocks local.player }
+	if( local.player.coop_urHelm == 1 ){ local.player.coop_urHelm = NIL; thread coop_mod/helmet.scr::armory_helmet_exportLocks local.player }
+	if( local.player.coop_urGlove == 1 ){ local.player.coop_urGlove = NIL; thread coop_mod/gloves.scr::armory_glove_exportLocks local.player }
+	if( local.player.coop_urEmote == 1 ){ local.player.coop_urEmote = NIL; local.player thread coop_mod/emotes.scr::emote_export local.player }
 }end
 
 
@@ -3276,7 +3347,8 @@ chal_pend_append local.player local.name:{
 	local.id = local.player.flags["coop_chal_id"]
 	if( local.id != NIL && local.id != "" ){
 		setcvar ( "coop_pend_" + local.id ) local.pd
-		fs_write_content ( "coop_mod/save/pend_" + local.id + ".dat" ) local.pd
+		local.player.coop_urDirtyP = 1	//[v1.10.64, bug-10495] file written once per burst by chal_unlock_refresh
+		thread chal_unlock_refresh local.player
 	}
 }end
 
