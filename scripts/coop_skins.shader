@@ -10275,3 +10275,4707 @@ coop_skin_thompson50_camo_desert_0
 		rgbGen lightingSpherical
 	}
 }
+
+coop_skin_carbine_gold_5
+{
+	qer_editorimage textures/hobbscarbine/receiver.jpg
+	{
+		map textures/hobbscarbine/receiver.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carbine_gold_3
+{
+	qer_editorimage textures/hobbscarbine/mech.jpg
+	{
+		map textures/hobbscarbine/mech.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carbine_gold_0
+{
+	qer_editorimage textures/hobbscarbine/base.jpg
+	{
+		map textures/hobbscarbine/base.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carbine_gold_4
+{
+	qer_editorimage textures/hobbscarbine/parts.jpg
+	{
+		map textures/hobbscarbine/parts.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carbine_gold_2
+{
+	qer_editorimage textures/hobbscarbine/m1a1.jpg
+	{
+		map textures/hobbscarbine/m1a1.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carbine_gold_1
+{
+	qer_editorimage textures/hobbscarbine/carbine1.tga
+	{
+		map textures/hobbscarbine/carbine1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carbine_chrome_5
+{
+	qer_editorimage textures/hobbscarbine/receiver.jpg
+	{
+		map textures/hobbscarbine/receiver.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carbine_chrome_3
+{
+	qer_editorimage textures/hobbscarbine/mech.jpg
+	{
+		map textures/hobbscarbine/mech.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carbine_chrome_0
+{
+	qer_editorimage textures/hobbscarbine/base.jpg
+	{
+		map textures/hobbscarbine/base.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carbine_chrome_4
+{
+	qer_editorimage textures/hobbscarbine/parts.jpg
+	{
+		map textures/hobbscarbine/parts.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carbine_chrome_2
+{
+	qer_editorimage textures/hobbscarbine/m1a1.jpg
+	{
+		map textures/hobbscarbine/m1a1.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carbine_chrome_1
+{
+	qer_editorimage textures/hobbscarbine/carbine1.tga
+	{
+		map textures/hobbscarbine/carbine1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carbine_blued_5
+{
+	qer_editorimage textures/hobbscarbine/receiver.jpg
+	{
+		map textures/hobbscarbine/receiver.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carbine_blued_3
+{
+	qer_editorimage textures/hobbscarbine/mech.jpg
+	{
+		map textures/hobbscarbine/mech.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carbine_blued_0
+{
+	qer_editorimage textures/hobbscarbine/base.jpg
+	{
+		map textures/hobbscarbine/base.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carbine_blued_4
+{
+	qer_editorimage textures/hobbscarbine/parts.jpg
+	{
+		map textures/hobbscarbine/parts.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carbine_blued_2
+{
+	qer_editorimage textures/hobbscarbine/m1a1.jpg
+	{
+		map textures/hobbscarbine/m1a1.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carbine_blued_1
+{
+	qer_editorimage textures/hobbscarbine/carbine1.tga
+	{
+		map textures/hobbscarbine/carbine1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carbine_bloody_5
+{
+	qer_editorimage textures/coop_skins/carbine/receiver_bloody.jpg
+	{
+		map textures/coop_skins/carbine/receiver_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_bloody_3
+{
+	qer_editorimage textures/coop_skins/carbine/mech_bloody.jpg
+	{
+		map textures/coop_skins/carbine/mech_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_bloody_0
+{
+	qer_editorimage textures/coop_skins/carbine/base_bloody.jpg
+	{
+		map textures/coop_skins/carbine/base_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_bloody_4
+{
+	qer_editorimage textures/coop_skins/carbine/parts_bloody.jpg
+	{
+		map textures/coop_skins/carbine/parts_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_bloody_2
+{
+	qer_editorimage textures/coop_skins/carbine/m1a1_bloody.jpg
+	{
+		map textures/coop_skins/carbine/m1a1_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_bloody_1
+{
+	qer_editorimage textures/coop_skins/carbine/carbine1_bloody.jpg
+	{
+		map textures/coop_skins/carbine/carbine1_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_woodland_5
+{
+	qer_editorimage textures/coop_skins/carbine/receiver_camo_woodland.jpg
+	{
+		map textures/coop_skins/carbine/receiver_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_woodland_3
+{
+	qer_editorimage textures/coop_skins/carbine/mech_camo_woodland.jpg
+	{
+		map textures/coop_skins/carbine/mech_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/carbine/base_camo_woodland.jpg
+	{
+		map textures/coop_skins/carbine/base_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_woodland_4
+{
+	qer_editorimage textures/coop_skins/carbine/parts_camo_woodland.jpg
+	{
+		map textures/coop_skins/carbine/parts_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/carbine/m1a1_camo_woodland.jpg
+	{
+		map textures/coop_skins/carbine/m1a1_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/carbine/carbine1_camo_woodland.jpg
+	{
+		map textures/coop_skins/carbine/carbine1_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_winter_5
+{
+	qer_editorimage textures/coop_skins/carbine/receiver_camo_winter.jpg
+	{
+		map textures/coop_skins/carbine/receiver_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_winter_3
+{
+	qer_editorimage textures/coop_skins/carbine/mech_camo_winter.jpg
+	{
+		map textures/coop_skins/carbine/mech_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/carbine/base_camo_winter.jpg
+	{
+		map textures/coop_skins/carbine/base_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_winter_4
+{
+	qer_editorimage textures/coop_skins/carbine/parts_camo_winter.jpg
+	{
+		map textures/coop_skins/carbine/parts_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/carbine/m1a1_camo_winter.jpg
+	{
+		map textures/coop_skins/carbine/m1a1_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/carbine/carbine1_camo_winter.jpg
+	{
+		map textures/coop_skins/carbine/carbine1_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_desert_5
+{
+	qer_editorimage textures/coop_skins/carbine/receiver_camo_desert.jpg
+	{
+		map textures/coop_skins/carbine/receiver_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_desert_3
+{
+	qer_editorimage textures/coop_skins/carbine/mech_camo_desert.jpg
+	{
+		map textures/coop_skins/carbine/mech_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/carbine/base_camo_desert.jpg
+	{
+		map textures/coop_skins/carbine/base_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_desert_4
+{
+	qer_editorimage textures/coop_skins/carbine/parts_camo_desert.jpg
+	{
+		map textures/coop_skins/carbine/parts_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/carbine/m1a1_camo_desert.jpg
+	{
+		map textures/coop_skins/carbine/m1a1_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carbine_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/carbine/carbine1_camo_desert.jpg
+	{
+		map textures/coop_skins/carbine/carbine1_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_springfield_unscoped_gold
+{
+	qer_editorimage textures/effects/s93_gloss2.tga
+	{
+		map textures/effects/s93_gloss2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_springfield_unscoped_chrome
+{
+	qer_editorimage textures/effects/s93_gloss2.tga
+	{
+		map textures/effects/s93_gloss2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_springfield_unscoped_blued
+{
+	qer_editorimage textures/effects/s93_gloss2.tga
+	{
+		map textures/effects/s93_gloss2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_springfield_unscoped_bloody
+{
+	qer_editorimage textures/coop_skins/springfield_unscoped/s93_gloss2_bloody.jpg
+	{
+		map textures/coop_skins/springfield_unscoped/s93_gloss2_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_springfield_unscoped_camo_woodland
+{
+	qer_editorimage textures/coop_skins/springfield_unscoped/s93_gloss2_camo_woodland.jpg
+	{
+		map textures/coop_skins/springfield_unscoped/s93_gloss2_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_springfield_unscoped_camo_winter
+{
+	qer_editorimage textures/coop_skins/springfield_unscoped/s93_gloss2_camo_winter.jpg
+	{
+		map textures/coop_skins/springfield_unscoped/s93_gloss2_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_springfield_unscoped_camo_desert
+{
+	qer_editorimage textures/coop_skins/springfield_unscoped/s93_gloss2_camo_desert.jpg
+	{
+		map textures/coop_skins/springfield_unscoped/s93_gloss2_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_arisaka_gold
+{
+	qer_editorimage textures/models/weapons/arisaka/s93_model97.tga
+	{
+		map textures/models/weapons/arisaka/s93_model97.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_arisaka_chrome
+{
+	qer_editorimage textures/models/weapons/arisaka/s93_model97.tga
+	{
+		map textures/models/weapons/arisaka/s93_model97.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_arisaka_blued
+{
+	qer_editorimage textures/models/weapons/arisaka/s93_model97.tga
+	{
+		map textures/models/weapons/arisaka/s93_model97.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_arisaka_bloody
+{
+	qer_editorimage textures/coop_skins/arisaka/s93_model97_bloody.jpg
+	{
+		map textures/coop_skins/arisaka/s93_model97_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_arisaka_camo_woodland
+{
+	qer_editorimage textures/coop_skins/arisaka/s93_model97_camo_woodland.jpg
+	{
+		map textures/coop_skins/arisaka/s93_model97_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_arisaka_camo_winter
+{
+	qer_editorimage textures/coop_skins/arisaka/s93_model97_camo_winter.jpg
+	{
+		map textures/coop_skins/arisaka/s93_model97_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_arisaka_camo_desert
+{
+	qer_editorimage textures/coop_skins/arisaka/s93_model97_camo_desert.jpg
+	{
+		map textures/coop_skins/arisaka/s93_model97_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_gold_0
+{
+	qer_editorimage textures/effects/s93_gloss1.tga
+	{
+		map textures/effects/s93_gloss1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_garand_silenced_gold_3
+{
+	qer_editorimage textures/models/weapons/m1garand/m1d2.tga
+	{
+		map textures/models/weapons/m1garand/M1D2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_garand_silenced_gold_2
+{
+	qer_editorimage textures/models/weapons/m1garand/m1d.tga
+	{
+		map textures/models/weapons/m1garand/M1D.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_garand_silenced_gold_1
+{
+	qer_editorimage textures/models/weapons/colt/colt45s2.tga
+	{
+		map textures/models/weapons/Colt/colt45s2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_garand_silenced_chrome_0
+{
+	qer_editorimage textures/effects/s93_gloss1.tga
+	{
+		map textures/effects/s93_gloss1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_garand_silenced_chrome_3
+{
+	qer_editorimage textures/models/weapons/m1garand/m1d2.tga
+	{
+		map textures/models/weapons/m1garand/M1D2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_garand_silenced_chrome_2
+{
+	qer_editorimage textures/models/weapons/m1garand/m1d.tga
+	{
+		map textures/models/weapons/m1garand/M1D.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_garand_silenced_chrome_1
+{
+	qer_editorimage textures/models/weapons/colt/colt45s2.tga
+	{
+		map textures/models/weapons/Colt/colt45s2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_garand_silenced_blued_0
+{
+	qer_editorimage textures/effects/s93_gloss1.tga
+	{
+		map textures/effects/s93_gloss1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_garand_silenced_blued_3
+{
+	qer_editorimage textures/models/weapons/m1garand/m1d2.tga
+	{
+		map textures/models/weapons/m1garand/M1D2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_garand_silenced_blued_2
+{
+	qer_editorimage textures/models/weapons/m1garand/m1d.tga
+	{
+		map textures/models/weapons/m1garand/M1D.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_garand_silenced_blued_1
+{
+	qer_editorimage textures/models/weapons/colt/colt45s2.tga
+	{
+		map textures/models/weapons/Colt/colt45s2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_garand_silenced_bloody_0
+{
+	qer_editorimage textures/coop_skins/garand_silenced/s93_gloss1_bloody.jpg
+	{
+		map textures/coop_skins/garand_silenced/s93_gloss1_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_bloody_3
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d2_bloody.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d2_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_bloody_2
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d_bloody.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_bloody_1
+{
+	qer_editorimage textures/coop_skins/garand_silenced/colt45s2_bloody.jpg
+	{
+		map textures/coop_skins/garand_silenced/colt45s2_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/garand_silenced/s93_gloss1_camo_woodland.jpg
+	{
+		map textures/coop_skins/garand_silenced/s93_gloss1_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_woodland_3
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d2_camo_woodland.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d2_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d_camo_woodland.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/garand_silenced/colt45s2_camo_woodland.jpg
+	{
+		map textures/coop_skins/garand_silenced/colt45s2_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/garand_silenced/s93_gloss1_camo_winter.jpg
+	{
+		map textures/coop_skins/garand_silenced/s93_gloss1_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_winter_3
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d2_camo_winter.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d2_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d_camo_winter.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/garand_silenced/colt45s2_camo_winter.jpg
+	{
+		map textures/coop_skins/garand_silenced/colt45s2_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/garand_silenced/s93_gloss1_camo_desert.jpg
+	{
+		map textures/coop_skins/garand_silenced/s93_gloss1_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_desert_3
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d2_camo_desert.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d2_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/garand_silenced/m1d_camo_desert.jpg
+	{
+		map textures/coop_skins/garand_silenced/m1d_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_garand_silenced_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/garand_silenced/colt45s2_camo_desert.jpg
+	{
+		map textures/coop_skins/garand_silenced/colt45s2_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_enfieldsniper_gold
+{
+	qer_editorimage textures/models/weapons/enfield/lee-enfield.jpg
+	{
+		map textures/models/weapons/enfield/Lee-Enfield.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_enfieldsniper_chrome
+{
+	qer_editorimage textures/models/weapons/enfield/lee-enfield.jpg
+	{
+		map textures/models/weapons/enfield/Lee-Enfield.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_enfieldsniper_blued
+{
+	qer_editorimage textures/models/weapons/enfield/lee-enfield.jpg
+	{
+		map textures/models/weapons/enfield/Lee-Enfield.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_enfieldsniper_bloody
+{
+	qer_editorimage textures/coop_skins/enfieldsniper/lee-enfield_bloody.jpg
+	{
+		map textures/coop_skins/enfieldsniper/lee-enfield_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_enfieldsniper_camo_woodland
+{
+	qer_editorimage textures/coop_skins/enfieldsniper/lee-enfield_camo_woodland.jpg
+	{
+		map textures/coop_skins/enfieldsniper/lee-enfield_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_enfieldsniper_camo_winter
+{
+	qer_editorimage textures/coop_skins/enfieldsniper/lee-enfield_camo_winter.jpg
+	{
+		map textures/coop_skins/enfieldsniper/lee-enfield_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_enfieldsniper_camo_desert
+{
+	qer_editorimage textures/coop_skins/enfieldsniper/lee-enfield_camo_desert.jpg
+	{
+		map textures/coop_skins/enfieldsniper/lee-enfield_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_gold_0
+{
+	qer_editorimage textures/models/weapons/carcano/carcano.jpg
+	{
+		map textures/models/weapons/carcano/carcano.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carcanosniper_gold_1
+{
+	qer_editorimage textures/models/weapons/carcano/carcano_scope.tga
+	{
+		map textures/models/weapons/carcano/carcano_scope.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_carcanosniper_chrome_0
+{
+	qer_editorimage textures/models/weapons/carcano/carcano.jpg
+	{
+		map textures/models/weapons/carcano/carcano.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carcanosniper_chrome_1
+{
+	qer_editorimage textures/models/weapons/carcano/carcano_scope.tga
+	{
+		map textures/models/weapons/carcano/carcano_scope.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_carcanosniper_blued_0
+{
+	qer_editorimage textures/models/weapons/carcano/carcano.jpg
+	{
+		map textures/models/weapons/carcano/carcano.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carcanosniper_blued_1
+{
+	qer_editorimage textures/models/weapons/carcano/carcano_scope.tga
+	{
+		map textures/models/weapons/carcano/carcano_scope.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_carcanosniper_bloody_0
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_bloody.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_bloody_1
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_scope_bloody.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_scope_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_camo_woodland.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_scope_camo_woodland.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_scope_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_camo_winter.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_scope_camo_winter.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_scope_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_camo_desert.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_carcanosniper_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/carcanosniper/carcano_scope_camo_desert.jpg
+	{
+		map textures/coop_skins/carcanosniper/carcano_scope_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_gold_0
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/mosin-nagant.jpg
+	{
+		map textures/models/weapons/mosin_nagant/mosin-nagant.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_nagant_sniper_gold_1
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/weas.jpg
+	{
+		map textures/models/weapons/mosin_nagant/weas.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_nagant_sniper_chrome_0
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/mosin-nagant.jpg
+	{
+		map textures/models/weapons/mosin_nagant/mosin-nagant.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_nagant_sniper_chrome_1
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/weas.jpg
+	{
+		map textures/models/weapons/mosin_nagant/weas.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_nagant_sniper_blued_0
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/mosin-nagant.jpg
+	{
+		map textures/models/weapons/mosin_nagant/mosin-nagant.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_nagant_sniper_blued_1
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/weas.jpg
+	{
+		map textures/models/weapons/mosin_nagant/weas.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_nagant_sniper_bloody_0
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/mosin-nagant_bloody.jpg
+	{
+		map textures/coop_skins/nagant_sniper/mosin-nagant_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_bloody_1
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/weas_bloody.jpg
+	{
+		map textures/coop_skins/nagant_sniper/weas_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/mosin-nagant_camo_woodland.jpg
+	{
+		map textures/coop_skins/nagant_sniper/mosin-nagant_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/weas_camo_woodland.jpg
+	{
+		map textures/coop_skins/nagant_sniper/weas_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/mosin-nagant_camo_winter.jpg
+	{
+		map textures/coop_skins/nagant_sniper/mosin-nagant_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/weas_camo_winter.jpg
+	{
+		map textures/coop_skins/nagant_sniper/weas_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/mosin-nagant_camo_desert.jpg
+	{
+		map textures/coop_skins/nagant_sniper/mosin-nagant_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_sniper_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/nagant_sniper/weas_camo_desert.jpg
+	{
+		map textures/coop_skins/nagant_sniper/weas_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_snipersilenced_gold
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/wrapping_06.tga
+	{
+		map textures/models/weapons/mosin_Nagant/Wrapping_06.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_nagant_snipersilenced_chrome
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/wrapping_06.tga
+	{
+		map textures/models/weapons/mosin_Nagant/Wrapping_06.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_nagant_snipersilenced_blued
+{
+	qer_editorimage textures/models/weapons/mosin_nagant/wrapping_06.tga
+	{
+		map textures/models/weapons/mosin_Nagant/Wrapping_06.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_nagant_snipersilenced_bloody
+{
+	qer_editorimage textures/coop_skins/nagant_snipersilenced/wrapping_06_bloody.jpg
+	{
+		map textures/coop_skins/nagant_snipersilenced/wrapping_06_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_snipersilenced_camo_woodland
+{
+	qer_editorimage textures/coop_skins/nagant_snipersilenced/wrapping_06_camo_woodland.jpg
+	{
+		map textures/coop_skins/nagant_snipersilenced/wrapping_06_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_snipersilenced_camo_winter
+{
+	qer_editorimage textures/coop_skins/nagant_snipersilenced/wrapping_06_camo_winter.jpg
+	{
+		map textures/coop_skins/nagant_snipersilenced/wrapping_06_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_nagant_snipersilenced_camo_desert
+{
+	qer_editorimage textures/coop_skins/nagant_snipersilenced/wrapping_06_camo_desert.jpg
+	{
+		map textures/coop_skins/nagant_snipersilenced/wrapping_06_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_gold_0
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_metal.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_metal.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_kar98snipersilenced_gold_2
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_stock.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_stock.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_kar98snipersilenced_gold_1
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_scope.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_scope.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_kar98snipersilenced_chrome_0
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_metal.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_metal.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_kar98snipersilenced_chrome_2
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_stock.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_stock.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_kar98snipersilenced_chrome_1
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_scope.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_scope.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_kar98snipersilenced_blued_0
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_metal.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_metal.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_kar98snipersilenced_blued_2
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_stock.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_stock.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_kar98snipersilenced_blued_1
+{
+	qer_editorimage textures/models/weapons/k98/s93_k98sniper_scope.tga
+	{
+		map textures/models/weapons/k98/S93_K98Sniper_scope.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_kar98snipersilenced_bloody_0
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_bloody.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_bloody_2
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_bloody.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_bloody_1
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_bloody.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_camo_woodland.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_camo_woodland.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_camo_woodland.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_camo_winter.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_camo_winter.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_camo_winter.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_camo_desert.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_metal_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_camo_desert.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_stock_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_kar98snipersilenced_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_camo_desert.jpg
+	{
+		map textures/coop_skins/kar98snipersilenced/s93_k98sniper_scope_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_gold_0
+{
+	qer_editorimage textures/models/weapons/mp40/metal1.tga
+	{
+		map textures/models/weapons/mp40/metal1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp40silenced_gold_1
+{
+	qer_editorimage textures/models/weapons/mp40/metal2.tga
+	{
+		map textures/models/weapons/mp40/metal2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp40silenced_gold_2
+{
+	qer_editorimage textures/models/weapons/mp40/metal3.tga
+	{
+		map textures/models/weapons/mp40/metal3.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp40silenced_chrome_0
+{
+	qer_editorimage textures/models/weapons/mp40/metal1.tga
+	{
+		map textures/models/weapons/mp40/metal1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp40silenced_chrome_1
+{
+	qer_editorimage textures/models/weapons/mp40/metal2.tga
+	{
+		map textures/models/weapons/mp40/metal2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp40silenced_chrome_2
+{
+	qer_editorimage textures/models/weapons/mp40/metal3.tga
+	{
+		map textures/models/weapons/mp40/metal3.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp40silenced_blued_0
+{
+	qer_editorimage textures/models/weapons/mp40/metal1.tga
+	{
+		map textures/models/weapons/mp40/metal1.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp40silenced_blued_1
+{
+	qer_editorimage textures/models/weapons/mp40/metal2.tga
+	{
+		map textures/models/weapons/mp40/metal2.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp40silenced_blued_2
+{
+	qer_editorimage textures/models/weapons/mp40/metal3.tga
+	{
+		map textures/models/weapons/mp40/metal3.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp40silenced_bloody_0
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal1_bloody.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal1_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_bloody_1
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal2_bloody.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal2_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_bloody_2
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal3_bloody.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal3_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal1_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal1_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal2_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal2_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal3_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal3_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal1_camo_winter.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal1_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal2_camo_winter.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal2_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal3_camo_winter.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal3_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal1_camo_desert.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal1_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal2_camo_desert.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal2_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp40silenced_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/mp40silenced/metal3_camo_desert.jpg
+	{
+		map textures/coop_skins/mp40silenced/metal3_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppsh43silenced_gold
+{
+	qer_editorimage textures/models/weapons/ppsh43/ppsh43.tga
+	{
+		map textures/models/weapons/ppsh43/ppsh43.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppsh43silenced_chrome
+{
+	qer_editorimage textures/models/weapons/ppsh43/ppsh43.tga
+	{
+		map textures/models/weapons/ppsh43/ppsh43.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppsh43silenced_blued
+{
+	qer_editorimage textures/models/weapons/ppsh43/ppsh43.tga
+	{
+		map textures/models/weapons/ppsh43/ppsh43.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppsh43silenced_bloody
+{
+	qer_editorimage textures/coop_skins/ppsh43silenced/ppsh43_bloody.jpg
+	{
+		map textures/coop_skins/ppsh43silenced/ppsh43_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppsh43silenced_camo_woodland
+{
+	qer_editorimage textures/coop_skins/ppsh43silenced/ppsh43_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppsh43silenced/ppsh43_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppsh43silenced_camo_winter
+{
+	qer_editorimage textures/coop_skins/ppsh43silenced/ppsh43_camo_winter.jpg
+	{
+		map textures/coop_skins/ppsh43silenced/ppsh43_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppsh43silenced_camo_desert
+{
+	qer_editorimage textures/coop_skins/ppsh43silenced/ppsh43_camo_desert.jpg
+	{
+		map textures/coop_skins/ppsh43silenced/ppsh43_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_greasegun_gold
+{
+	qer_editorimage textures/models/weapons/greasegun/greaser.jpg
+	{
+		map textures/models/weapons/greasegun/greaser.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_greasegun_chrome
+{
+	qer_editorimage textures/models/weapons/greasegun/greaser.jpg
+	{
+		map textures/models/weapons/greasegun/greaser.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_greasegun_blued
+{
+	qer_editorimage textures/models/weapons/greasegun/greaser.jpg
+	{
+		map textures/models/weapons/greasegun/greaser.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_greasegun_bloody
+{
+	qer_editorimage textures/coop_skins/greasegun/greaser_bloody.jpg
+	{
+		map textures/coop_skins/greasegun/greaser_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_greasegun_camo_woodland
+{
+	qer_editorimage textures/coop_skins/greasegun/greaser_camo_woodland.jpg
+	{
+		map textures/coop_skins/greasegun/greaser_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_greasegun_camo_winter
+{
+	qer_editorimage textures/coop_skins/greasegun/greaser_camo_winter.jpg
+	{
+		map textures/coop_skins/greasegun/greaser_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_greasegun_camo_desert
+{
+	qer_editorimage textures/coop_skins/greasegun/greaser_camo_desert.jpg
+	{
+		map textures/coop_skins/greasegun/greaser_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_type100smg_gold
+{
+	qer_editorimage textures/models/weapons/type100/type100.tga
+	{
+		map textures/models/weapons/type100/type100.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_type100smg_chrome
+{
+	qer_editorimage textures/models/weapons/type100/type100.tga
+	{
+		map textures/models/weapons/type100/type100.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_type100smg_blued
+{
+	qer_editorimage textures/models/weapons/type100/type100.tga
+	{
+		map textures/models/weapons/type100/type100.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_type100smg_bloody
+{
+	qer_editorimage textures/coop_skins/type100smg/type100_bloody.jpg
+	{
+		map textures/coop_skins/type100smg/type100_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_type100smg_camo_woodland
+{
+	qer_editorimage textures/coop_skins/type100smg/type100_camo_woodland.jpg
+	{
+		map textures/coop_skins/type100smg/type100_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_type100smg_camo_winter
+{
+	qer_editorimage textures/coop_skins/type100smg/type100_camo_winter.jpg
+	{
+		map textures/coop_skins/type100smg/type100_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_type100smg_camo_desert
+{
+	qer_editorimage textures/coop_skins/type100smg/type100_camo_desert.jpg
+	{
+		map textures/coop_skins/type100smg/type100_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_gold_2
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp442.tga
+	{
+		map textures/models/weapons/mp44/s93_mp442.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp44scoped_gold_1
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp44.tga
+	{
+		map textures/models/weapons/mp44/s93_mp44.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp44scoped_gold_3
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp443.tga
+	{
+		map textures/models/weapons/mp44/s93_mp443.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp44scoped_gold_0
+{
+	qer_editorimage textures/models/weapons/g43/g43_support.tga
+	{
+		map textures/models/weapons/g43/g43_support.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mp44scoped_chrome_2
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp442.tga
+	{
+		map textures/models/weapons/mp44/s93_mp442.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp44scoped_chrome_1
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp44.tga
+	{
+		map textures/models/weapons/mp44/s93_mp44.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp44scoped_chrome_3
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp443.tga
+	{
+		map textures/models/weapons/mp44/s93_mp443.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp44scoped_chrome_0
+{
+	qer_editorimage textures/models/weapons/g43/g43_support.tga
+	{
+		map textures/models/weapons/g43/g43_support.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mp44scoped_blued_2
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp442.tga
+	{
+		map textures/models/weapons/mp44/s93_mp442.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp44scoped_blued_1
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp44.tga
+	{
+		map textures/models/weapons/mp44/s93_mp44.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp44scoped_blued_3
+{
+	qer_editorimage textures/models/weapons/mp44/s93_mp443.tga
+	{
+		map textures/models/weapons/mp44/s93_mp443.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp44scoped_blued_0
+{
+	qer_editorimage textures/models/weapons/g43/g43_support.tga
+	{
+		map textures/models/weapons/g43/g43_support.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mp44scoped_bloody_2
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp442_bloody.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp442_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_bloody_1
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp44_bloody.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp44_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_bloody_3
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp443_bloody.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp443_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_bloody_0
+{
+	qer_editorimage textures/coop_skins/mp44scoped/g43_support_bloody.jpg
+	{
+		map textures/coop_skins/mp44scoped/g43_support_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp442_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp442_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp44_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp44_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_woodland_3
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp443_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp443_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/mp44scoped/g43_support_camo_woodland.jpg
+	{
+		map textures/coop_skins/mp44scoped/g43_support_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp442_camo_winter.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp442_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp44_camo_winter.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp44_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_winter_3
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp443_camo_winter.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp443_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/mp44scoped/g43_support_camo_winter.jpg
+	{
+		map textures/coop_skins/mp44scoped/g43_support_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp442_camo_desert.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp442_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp44_camo_desert.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp44_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_desert_3
+{
+	qer_editorimage textures/coop_skins/mp44scoped/s93_mp443_camo_desert.jpg
+	{
+		map textures/coop_skins/mp44scoped/s93_mp443_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mp44scoped_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/mp44scoped/g43_support_camo_desert.jpg
+	{
+		map textures/coop_skins/mp44scoped/g43_support_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_gold_1
+{
+	qer_editorimage textures/models/weapons/30cal/30cal.tga
+	{
+		map textures/models/weapons/30cal/30cal.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_30calportable_gold_0
+{
+	qer_editorimage textures/models/human/germanmaps/german_grenadier/shells.tga
+	{
+		map textures/models/human/germanmaps/german_grenadier/shells.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_30calportable_chrome_1
+{
+	qer_editorimage textures/models/weapons/30cal/30cal.tga
+	{
+		map textures/models/weapons/30cal/30cal.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_30calportable_chrome_0
+{
+	qer_editorimage textures/models/human/germanmaps/german_grenadier/shells.tga
+	{
+		map textures/models/human/germanmaps/german_grenadier/shells.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_30calportable_blued_1
+{
+	qer_editorimage textures/models/weapons/30cal/30cal.tga
+	{
+		map textures/models/weapons/30cal/30cal.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_30calportable_blued_0
+{
+	qer_editorimage textures/models/human/germanmaps/german_grenadier/shells.tga
+	{
+		map textures/models/human/germanmaps/german_grenadier/shells.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_30calportable_bloody_1
+{
+	qer_editorimage textures/coop_skins/30calportable/30cal_bloody.jpg
+	{
+		map textures/coop_skins/30calportable/30cal_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_bloody_0
+{
+	qer_editorimage textures/coop_skins/30calportable/shells_bloody.jpg
+	{
+		map textures/coop_skins/30calportable/shells_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/30calportable/30cal_camo_woodland.jpg
+	{
+		map textures/coop_skins/30calportable/30cal_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/30calportable/shells_camo_woodland.jpg
+	{
+		map textures/coop_skins/30calportable/shells_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/30calportable/30cal_camo_winter.jpg
+	{
+		map textures/coop_skins/30calportable/30cal_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/30calportable/shells_camo_winter.jpg
+	{
+		map textures/coop_skins/30calportable/shells_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/30calportable/30cal_camo_desert.jpg
+	{
+		map textures/coop_skins/30calportable/30cal_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_30calportable_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/30calportable/shells_camo_desert.jpg
+	{
+		map textures/coop_skins/30calportable/shells_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mg42portable_gold
+{
+	qer_editorimage textures/models/weapons/mg42/mg42.tga
+	{
+		map textures/models/weapons/mg42/mg42.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_mg42portable_chrome
+{
+	qer_editorimage textures/models/weapons/mg42/mg42.tga
+	{
+		map textures/models/weapons/mg42/mg42.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_mg42portable_blued
+{
+	qer_editorimage textures/models/weapons/mg42/mg42.tga
+	{
+		map textures/models/weapons/mg42/mg42.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_mg42portable_bloody
+{
+	qer_editorimage textures/coop_skins/mg42portable/mg42_bloody.jpg
+	{
+		map textures/coop_skins/mg42portable/mg42_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mg42portable_camo_woodland
+{
+	qer_editorimage textures/coop_skins/mg42portable/mg42_camo_woodland.jpg
+	{
+		map textures/coop_skins/mg42portable/mg42_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mg42portable_camo_winter
+{
+	qer_editorimage textures/coop_skins/mg42portable/mg42_camo_winter.jpg
+	{
+		map textures/coop_skins/mg42portable/mg42_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_mg42portable_camo_desert
+{
+	qer_editorimage textures/coop_skins/mg42portable/mg42_camo_desert.jpg
+	{
+		map textures/coop_skins/mg42portable/mg42_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_gold_0
+{
+	qer_editorimage textures/models/weapons/p38/s93_p38.tga
+	{
+		map textures/models/weapons/p38/S93_p38.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_p38silenced_gold_1
+{
+	qer_editorimage textures/models/weapons/p38/s93_p38_blackgrip.tga
+	{
+		map textures/models/weapons/p38/s93_p38_blackgrip.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_p38silenced_chrome_0
+{
+	qer_editorimage textures/models/weapons/p38/s93_p38.tga
+	{
+		map textures/models/weapons/p38/S93_p38.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_p38silenced_chrome_1
+{
+	qer_editorimage textures/models/weapons/p38/s93_p38_blackgrip.tga
+	{
+		map textures/models/weapons/p38/s93_p38_blackgrip.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_p38silenced_blued_0
+{
+	qer_editorimage textures/models/weapons/p38/s93_p38.tga
+	{
+		map textures/models/weapons/p38/S93_p38.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_p38silenced_blued_1
+{
+	qer_editorimage textures/models/weapons/p38/s93_p38_blackgrip.tga
+	{
+		map textures/models/weapons/p38/s93_p38_blackgrip.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_p38silenced_bloody_0
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_bloody.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_bloody_1
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_blackgrip_bloody.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_blackgrip_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_camo_woodland.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_blackgrip_camo_woodland.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_blackgrip_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_camo_winter.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_blackgrip_camo_winter.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_blackgrip_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_camo_desert.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_p38silenced_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/p38silenced/s93_p38_blackgrip_camo_desert.jpg
+	{
+		map textures/coop_skins/p38silenced/s93_p38_blackgrip_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_berettasilenced_gold
+{
+	qer_editorimage textures/models/weapons/beretta/beretta.jpg
+	{
+		map textures/models/weapons/Beretta/Beretta.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_berettasilenced_chrome
+{
+	qer_editorimage textures/models/weapons/beretta/beretta.jpg
+	{
+		map textures/models/weapons/Beretta/Beretta.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_berettasilenced_blued
+{
+	qer_editorimage textures/models/weapons/beretta/beretta.jpg
+	{
+		map textures/models/weapons/Beretta/Beretta.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_berettasilenced_bloody
+{
+	qer_editorimage textures/coop_skins/berettasilenced/beretta_bloody.jpg
+	{
+		map textures/coop_skins/berettasilenced/beretta_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_berettasilenced_camo_woodland
+{
+	qer_editorimage textures/coop_skins/berettasilenced/beretta_camo_woodland.jpg
+	{
+		map textures/coop_skins/berettasilenced/beretta_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_berettasilenced_camo_winter
+{
+	qer_editorimage textures/coop_skins/berettasilenced/beretta_camo_winter.jpg
+	{
+		map textures/coop_skins/berettasilenced/beretta_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_berettasilenced_camo_desert
+{
+	qer_editorimage textures/coop_skins/berettasilenced/beretta_camo_desert.jpg
+	{
+		map textures/coop_skins/berettasilenced/beretta_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_lugerp08_gold
+{
+	qer_editorimage textures/models/weapons/luger/p08.jpg
+	{
+		map textures/models/weapons/luger/p08.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_lugerp08_chrome
+{
+	qer_editorimage textures/models/weapons/luger/p08.jpg
+	{
+		map textures/models/weapons/luger/p08.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_lugerp08_blued
+{
+	qer_editorimage textures/models/weapons/luger/p08.jpg
+	{
+		map textures/models/weapons/luger/p08.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_lugerp08_bloody
+{
+	qer_editorimage textures/coop_skins/lugerp08/p08_bloody.jpg
+	{
+		map textures/coop_skins/lugerp08/p08_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_lugerp08_camo_woodland
+{
+	qer_editorimage textures/coop_skins/lugerp08/p08_camo_woodland.jpg
+	{
+		map textures/coop_skins/lugerp08/p08_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_lugerp08_camo_winter
+{
+	qer_editorimage textures/coop_skins/lugerp08/p08_camo_winter.jpg
+	{
+		map textures/coop_skins/lugerp08/p08_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_lugerp08_camo_desert
+{
+	qer_editorimage textures/coop_skins/lugerp08/p08_camo_desert.jpg
+	{
+		map textures/coop_skins/lugerp08/p08_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_gold_0
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_barrel.tga
+	{
+		map textures/models/weapons/PPK/PPK_barrel.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppk_gold_1
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_body.tga
+	{
+		map textures/models/weapons/PPK/PPK_body.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppk_gold_5
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_trigger.tga
+	{
+		map textures/models/weapons/PPK/PPK_trigger.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppk_gold_4
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_slide.tga
+	{
+		map textures/models/weapons/PPK/PPK_Slide.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppk_gold_3
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_mag.tga
+	{
+		map textures/models/weapons/PPK/PPK_mag.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppk_gold_2
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_hammer.tga
+	{
+		map textures/models/weapons/PPK/PPK_hammer.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_ppk_chrome_0
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_barrel.tga
+	{
+		map textures/models/weapons/PPK/PPK_barrel.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppk_chrome_1
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_body.tga
+	{
+		map textures/models/weapons/PPK/PPK_body.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppk_chrome_5
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_trigger.tga
+	{
+		map textures/models/weapons/PPK/PPK_trigger.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppk_chrome_4
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_slide.tga
+	{
+		map textures/models/weapons/PPK/PPK_Slide.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppk_chrome_3
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_mag.tga
+	{
+		map textures/models/weapons/PPK/PPK_mag.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppk_chrome_2
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_hammer.tga
+	{
+		map textures/models/weapons/PPK/PPK_hammer.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_ppk_blued_0
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_barrel.tga
+	{
+		map textures/models/weapons/PPK/PPK_barrel.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppk_blued_1
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_body.tga
+	{
+		map textures/models/weapons/PPK/PPK_body.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppk_blued_5
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_trigger.tga
+	{
+		map textures/models/weapons/PPK/PPK_trigger.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppk_blued_4
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_slide.tga
+	{
+		map textures/models/weapons/PPK/PPK_Slide.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppk_blued_3
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_mag.tga
+	{
+		map textures/models/weapons/PPK/PPK_mag.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppk_blued_2
+{
+	qer_editorimage textures/models/weapons/ppk/ppk_hammer.tga
+	{
+		map textures/models/weapons/PPK/PPK_hammer.tga
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_ppk_bloody_0
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_barrel_bloody.jpg
+	{
+		map textures/coop_skins/ppk/ppk_barrel_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_bloody_1
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_body_bloody.jpg
+	{
+		map textures/coop_skins/ppk/ppk_body_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_bloody_5
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_trigger_bloody.jpg
+	{
+		map textures/coop_skins/ppk/ppk_trigger_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_bloody_4
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_slide_bloody.jpg
+	{
+		map textures/coop_skins/ppk/ppk_slide_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_bloody_3
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_mag_bloody.jpg
+	{
+		map textures/coop_skins/ppk/ppk_mag_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_bloody_2
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_hammer_bloody.jpg
+	{
+		map textures/coop_skins/ppk/ppk_hammer_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_barrel_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppk/ppk_barrel_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_body_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppk/ppk_body_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_woodland_5
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_trigger_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppk/ppk_trigger_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_woodland_4
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_slide_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppk/ppk_slide_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_woodland_3
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_mag_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppk/ppk_mag_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_hammer_camo_woodland.jpg
+	{
+		map textures/coop_skins/ppk/ppk_hammer_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_barrel_camo_winter.jpg
+	{
+		map textures/coop_skins/ppk/ppk_barrel_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_body_camo_winter.jpg
+	{
+		map textures/coop_skins/ppk/ppk_body_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_winter_5
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_trigger_camo_winter.jpg
+	{
+		map textures/coop_skins/ppk/ppk_trigger_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_winter_4
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_slide_camo_winter.jpg
+	{
+		map textures/coop_skins/ppk/ppk_slide_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_winter_3
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_mag_camo_winter.jpg
+	{
+		map textures/coop_skins/ppk/ppk_mag_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_hammer_camo_winter.jpg
+	{
+		map textures/coop_skins/ppk/ppk_hammer_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_barrel_camo_desert.jpg
+	{
+		map textures/coop_skins/ppk/ppk_barrel_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_body_camo_desert.jpg
+	{
+		map textures/coop_skins/ppk/ppk_body_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_desert_5
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_trigger_camo_desert.jpg
+	{
+		map textures/coop_skins/ppk/ppk_trigger_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_desert_4
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_slide_camo_desert.jpg
+	{
+		map textures/coop_skins/ppk/ppk_slide_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_desert_3
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_mag_camo_desert.jpg
+	{
+		map textures/coop_skins/ppk/ppk_mag_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_ppk_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/ppk/ppk_hammer_camo_desert.jpg
+	{
+		map textures/coop_skins/ppk/ppk_hammer_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_gold_1
+{
+	qer_editorimage textures/coop_bar1918/lewis1.jpg
+	{
+		map textures/coop_bar1918/lewis1.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_bar_bar1918_gold_3
+{
+	qer_editorimage textures/coop_bar1918/lewismag.jpg
+	{
+		map textures/coop_bar1918/lewismag.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_bar_bar1918_gold_2
+{
+	qer_editorimage textures/coop_bar1918/lewis2.jpg
+	{
+		map textures/coop_bar1918/lewis2.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_bar_bar1918_gold_0
+{
+	qer_editorimage textures/coop_bar1918/front.jpg
+	{
+		map textures/coop_bar1918/front.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_bar_bar1918_gold_4
+{
+	qer_editorimage textures/coop_bar1918/strap.jpg
+	{
+		map textures/coop_bar1918/strap.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_bar_bar1918_chrome_1
+{
+	qer_editorimage textures/coop_bar1918/lewis1.jpg
+	{
+		map textures/coop_bar1918/lewis1.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_bar_bar1918_chrome_3
+{
+	qer_editorimage textures/coop_bar1918/lewismag.jpg
+	{
+		map textures/coop_bar1918/lewismag.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_bar_bar1918_chrome_2
+{
+	qer_editorimage textures/coop_bar1918/lewis2.jpg
+	{
+		map textures/coop_bar1918/lewis2.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_bar_bar1918_chrome_0
+{
+	qer_editorimage textures/coop_bar1918/front.jpg
+	{
+		map textures/coop_bar1918/front.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_bar_bar1918_chrome_4
+{
+	qer_editorimage textures/coop_bar1918/strap.jpg
+	{
+		map textures/coop_bar1918/strap.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_bar_bar1918_blued_1
+{
+	qer_editorimage textures/coop_bar1918/lewis1.jpg
+	{
+		map textures/coop_bar1918/lewis1.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_bar_bar1918_blued_3
+{
+	qer_editorimage textures/coop_bar1918/lewismag.jpg
+	{
+		map textures/coop_bar1918/lewismag.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_bar_bar1918_blued_2
+{
+	qer_editorimage textures/coop_bar1918/lewis2.jpg
+	{
+		map textures/coop_bar1918/lewis2.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_bar_bar1918_blued_0
+{
+	qer_editorimage textures/coop_bar1918/front.jpg
+	{
+		map textures/coop_bar1918/front.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_bar_bar1918_blued_4
+{
+	qer_editorimage textures/coop_bar1918/strap.jpg
+	{
+		map textures/coop_bar1918/strap.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_bar_bar1918_bloody_1
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis1_bloody.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis1_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_bloody_3
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewismag_bloody.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewismag_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_bloody_2
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis2_bloody.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis2_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_bloody_0
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/front_bloody.jpg
+	{
+		map textures/coop_skins/bar_bar1918/front_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_bloody_4
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/strap_bloody.jpg
+	{
+		map textures/coop_skins/bar_bar1918/strap_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_woodland_1
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis1_camo_woodland.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis1_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_woodland_3
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewismag_camo_woodland.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewismag_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_woodland_2
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis2_camo_woodland.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis2_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_woodland_0
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/front_camo_woodland.jpg
+	{
+		map textures/coop_skins/bar_bar1918/front_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_woodland_4
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/strap_camo_woodland.jpg
+	{
+		map textures/coop_skins/bar_bar1918/strap_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_winter_1
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis1_camo_winter.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis1_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_winter_3
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewismag_camo_winter.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewismag_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_winter_2
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis2_camo_winter.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis2_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_winter_0
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/front_camo_winter.jpg
+	{
+		map textures/coop_skins/bar_bar1918/front_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_winter_4
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/strap_camo_winter.jpg
+	{
+		map textures/coop_skins/bar_bar1918/strap_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_desert_1
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis1_camo_desert.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis1_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_desert_3
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewismag_camo_desert.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewismag_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_desert_2
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/lewis2_camo_desert.jpg
+	{
+		map textures/coop_skins/bar_bar1918/lewis2_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_desert_0
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/front_camo_desert.jpg
+	{
+		map textures/coop_skins/bar_bar1918/front_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_bar_bar1918_camo_desert_4
+{
+	qer_editorimage textures/coop_skins/bar_bar1918/strap_camo_desert.jpg
+	{
+		map textures/coop_skins/bar_bar1918/strap_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}
