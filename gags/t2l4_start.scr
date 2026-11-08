@@ -10,12 +10,17 @@ main:
 	thread BarrageInit
 
 	//Music On
-	$player[1] stufftext "tmstart sound/music/mus_14a_action.mp3"
+	//[bug-10584] this main runs at prespawn, before any client exists, so every $player[1] line here hit a
+	//NULL listener (4 Script Errors per load) and the opening cue never played. The music goes through the
+	//coop broadcast (the t2l1.scr:48 recipe): it is registered in level.coop_musicCommand, so each player
+	//gets it as they spawn in.
+	exec coop_mod/replace.scr::tmstart "sound/music/mus_14a_action.mp3"
 	
-	$player[1] physics_off
+	//[bug-10584] retail '$player physics_off' / 'turndamageoff' / 'takeall' dropped from here: no player yet.
+	//The freeze is DoStartup's $player[1] physics_off (it runs after waitForPlayer), and the coop
+	//loadout (coop_mod/loadout.scr) owns what each player carries.
 	
 	//No Damage during dialog
-	$player[1] thread turndamageoff
 	$cappy thread turndamageoff
 	$startguy1 thread turndamageoff
 	$startguy2 thread turndamageoff
@@ -32,8 +37,7 @@ main:
 
 	level.stop_running		= 0
 
-	// take player's weapons..
-	$player[1] takeall
+	// take player's weapons.. (coop: see the bug-10584 note above)
 
 
 	End
@@ -862,12 +866,25 @@ ChargersNoDrawManager:
 		//local.vForward  = angles_toforward ( self.angles )
 
 		//local.dot = vector_dot local.vForward local.vObjDir
-		if( $player[1] == NULL )
+		//[bug-10584] coop: the NEAREST player decides (was $player[1]): rendereffects is server-wide, so
+		//keying on the host made the chargers vanish in front of anyone 3000+ units from player 1, and
+		//pop in and out as the host moved. No player in the map = keep the last state.
+		local.dist = -1
+		for ( local.pi = 1; local.pi <= $player.size; local.pi++ )
+		{
+			local.pp = $player[local.pi]
+			if ( local.pp != NULL && local.pp.dmteam != "spectator" )
+			{
+				local.d = vector_length (self.origin - local.pp.origin)
+				if ( local.dist < 0 || local.d < local.dist )
+					local.dist = local.d
+			}
+		}
+		if ( local.dist < 0 )
 		{
 			waitframe
 			continue
 		}
-		local.dist = vector_length (self.origin - $player[1].origin)
 		
 		//if ( local.dot > 0.707 )
 		//{
@@ -1301,19 +1318,15 @@ FindPanzerTarget:
 
 	local.tried_player = 0
 
-	if ( local.rand==3 && $player[1] != NULL )
+	//[bug-10584] coop: "the player" is any active player the gun can see (random pick), not always the
+	//host - with $player[1] every tank shot of the level went at player 1 while the squad was ignored.
+	if ( local.rand==3 )
 	{
 		// 1 in 5 chance we'll try to target the player first...
 		local.trace_offset = self.gun.origin + (0 0 96)
-
-		if (vector_within $player[1].centroid local.trace_offset level.sightdistance)
-		{		
-			if ((sighttrace $player[1].centroid local.trace_offset 1))
-			{
-//				dprintln self.targetname " Targeting player!"
-				end $player[1]
-			}
-		}
+		local.pt = waitthread coop_visiblePlayer local.trace_offset
+		if ( local.pt != NULL )
+			end local.pt
 
 		local.tried_player = 1
 	}
@@ -1338,22 +1351,42 @@ FindPanzerTarget:
 		}
 	}
 
-	if ( local.tried_player==0 && $player[1] != NULL )
+	if ( local.tried_player==0 )
 	{
 		local.trace_offset = self.gun.origin + (0 0 96)
-
-		if (vector_within $player[1].centroid local.trace_offset level.sightdistance)
-		{		
-			if ((sighttrace $player[1].centroid local.trace_offset 1))
-			{
-//				dprintln self.targetname " targeting player (pass2)"
-				end $player[1]
-			}
-		}
+		local.pt = waitthread coop_visiblePlayer local.trace_offset
+		if ( local.pt != NULL )
+			end local.pt	// targeting player (pass2)
 	}
 
 
 	end NULL
+
+//---------------------------------------------------------------------
+// [bug-10584] coop: a random active player in sight of local.org (retail's vector_within +
+// sighttrace test, run over every player instead of $player[1]); NULL when nobody is in sight.
+//---------------------------------------------------------------------
+coop_visiblePlayer local.org:
+	local.n = 0
+	for ( local.i = 1; local.i <= $player.size; local.i++ )
+	{
+		local.p = $player[local.i]
+		if ( local.p != NULL && isAlive local.p && local.p.dmteam != "spectator" )
+		{
+			if ( vector_within local.p.centroid local.org level.sightdistance )
+			{
+				if ( sighttrace local.p.centroid local.org 1 )
+				{
+					local.n++
+					local.seen[local.n] = local.p
+				}
+			}
+		}
+	}
+	if ( local.n == 0 )
+		end NULL
+	local.pick = ( randomint local.n ) + 1
+end local.seen[local.pick]
 
 //---------------------------------------------------------------------
 panzer_target:
@@ -1717,8 +1750,24 @@ end
 DoNewBarrageDuration local.duration:
 //dprintln "are we starting the new barrage?"
 
-if( $player[1] != NULL )
-	$player[1] playsound arty_leadin05
+	//[bug-10584] the incoming-shell warning goes to every player (was played on $player[1] only, so the
+	//rest of the squad got no warning before each salvo); recipe: t2l4.scr's broadcast VO.
+	exec coop_mod/replace.scr::playsound arty_leadin05
+
+	//[bug-10584] coop: the three generators are TARGET_PLAYER = the first client, so every salvo of the
+	//level hunted the HOST while the squad crossed untouched. Each salvo now picks one player still in
+	//the fight (alive, not spawn-protected) - per player that is the retail "the barrage follows you",
+	//shared instead of stacked on player 1. Solo play is unchanged.
+	if ( level.gametype != 0 )
+	{
+		local.bt = waitthread coop_barrageTarget
+		if ( local.bt != NULL )
+		{
+			$barrage1 target local.bt
+			$barrage2 target local.bt
+			$barrage3 target local.bt
+		}
+	}
 
 	while (local.duration > level.time)
 	{
@@ -1743,8 +1792,34 @@ if( $player[1] != NULL )
 
 end
 	
+//[bug-10584] a random player in the fight: alive, active, not a spectator, not inside the spawn-protection
+//window (so a respawn is not the next salvo's target). NULL = nobody eligible (keep the last target).
+coop_barrageTarget:
+	local.n = 0
+	for ( local.i = 1; local.i <= $player.size; local.i++ )
+	{
+		local.p = $player[local.i]
+		if ( local.p != NULL && isAlive local.p && local.p.dmteam != "spectator" && local.p.flags["coop_isActive"] == 1 )
+		{
+			if ( local.p.flags["coop_spawnProtUntil"] == NIL || level.time >= local.p.flags["coop_spawnProtUntil"] )
+			{
+				local.n++
+				local.list[local.n] = local.p
+			}
+		}
+	}
+	if ( local.n == 0 )
+		end NULL
+	local.pick = ( randomint local.n ) + 1
+end local.list[local.pick]
+
 DoNewBarrage:
 	level.newbarrageon	= 1
+	//[bug-10584] coop: while the field barrage runs, a death respawns at the spawn line (behind the start
+	//cover), not where you fell. The respawn warper put players straight back under the shells - measured
+	//13 deaths in 4.5 min, each respawn hit within 0-2 s. Same toggle as m2l2b's blowing boat.
+	if ( level.gametype != 0 )
+		level.coop_disableSpawnWarper = game.true
 // dprintln "inside newbarrage"
 	while (level.newbarrageon == 1)
 	{
@@ -1784,6 +1859,8 @@ DoNewBarrageOff:
 // dprintln "DoNewBarrageOff"
 
 	level.newbarrageon = 0
+	if ( level.gametype != 0 )
+		level.coop_disableSpawnWarper = game.false	//[bug-10584] field crossed: respawn in place again
 end
 
 
