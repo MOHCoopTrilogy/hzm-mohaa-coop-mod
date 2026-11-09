@@ -102,7 +102,7 @@ state STAND
 		// raise the weapon to the iron sights. Decoupled from secondary-fire so the native bash works
 		// again on +attacksecondary (V). Guarded so grenades, rocket launchers, the mine detector and
 		// items keep their normal secondary action; they never had an iron-sight pose anyway.
-		AIM				: COOP_ADS !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "grenade" !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "item" !IS_WEAPON_ACTIVE "mainhand" "Bazooka" !IS_WEAPON_ACTIVE "mainhand" "Panzerschreck" !IS_WEAPON_ACTIVE "mainhand" "PIAT" !IS_WEAPON_ACTIVE "mainhand" "Minedetector" !IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat" !IS_WEAPON_ACTIVE "mainhand" "Springfield '03 Sniper" !IS_WEAPON_ACTIVE "mainhand" "KAR98 - Sniper" !IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
+		AIM				: COOP_ADS !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "grenade" !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "item" !IS_WEAPON_ACTIVE "mainhand" "Bazooka" !IS_WEAPON_ACTIVE "mainhand" "Panzerschreck" !IS_WEAPON_ACTIVE "mainhand" "Panzerfaust" !IS_WEAPON_ACTIVE "mainhand" "PIAT" !IS_WEAPON_ACTIVE "mainhand" "Minedetector" !IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat" !IS_WEAPON_ACTIVE "mainhand" "Springfield '03 Sniper" !IS_WEAPON_ACTIVE "mainhand" "KAR98 - Sniper" !IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
 
 		CHECK_SECONDARY_ATTACK		: +ATTACK_SECONDARY
 
