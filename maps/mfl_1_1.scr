@@ -12,6 +12,7 @@ main:{
 	waitthread coop_mod/main.scr::main		//coop framework (reads level.fl_start via spawnlocations::mfl_1_1)
 	level.coop_weatherTheme = "rain"
 	level.fl_objDone = 0
+	level.fl_interrogLive = 1
 
 	exec global/ai.scr
 
@@ -151,9 +152,10 @@ fl_ai:{
 			local.e gun "m1 garand"
 			local.e.health = 300
 			if( level.fl_ally_cls[local.i] == "InterrogationVictim" ){
-				//seated on Frontline's interrogation chair: floor-level origin (droptofloor would land him ON the seat)
-				local.e.origin = level.fl_ally[local.i] - ( 0 0 24 )
-				local.e ai_off
+				//staged by fl_interrog_anim on the stock interrogation chair (m1l2a recipe); Frontline's stool sits here
+				level.fl_castroSeat = level.fl_ally[local.i]
+				local.e exec global/disable_ai.scr
+				local.e gun "none"
 				local.e nodamage
 				level.fl_castro = local.e
 			}
@@ -480,18 +482,84 @@ fl_flyby:{
 	}
 }end
 
-//interrogation: the officer stands over the kneeling prisoner while the lines play
+//interrogation: the officer stands over the seated prisoner while the lines play
 fl_interrog_anim:{
+	//m1l2a's interrogation, as the stock game stages it (maps/m1l2a.scr setup ~3780, chairanim, chairhealth):
+	//the prisoner sits on the interrogation chair's tag_oss (OSS_hit_*), the officer stands on tag_german facing
+	//him (German_hit_*). The chair model itself stays hidden - Frontline's own stool is in the room - and only
+	//supplies the two tags, so both actors land exactly where the stock animations expect them.
 	wait 3
-	if( level.fl_castro != NIL && level.fl_castro != NULL ){
-		level.fl_castro ai_off
-		if( level.fl_officer != NIL && level.fl_officer != NULL ){ level.fl_castro turnto level.fl_officer }
-		level.fl_castro anim "chair_radio_listenidle"	//stock seated-in-chair idle (the radio-operator chair set)
-	}
+	if( level.fl_castro == NIL || level.fl_castro == NULL || level.fl_castroSeat == NIL ){ end }
+	local.yaw = 0
 	if( level.fl_officer != NIL && level.fl_officer != NULL ){
-		if( level.fl_castro != NIL && level.fl_castro != NULL ){ level.fl_officer turnto level.fl_castro }
+		local.a = vector_toangles ( level.fl_officer.origin - level.fl_castroSeat )
+		local.yaw = local.a[1]
+	}
+	local.chair = spawn script_model model "models/furniture/interrogationchair.tik"
+	local.chair.origin = level.fl_castroSeat
+	local.chair droptofloor
+	local.chair.angles = ( 0 local.yaw 0 )
+	local.chair notsolid
+	local.chair hide
+	level.fl_chair = local.chair
+	waitframe
+	level.fl_castro.origin = local.chair gettagposition "tag_oss"
+	level.fl_castro.angles = local.chair.angles
+	level.fl_castro.no_idle = 1
+	level.fl_castro anim_scripted "OSS_hit_idle"
+	if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
+		local.o = local.chair gettagposition "tag_german"
+		level.fl_officer exec global/disable_ai.scr
+		level.fl_officer threatbias ignoreme
+		level.fl_officer exec coop_mod/replace.scr::holster
+		level.fl_officer.origin = local.o
+		local.y2 = local.yaw + 180
+		level.fl_officer.angles = ( 0 local.y2 0 )
+		level.fl_officer.no_idle = 1
+		level.fl_officer anim_scripted "German_hit_idle"
+		thread fl_interrog_loop local.o
+		thread fl_interrog_release
 	}
 	println( "^~^~^ FLSET interrogation posed" )
+}end
+
+//the hit loop (m1l2a chairanim)
+fl_interrog_loop local.o:{
+	local.last = 1
+	local.n = 1
+	while( level.fl_interrogLive == 1 && ( isalive level.fl_officer ) ){
+		level.fl_officer.origin = local.o
+		if( ( randomint 100 ) > 85 ){
+			level.fl_officer anim_scripted "German_hit_idle"
+			waitframe
+			level.fl_castro anim_scripted "OSS_hit_idle"
+			wait 0.9
+		}else{
+			while( local.n == local.last ){ local.n = ( randomint 3 ) + 1 }
+			local.last = local.n
+			level.fl_officer anim_scripted ( "German_hit_" + local.n )
+			waitframe
+			level.fl_castro anim_scripted ( "OSS_hit_" + local.n )
+			wait 0.25
+			level.fl_castro waittill animdone
+		}
+	}
+}end
+
+//the officer turns on the team once he is hurt or a player walks up (m1l2a chairhealth); the prisoner gets up
+fl_interrog_release:{
+	local.h = level.fl_officer.health
+	while( ( isalive level.fl_officer ) && level.fl_officer.health == local.h && ( exec coop_mod/replace.scr::withinDistanceOf level.fl_chair 200 ) != 1 ){
+		waitframe
+	}
+	level.fl_interrogLive = 0
+	if( ( isalive level.fl_officer ) ){
+		level.fl_officer exec coop_mod/replace.scr::unholster
+		level.fl_officer threatbias 1000
+		level.fl_officer exec global/enable_ai.scr
+	}
+	if( level.fl_castro != NULL ){ level.fl_castro anim_scripted "OSS_getup" }
+	println( "^~^~^ FLSET interrogation released" )
 }end
 
 fl_assist:{
@@ -520,5 +588,16 @@ fl_assist:{
 			wait 10
 		}
 		println( "^~^~^ FLASSIST obj " + local.i + " done=" + ( level.fl_objDone >= local.i ) )
+		if( local.i == 1 && level.fl_pos["TankVehicle"] != NIL ){
+			//the town walk from 1 to 2 passes the tank (flyby trigger, 2600u); a straight park would skip it
+			for( local.n = 1; local.n <= $player.size; local.n++ ){
+				local.p = $player[local.n]
+				if( local.p != NULL && local.p.health > 0 ){
+					local.p.origin = level.fl_pos["TankVehicle"] + ( 0 1400 16 ) + ( ( local.n * 40 ) 0 0 )
+				}
+			}
+			println( "^~^~^ FLASSIST tank stop" )
+			wait 14
+		}
 	}
 }end
