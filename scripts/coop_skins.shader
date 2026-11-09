@@ -15327,3 +15327,99 @@ coop_skin_bar_bar1918_camo_desert_4
 		rgbGen lightingSpherical
 	}
 }
+
+coop_skin_coop_fg42_irons_gold
+{
+	qer_editorimage textures/models/weapons/coop_fg42hd/fg42hd.jpg
+	{
+		map textures/models/weapons/coop_fg42hd/fg42hd.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 1.00 0.78 0.30
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.40 0.31 0.12
+	}
+}
+
+coop_skin_coop_fg42_irons_chrome
+{
+	qer_editorimage textures/models/weapons/coop_fg42hd/fg42hd.jpg
+	{
+		map textures/models/weapons/coop_fg42hd/fg42hd.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.88 0.92 0.98
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.55 0.58 0.64
+	}
+}
+
+coop_skin_coop_fg42_irons_blued
+{
+	qer_editorimage textures/models/weapons/coop_fg42hd/fg42hd.jpg
+	{
+		map textures/models/weapons/coop_fg42hd/fg42hd.jpg
+		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.44 0.48 0.64
+	}
+	{
+		map textures/coop_skins/env_sheen.tga
+		blendFunc add
+		tcGen environment
+		rgbGen const 0.10 0.12 0.20
+	}
+}
+
+coop_skin_coop_fg42_irons_bloody
+{
+	qer_editorimage textures/coop_skins/coop_fg42_irons/fg42hd_bloody.jpg
+	{
+		map textures/coop_skins/coop_fg42_irons/fg42hd_bloody.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_coop_fg42_irons_camo_woodland
+{
+	qer_editorimage textures/coop_skins/coop_fg42_irons/fg42hd_camo_woodland.jpg
+	{
+		map textures/coop_skins/coop_fg42_irons/fg42hd_camo_woodland.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_coop_fg42_irons_camo_winter
+{
+	qer_editorimage textures/coop_skins/coop_fg42_irons/fg42hd_camo_winter.jpg
+	{
+		map textures/coop_skins/coop_fg42_irons/fg42hd_camo_winter.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_skin_coop_fg42_irons_camo_desert
+{
+	qer_editorimage textures/coop_skins/coop_fg42_irons/fg42hd_camo_desert.jpg
+	{
+		map textures/coop_skins/coop_fg42_irons/fg42hd_camo_desert.jpg
+		rgbGen lightingSpherical
+	}
+}

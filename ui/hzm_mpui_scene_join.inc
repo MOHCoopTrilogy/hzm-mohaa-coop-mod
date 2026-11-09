@@ -15,6 +15,12 @@ scenemodel "models/menu/hub_q_gb_face.tik" 0 0 0 0
 scenemodel "models/menu/hub_q_nb_plaque_face.tik" 0 0 0 0
 scenemodel "models/menu/hub_q_nb_srface.tik" 0 0 0 0
 scenemodel "models/menu/hub_q_wd_plaque_face.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hubclock_face.tik" 279.56 -49.88 133.88 180.0
+scenemodel "models/menu/hzm_hubclock_hour.tik" 279.56 -49.88 133.88 180.0 "clock_h"
+scenemodel "models/menu/hzm_hubclock_minute.tik" 279.56 -49.88 133.88 180.0 "clock_m"
+scenemodel "models/menu/hzm_hubclock_second.tik" 279.56 -49.88 133.88 180.0 "clock_s"
+scenemodel "models/menu/hzm_hubclock_cap.tik" 279.56 -49.88 133.88 180.0
+scenemodel "models/menu/hzm_hubclock_bezel.tik" 279.56 -49.88 133.88 180.0
 scenecam 148.6 -13.1 65.9 3.43 0.00 0.00 50.00
 }
 resource
