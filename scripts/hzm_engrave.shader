@@ -92,3 +92,16 @@ textures/hzm/engrave_metal2
 		alphaGen const 1.0
 	}
 }
+
+// QA only (cg_engraveCheck 1): the quad in flat magenta, depth-tested, so the harness can count how much of it the
+// hands leave in view
+textures/hzm/engrave_check
+{
+	nopicmip
+	cull none
+	polygonOffset
+	{
+		map $whiteimage
+		rgbGen entity
+	}
+}
