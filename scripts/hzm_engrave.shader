@@ -1,8 +1,10 @@
-// HZM coop [engraving 2026-11-09] the personal weapon engraving (client/cl_engrave.cpp carves the image,
-// cgame/cg_engrave.c places it on the gun in hand). The image textures/hzm/engrave_dyn.tga is NOT a file: the client
-// makes it and the renderer keeps it under that name. RGB is a 2x-modulate map (128 = leave the gun alone), so the
-// scratch takes the gun's own lit colour; alpha is how much was scratched away, added as pale raw wood (wood) or bright
-// bare metal through the bluing (metal), lit like the gun.
+// HZM coop [engraving 2026-11-09] the personal weapon engraving (client/cl_engrave.cpp carves the images,
+// cgame/cg_engrave.c places them on the gun in hand). The images textures/hzm/engrave_dyn.tga (one line, 8:1) and
+// engrave_dyn2.tga (two lines, 4:1) are NOT files: the client makes them and the renderer keeps them under those names.
+// RGB is a 2x-modulate map (128 = leave the gun alone), so the scratch takes the gun's own lit colour; alpha is how much
+// was scratched away, added as pale raw wood (wood) or bright bare metal through the bluing (metal), lit like the gun.
+// The metal shader adds the bare metal twice: a scratch in bluing is the brightest thing on the gun.
+
 textures/hzm/engrave_wood
 {
 	nopicmip
@@ -18,7 +20,7 @@ textures/hzm/engrave_wood
 		map textures/hzm/engrave_dyn.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
-		alphaGen const 0.32
+		alphaGen const 0.4
 	}
 }
 
@@ -37,6 +39,56 @@ textures/hzm/engrave_metal
 		map textures/hzm/engrave_dyn.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
-		alphaGen const 0.9
+		alphaGen const 1.0
+	}
+	{
+		map textures/hzm/engrave_dyn.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 1.0
+	}
+}
+
+textures/hzm/engrave_wood2
+{
+	nopicmip
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 0.4
+	}
+}
+
+textures/hzm/engrave_metal2
+{
+	nopicmip
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 1.0
+	}
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 1.0
 	}
 }
