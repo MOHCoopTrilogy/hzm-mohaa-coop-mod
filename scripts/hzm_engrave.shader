@@ -11,16 +11,23 @@ textures/hzm/engrave_wood
 	cull none
 	polygonOffset
 	sort decal
+	// [benchfix] a knife cut through the stain shows raw, pale wood: take the stain away where the blade went (alpha)
 	{
 		map textures/hzm/engrave_dyn.tga
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
 		rgbGen identity
 	}
+	// ... put the bare wood back, lit like the gun (pale on any stain, dark walnut included)
 	{
 		map textures/hzm/engrave_dyn.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
-		alphaGen const 0.4
+	}
+	// ... and the cut's own grain and torn edges (2x modulate: 128 leaves the gun alone)
+	{
+		map textures/hzm/engrave_dyn.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
 	}
 }
 
@@ -55,16 +62,23 @@ textures/hzm/engrave_wood2
 	cull none
 	polygonOffset
 	sort decal
+	// [benchfix] a knife cut through the stain shows raw, pale wood: take the stain away where the blade went (alpha)
 	{
 		map textures/hzm/engrave_dyn2.tga
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
 		rgbGen identity
 	}
+	// ... put the bare wood back, lit like the gun (pale on any stain, dark walnut included)
 	{
 		map textures/hzm/engrave_dyn2.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
-		alphaGen const 0.4
+	}
+	// ... and the cut's own grain and torn edges (2x modulate: 128 leaves the gun alone)
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
 	}
 }
 
@@ -113,16 +127,23 @@ textures/hzm/engrave_wood3
 	cull none
 	polygonOffset
 	sort decal
+	// [benchfix] a knife cut through the stain shows raw, pale wood: take the stain away where the blade went (alpha)
 	{
 		map textures/hzm/engrave_dyn3.tga
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
 		rgbGen identity
 	}
+	// ... put the bare wood back, lit like the gun (pale on any stain, dark walnut included)
 	{
 		map textures/hzm/engrave_dyn3.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
-		alphaGen const 0.4
+	}
+	// ... and the cut's own grain and torn edges (2x modulate: 128 leaves the gun alone)
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
 	}
 }
 
