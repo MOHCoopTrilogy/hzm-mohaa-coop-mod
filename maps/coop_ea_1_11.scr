@@ -1,0 +1,635 @@
+//=========================================================================
+// HZM coop - European Assault pilot: "coop_ea_1_11" (MOH European Assault RUS1 "The Road to Stalingrad",
+// Stalingrad, USSR, 28 January 1943).
+// Named coop_ea_*: the engine loads scripted animations per map by NAME PREFIX (new_generic_human.tik
+// "includes ... coop" block); a non-coop_ name gives the AI none of the scripted sets (bug-10645).
+// The map, its textures and every EA string are GENERATED on the player's own PC by the BYO converter
+// (docs/tools/ea, flconvert.py --game ea) from their own European Assault disc. Nothing of EA is in this file:
+// it is our mission script and only reads the level vars the converter wrote into maps/coop_ea_1_11_data.scr
+// (level.ea_text / ea_pos / ea_axis / ea_ally / ea_start).
+// Mission flow rebuilt by hand from the disc's objective list: ammunition dump -> communication tower ->
+// partisans -> 3 Panzers -> the railgun (3 charges) -> secure and defend the church.
+// Stand-ins: the railgun, the radio tower, the ammo dump and the tanks are EA "smart objects" the converter does
+// not port yet; stock MOHAA models stand in at EA's own placements.
+//=========================================================================
+main:{
+	level.coop_aaMap = 1
+	waitthread maps/coop_ea_1_11_data.scr::init		//converter output, single frame, no waits
+	waitthread coop_mod/main.scr::main		//coop framework (reads level.ea_start via spawnlocations::coop_ea_1_11)
+	level.coop_weatherTheme = "snow"
+	level.ea_objDone = 0
+	level.ea_objN = 6
+	level.ea_tanksLeft = 3
+	level.ea_charges = 0
+	level.ea_chargeOff[1] = ( 220 0 0 )			//three charge points around the railgun, 220u out: clear of the gun's
+	level.ea_chargeOff[2] = ( -110 190 0 )			//solid box, or the use-trace hits the model before the trigger
+	level.ea_chargeOff[3] = ( -110 -190 0 )
+
+	//join card (coop_mod/joincard.scr reads these; jc_table only writes its own maps' keys, so this row stands).
+	//Kept here, not in docs/tools/joincard_titles.tsv: that generator checks every row against the retail MOHAA paks,
+	//which have no European Assault level (the Frontline pilot's recipe). Title = ours (user, 2026-11-09: THEIR DYING
+	//BREATH); date = the disc's mission-intro title card; place = Gorodishche (user, the northern pocket; the disc says Stalingrad); time 0730 = chosen, first light (sunrise ~07:35 local,
+	//approved by the user); unit = OSS attached to Soviet partisans (the disc's briefing). No EA text is copied here.
+	level.coop_jcKicker["coop_ea_1_11"] = "EUROPEAN ASSAULT - RUSSIA"
+	level.coop_jcMission["coop_ea_1_11"] = ""
+	level.coop_jcLevel["coop_ea_1_11"] = ""
+	level.coop_jcTitle["coop_ea_1_11"] = "THEIR DYING BREATH"
+	level.coop_jcSub["coop_ea_1_11"] = ""
+	level.coop_jcSpeaker["coop_ea_1_11"] = ""
+	level.coop_jcQuote["coop_ea_1_11"] = 0
+	level.coop_jcPlace["coop_ea_1_11"] = "Gorodishche, near Stalingrad, USSR"	//user 2026-11-09; the disc says only Stalingrad, USSR (fallback "Gorodishche, USSR" if it overflows the card)
+	level.coop_jcDate["coop_ea_1_11"] = "January 28, 1943 - 0730 hrs"
+	level.coop_jcUnit["coop_ea_1_11"] = "OSS, attached to Soviet partisans"
+
+	exec global/ai.scr
+
+	level waittill prespawn
+	thread ea_props
+	level waittill spawn
+	if( getcvar "coop_eatest" == "1" ){
+		level.ea_selftest = 1
+		thread ea_selftest
+	}
+	if( getcvar "coop_eatest" == "2" ){
+		level.ea_selftest = 1
+		thread ea_patrol
+	}
+	if( getcvar "coop_eatest" == "4" ){
+		thread ea_entdump	//QA: every entity with its model and origin
+	}
+	if( getcvar "coop_eatest" == "3" ){
+		//REAL-INPUT test: the real use triggers stay armed; this only parks the players short of each objective,
+		//facing it - the client walks in (forward key) and presses use itself (Frontline coop_fltest 3 recipe)
+		thread ea_assist
+	}
+	thread ea_kit
+	thread ea_mission
+	thread ea_ai
+}end
+
+//=========================================================================
+// starting kit (t3l1's recipe: replace.scr shims give it in SP and feed the Armory's map kit in coop).
+// An OSS agent with Soviet partisans: PPSh, the Colt .45 sidearm, the M1 bazooka for the Panzers, F1 grenades
+// (EA's own RUS1 player kit is PPSh + M1 bazooka).
+//=========================================================================
+ea_kit:{
+	waitthread coop_mod/replace.scr::waitForPlayer
+	exec coop_mod/replace.scr::takeAll
+	exec coop_mod/replace.scr::item weapons/colt45.tik
+	exec coop_mod/replace.scr::item weapons/bazooka.tik
+	exec coop_mod/replace.scr::item weapons/Russian_F1_grenade.tik
+	exec coop_mod/replace.scr::item weapons/ppsh_smg.tik 1
+	exec coop_mod/replace.scr::ammo pistol 28
+	exec coop_mod/replace.scr::ammo smg 225
+	exec coop_mod/replace.scr::ammo heavy 6
+	exec coop_mod/replace.scr::ammo grenade 3
+	exec coop_mod/replace.scr::fullheal
+	println( "^~^~^ EAKIT given" )
+}end
+
+//=========================================================================
+// wait until any living player is within local.r of local.org; returns that player
+//=========================================================================
+ea_near local.org local.r:{
+	while( 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p != NULL && local.p.health > 0 ){
+				if( vector_length( local.p.origin - local.org ) < local.r ){ end local.p }
+			}
+		}
+		wait 0.5
+	}
+}end
+
+//=========================================================================
+// use-trigger at local.org: returns the player who used it. SOLID, or the use-trace never hits it (bug-10632)
+//=========================================================================
+ea_use local.org:{
+	if( level.ea_selftest == 1 ){
+		local.p = waitthread ea_near local.org 220
+		end local.p
+	}
+	local.t = spawn trigger_use origin local.org
+	local.t solid
+	local.t setsize ( -48 -48 -16 ) ( 48 48 96 )
+	println( "^~^~^ EAUSE armed at " + local.org )
+	while( 1 ){
+		local.t waittill trigger
+		local.p = parm.other
+		if( local.p != NULL ){
+			local.t remove
+			println( "^~^~^ EAUSE trigger at " + local.org + " by " + local.p )
+			end local.p
+		}
+	}
+}end
+
+//=========================================================================
+// EA's own score, decoded on the player's PC (level.ea_music from the data script); silent if absent
+//=========================================================================
+ea_music local.name local.loop:{
+	if( level.ea_music[local.name] == NIL ){ end }
+	if( local.loop == 1 ){
+		waitthread coop_mod/replace.scr::tmstartloop level.ea_music[local.name]
+	}else{
+		waitthread coop_mod/replace.scr::tmstart level.ea_music[local.name] 1
+	}
+	println( "^~^~^ EAMUSIC " + local.name )
+}end
+
+//remove a prop when its charge goes off (the fuse in ea_boom)
+ea_remove_later local.e local.t:{
+	wait local.t
+	if( local.e != NULL ){ local.e remove }
+}end
+
+//=========================================================================
+// explosion at local.org (stock fx + radius damage)
+//=========================================================================
+ea_boom local.org local.big local.fuse:{
+	//a planted charge has a fuse: the planter gets 5 s to step back (an instant blast killed him: coop self-test,
+	//"EA_Alpha blew up"); the warning goes to everyone near. local.fuse 0 = blow at once (a tank killed by fire)
+	if( local.fuse != 0 ){
+		waitthread coop_mod/feed.scr::feed_all 1 "eafuse" "Charge set - get clear!"
+		wait 5
+	}
+	local.m = "models/fx/fx_explosion.tik"
+	if( local.big == 1 ){ local.m = "models/fx/fx_tank_explosion.tik" }
+	local.fx = spawn script_model model local.m origin ( local.org + ( 0 0 32 ) )
+	local.fx anim start
+	local.dmg = 150
+	if( getcvar "coop_eatest" != "" && getcvar "coop_eatest" != "0" ){ local.dmg = 1 }	//dev tests teleport players onto the next charge point
+	radiusdamage ( local.org + ( 0 0 32 ) ) local.dmg 256
+	wait 5
+	if( local.fx != NULL ){ local.fx remove }
+}end
+
+//=========================================================================
+// objectives: HUD = menu (global/objectives.scr), disc text from the converter
+//=========================================================================
+ea_obj local.i local.status:{
+	waitthread global/objectives.scr::add_objectives local.i local.status level.ea_objText[local.i] level.ea_objPos[local.i]
+}end
+
+ea_done local.i:{
+	waitthread ea_obj local.i 3
+	waitthread coop_mod/feed.scr::feed_all 1 ( "eaobj" + local.i ) level.ea_objDoneText[local.i]
+	println( "^~^~^ EAOBJ " + local.i + " done" )
+	level.ea_objDone = local.i
+	if( local.i < level.ea_objN ){
+		waitthread ea_obj ( local.i + 1 ) 2
+		waitthread global/objectives.scr::current_objectives ( local.i + 1 )
+	}
+}end
+
+//respawn progression: the 8 coop spawns move to the last completed objective
+ea_respawn_at local.org:{
+	if( local.org == NIL ){ end }
+	local.v = local.org + ( 0 0 32 )
+	for( local.i = 1; local.i <= 8; local.i++ ){
+		local.dx = ( ( local.i - 1 ) % 4 ) * 48
+		local.dy = ( ( local.i - 1 ) / 4 ) * 48
+		level.flags["coop_spawn"+local.i+"origin"] = local.v + ( local.dx local.dy 0 )
+	}
+	waitthread coop_mod/spawnlocations.scr::spawnlocationsUpdated "ea"
+}end
+
+//=========================================================================
+ea_props:{
+	//stand-ins for EA's smart objects, at EA's own placements
+	if( level.ea_pos["railgun"] != NIL ){
+		level.ea_railgun = spawn script_model model "models/statweapons/15cmcannon.tik" origin level.ea_pos["railgun"]
+		level.ea_railgun.angles = ( 0 level.ea_yaw["railgun"] 0 )
+		level.ea_railgun droptofloor
+		level.ea_railgun solid
+	}
+	if( level.ea_pos["tower"] != NIL ){
+		//prop BEHIND the use point (converter: ea_prop, away from the approach): a solid prop on the trigger eats the use-trace
+		local.tp = level.ea_prop["tower"]
+		if( local.tp == NIL ){ local.tp = level.ea_pos["tower"] + ( 110 0 0 ) }
+		level.ea_tower = spawn script_model model "models/static/static_radiostation1.tik" origin local.tp
+		level.ea_tower droptofloor
+		level.ea_tower solid
+	}
+	if( level.ea_pos["ammo"] != NIL ){
+		local.ap = level.ea_prop["ammo"]
+		if( local.ap == NIL ){ local.ap = level.ea_pos["ammo"] + ( 100 0 0 ) }
+		for( local.i = 0; local.i < 3; local.i++ ){
+			local.c = spawn script_model model "models/static/nazi_crate.tik" origin ( local.ap + ( 0 ( local.i * 44 ) 0 ) )
+			local.c droptofloor
+			local.c solid
+			level.ea_ammo[local.i + 1] = local.c
+		}
+	}
+	//the three Panzers (Tiger stand-in, static): south road by the railgun, EA's squad markers
+	for( local.i = 1; local.i <= 3; local.i++ ){ level.ea_tankPos[local.i] = level.ea_tankpos[local.i] }	//converter: on free ground
+	for( local.i = 1; local.i <= 3; local.i++ ){
+		if( level.ea_tankPos[local.i] == NIL ){ continue }
+		local.t = spawn script_object model "models/static/vehicle_tigertank.tik" origin level.ea_tankPos[local.i]
+		local.yaw = 90 * local.i
+		local.t.angles = ( 0 local.yaw 0 )
+		local.t droptofloor
+		local.t solid
+		level.ea_tank[local.i] = local.t
+		level.ea_tankUse[local.i] = level.ea_use[ ( "tank" + local.i ) ]	//converter: free ground 220u+ out, clear of the hull
+		if( level.ea_tankUse[local.i] == NIL ){ level.ea_tankUse[local.i] = level.ea_tankPos[local.i] - ( 220 0 0 ) }
+	}
+	println( "^~^~^ EAPROPS railgun=" + level.ea_pos["railgun"] + " tower=" + level.ea_pos["tower"] + " ammo=" + level.ea_pos["ammo"] )
+}end
+
+//=========================================================================
+// AI: EA's own spawn points; MOHAA stand-ins (Wehrmacht winter, the mod's Soviet infantry)
+//=========================================================================
+ea_ai:{
+	for( local.i = 1; local.i <= level.ea_axis_n; local.i++ ){
+		//no German starts within 1200u of the player start (the church): EA garrisons it for the finale, but here
+		//the squad spawns inside it and was shot down 12 s after spawning (entmap3). The church defence brings its
+		//own counter-attack from the far spawn points (ea_counterattack).
+		if( vector_length( level.ea_axis[local.i] - level.ea_start ) < 1200 ){ continue }
+		local.m = "models/human/german_winter_type1.tik"
+		if( local.i % 2 == 0 ){ local.m = "models/human/german_winter_type2.tik" }
+		local.e = spawn local.m
+		if( local.e != NULL ){
+			local.e.origin = level.ea_axis[local.i]
+			local.yaw = randomint 360
+			local.e.angles = ( 0 local.yaw 0 )
+			local.e droptofloor
+			local.e german
+			if( local.i % 2 == 0 ){ local.e gun "mp40" }else{ local.e gun "Mauser KAR 98K" }
+		}
+		if( local.i % 6 == 0 ){ waitframe }
+	}
+	for( local.i = 1; local.i <= level.ea_ally_n; local.i++ ){
+		local.m = "models/human/soviet_infantry1.tik"
+		if( local.i % 3 == 1 ){ local.m = "models/human/soviet_infantry2.tik" }
+		if( local.i % 3 == 2 ){ local.m = "models/human/soviet_infantry3.tik" }
+		local.e = spawn local.m
+		if( local.e != NULL ){
+			local.e.origin = level.ea_ally[local.i]
+			local.e droptofloor
+			local.e american
+			local.e gun "ppsh"
+			local.e.health = 300
+		}
+		if( local.i % 6 == 0 ){ waitframe }
+	}
+	if( level.ea_pos["officer"] != NIL ){
+		local.o = spawn models/human/soviet_officer.tik
+		if( local.o != NULL ){
+			local.o.origin = level.ea_pos["officer"]
+			local.o droptofloor
+			local.o american
+			local.o gun "ppsh"
+			local.o.health = 500
+			level.ea_officer = local.o
+		}
+	}
+	println( "^~^~^ EAAI axis=" + level.ea_axis_n + " allies=" + level.ea_ally_n )
+}end
+
+//=========================================================================
+// the mission
+//=========================================================================
+ea_mission:{
+	level.ea_objText[1] = level.ea_text["MO_SignalAdd"]
+	level.ea_objText[2] = level.ea_text["MO_CommAdd"]
+	level.ea_objText[3] = level.ea_text["MO_PartisanAdd"]
+	level.ea_objText[4] = level.ea_text["MO_TankAdd"]
+	level.ea_objText[5] = level.ea_text["MO_PrimaryAdd"]
+	level.ea_objText[6] = level.ea_text["MO_EscapeAdd"]
+	level.ea_objDoneText[1] = level.ea_text["MO_SignalComplete"]
+	level.ea_objDoneText[2] = level.ea_text["MO_CommTowerComplete"]
+	level.ea_objDoneText[3] = level.ea_text["MO_PartisanComplete"]
+	level.ea_objDoneText[4] = level.ea_text["MO_TankComplete"]
+	level.ea_objDoneText[5] = level.ea_text["MO_PrimaryComplete"]
+	level.ea_objDoneText[6] = level.ea_text["MO_EscapeComplete"]
+	level.ea_objPos[1] = level.ea_pos["ammo"]
+	level.ea_objPos[2] = level.ea_pos["tower"]
+	level.ea_objPos[3] = level.ea_pos["partisans"]
+	level.ea_objPos[4] = level.ea_pos["panzer1"]
+	level.ea_objPos[5] = level.ea_pos["railgun"]
+	level.ea_objPos[6] = level.ea_start
+
+	wait 1
+	waitthread ea_obj 1 2
+	for( local.i = 2; local.i <= level.ea_objN; local.i++ ){ waitthread ea_obj local.i 1 }
+	waitthread global/objectives.scr::current_objectives 1
+	thread ea_music "ambient" 1
+
+	//1 - ammunition dump: plant a charge (at the converter's use point, in front of the crates)
+	local.u = level.ea_use["ammo"]
+	if( local.u == NIL ){ local.u = level.ea_objPos[1] }
+	local.p = waitthread ea_use local.u
+	thread ea_boom level.ea_objPos[1] 1
+	for( local.i = 1; local.i <= 3; local.i++ ){
+		if( level.ea_ammo[local.i] != NULL ){ thread ea_remove_later level.ea_ammo[local.i] 5.2 }	//with the blast (fuse)
+	}
+	waitthread ea_done 1
+	waitthread ea_respawn_at level.ea_objPos[1]
+
+	//2 - communication tower: plant a charge
+	local.u = level.ea_use["tower"]
+	if( local.u == NIL ){ local.u = level.ea_objPos[2] }
+	local.p = waitthread ea_use local.u
+	thread ea_boom level.ea_objPos[2] 1
+	if( level.ea_tower != NULL ){ thread ea_remove_later level.ea_tower 5.2 }
+	waitthread ea_done 2
+	waitthread ea_respawn_at level.ea_objPos[2]
+
+	//3 - locate the partisan fighters
+	local.p = waitthread ea_near level.ea_objPos[3] 400
+	waitthread ea_done 3
+	waitthread ea_respawn_at level.ea_objPos[3]
+
+	//4 - the three Panzers: a charge on each (bazooka hits count too)
+	thread ea_music "action" 1
+	for( local.i = 1; local.i <= 3; local.i++ ){ thread ea_tank local.i }
+	while( level.ea_tanksLeft > 0 ){ wait 0.5 }
+	waitthread ea_done 4
+	waitthread ea_respawn_at level.ea_objPos[4]
+
+	//5 - the railgun: three charges
+	for( local.i = 1; local.i <= 3; local.i++ ){ thread ea_charge local.i }
+	while( level.ea_charges < 3 ){ wait 0.5 }
+	wait 3
+	thread ea_boom level.ea_objPos[5] 1
+	wait 5					//the fuse (ea_boom): the gun turns into its wreck with the blast
+	if( level.ea_railgun != NULL ){ level.ea_railgun model "models/statweapons/15cmcannon_d.tik" }
+	waitthread ea_done 5
+	waitthread ea_respawn_at level.ea_objPos[5]
+
+	//6 - secure and defend the church: hold it for 60 s against a counter-attack
+	local.p = waitthread ea_near level.ea_objPos[6] 500
+	thread ea_music "action2" 1
+	thread ea_counterattack
+	local.t0 = level.time
+	while( level.time - local.t0 < 60 ){ wait 1 }
+	waitthread ea_done 6
+
+	thread ea_music "end" 0
+	println( "^~^~^ EAMISSION complete" )
+	wait 4
+	if( level.ea_selftest == 1 ){ end }
+	if( level.gametype == 0 ){
+		//SINGLE PLAYER: back to the main menu like the stock game's last mission (Frontline pilot recipe, bug-10594)
+		println( "^~^~^ EAMISSION sp end -> main menu" )
+		fadeout 3 0 0 0 1
+		exec coop_mod/replace.scr::tmstop
+		wait 3.5
+		$player stufftext "disconnect"
+		end
+	}
+	exec global/missioncomplete.scr coop_ea_1_11 1
+}end
+
+//one Panzer: destroyed by a planted charge or by enough explosive damage
+ea_tank local.i:{
+	local.t = level.ea_tank[local.i]
+	if( local.t == NULL ){
+		level.ea_tanksLeft--
+		end
+	}
+	thread ea_tank_charge local.i
+	local.t takedamage
+	local.t.health = 900
+	while( local.t != NULL && local.t.health > 0 && level.ea_tankDead[local.i] != 1 ){ wait 0.5 }
+	if( level.ea_tankDead[local.i] == 1 ){ end }
+	waitthread ea_tank_kill local.i 0		//killed by explosives: blows at once
+}end
+
+ea_tank_charge local.i:{
+	local.p = waitthread ea_use level.ea_tankUse[local.i]
+	if( level.ea_tankDead[local.i] != 1 ){ waitthread ea_tank_kill local.i 1 }	//planted charge: the fuse runs first
+}end
+
+ea_tank_kill local.i local.fuse:{
+	if( level.ea_tankDead[local.i] == 1 ){ end }
+	level.ea_tankDead[local.i] = 1
+	local.org = level.ea_tankPos[local.i]
+	thread ea_boom local.org 1 local.fuse
+	if( local.fuse == 1 ){ wait 5 }
+	if( level.ea_tank[local.i] != NULL ){
+		local.a = level.ea_tank[local.i].angles
+		level.ea_tank[local.i] remove
+		local.d = spawn script_model model "models/vehicles/tigertank_d.tik" origin local.org
+		local.d.angles = local.a
+		local.d droptofloor
+		local.d solid
+	}
+	level.ea_tanksLeft--
+	local.n = 3 - level.ea_tanksLeft
+	println( "^~^~^ EATANK " + local.i + " destroyed (" + local.n + "/3)" )
+	if( level.ea_tanksLeft > 0 ){
+		waitthread coop_mod/feed.scr::feed_all 1 ( "eatank" + local.i ) level.ea_text["MO_TankNext"]
+	}
+}end
+
+//one railgun charge: three use points around the gun
+ea_charge local.i:{
+	local.org = level.ea_use[ ( "charge" + local.i ) ]
+	if( local.org == NIL ){ local.org = level.ea_objPos[5] + level.ea_chargeOff[local.i] }
+	local.p = waitthread ea_use local.org
+	level.ea_charges++
+	println( "^~^~^ EACHARGE " + local.i + " (" + level.ea_charges + "/3)" )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "eacharge" + local.i ) ( level.ea_charges + " / 3" )
+}end
+
+//church counter-attack: German soldiers from EA's spawn points farthest from the church
+ea_counterattack:{
+	local.c = level.ea_objPos[6]
+	for( local.w = 1; local.w <= 3; local.w++ ){
+		for( local.k = 1; local.k <= 3; local.k++ ){
+			local.best = NIL
+			local.bd = 0
+			for( local.i = 1; local.i <= level.ea_axis_n; local.i++ ){
+				local.d = vector_length( level.ea_axis[local.i] - local.c )
+				if( local.d > 1200 && local.d < 4000 && ( local.best == NIL || ( ( local.i + local.w * 7 + local.k * 3 ) % 5 ) == 0 ) ){
+					local.best = level.ea_axis[local.i]
+				}
+			}
+			if( local.best == NIL ){ continue }
+			local.e = spawn models/human/german_winter_type1.tik
+			if( local.e != NULL ){
+				local.e.origin = local.best
+				local.e droptofloor
+				local.e german
+				local.e gun "mp40"
+				local.e runto local.c
+			}
+		}
+		wait 15
+	}
+}end
+
+//=========================================================================
+// SELF-TEST (dev only, coop_eatest 1): walks the team through the objectives (proximity stands in for the use key)
+//=========================================================================
+ea_selftest:{
+	println( "^~^~^ EATEST start" )
+	local.need = int( getcvar "coop_eatestPlayers" )
+	if( local.need < 1 ){ local.need = 1 }
+	while( $player.size < local.need ){ wait 1 }
+	println( "^~^~^ EATEST players=" + $player.size )
+	wait 8
+	for( local.i = 1; local.i <= level.ea_objN; local.i++ ){
+		while( level.ea_objDone < ( local.i - 1 ) ){ wait 0.5 }
+		local.t0 = level.time
+		while( level.ea_objDone < local.i && level.time - local.t0 < 120 ){
+			if( local.i == 4 ){
+				for( local.k = 1; local.k <= 3; local.k++ ){ waitthread ea_test_go level.ea_tankUse[local.k] 2 }
+			}else if( local.i == 5 ){
+				for( local.k = 1; local.k <= 3; local.k++ ){
+					local.cp = level.ea_use[ ( "charge" + local.k ) ]
+					if( local.cp == NIL ){ local.cp = level.ea_objPos[5] + level.ea_chargeOff[local.k] }
+					waitthread ea_test_go local.cp 2
+				}
+			}else{
+				waitthread ea_test_go level.ea_objPos[local.i] 2
+			}
+			wait 1
+		}
+		println( "^~^~^ EATEST obj " + local.i + " done=" + ( level.ea_objDone >= local.i ) )
+	}
+	println( "^~^~^ EATEST end objDone=" + level.ea_objDone )
+}end
+
+ea_test_go local.org local.hold:{
+	if( local.org == NIL ){ end }
+	for( local.n = 1; local.n <= $player.size; local.n++ ){
+		local.p = $player[local.n]
+		if( local.p != NULL && local.p.health > 0 ){
+			local.p.origin = local.org + ( ( local.n * 40 ) 0 48 )
+		}
+	}
+	if( local.hold > 0 ){ wait local.hold }
+}end
+
+//=========================================================================
+// ASSIST (dev only, coop_eatest 3): park every player 72u short of the next use point, facing it (+x)
+//=========================================================================
+ea_assist:{
+	local.need = int( getcvar "coop_eatestPlayers" )
+	if( local.need < 1 ){ local.need = 1 }
+	while( $player.size < local.need ){ wait 1 }
+	println( "^~^~^ EAASSIST players=" + $player.size )
+	wait 8
+	for( local.i = 1; local.i <= level.ea_objN; local.i++ ){
+		while( level.ea_objDone < ( local.i - 1 ) ){ wait 0.5 }
+		local.t0 = level.time
+		while( level.ea_objDone < local.i && level.time - local.t0 < 180 ){
+			local.key = ""
+			if( local.i == 1 ){ local.key = "ammo" }
+			if( local.i == 2 ){ local.key = "tower" }
+			if( local.i == 4 ){
+				for( local.k = 3; local.k >= 1; local.k-- ){
+					if( level.ea_tankDead[local.k] != 1 ){ local.key = "tank" + local.k }
+				}
+			}
+			if( local.i == 5 ){
+				local.k = level.ea_charges + 1
+				if( local.k > 3 ){ local.k = 3 }
+				local.key = "charge" + local.k
+			}
+			if( local.key != "" && level.ea_app[local.key] != NIL ){
+				waitthread ea_park level.ea_app[local.key] level.ea_appyaw[local.key]
+			}else{
+				waitthread ea_park level.ea_objPos[local.i] 0
+			}
+			wait 6
+		}
+		println( "^~^~^ EAASSIST obj " + local.i + " done=" + ( level.ea_objDone >= local.i ) )
+	}
+	println( "^~^~^ EAASSIST end objDone=" + level.ea_objDone )
+}end
+
+//park every player at local.org facing local.yaw (the converter's clear approach toward the use point)
+ea_park local.org local.yaw:{
+	if( local.org == NIL ){ end }
+	for( local.n = 1; local.n <= $player.size; local.n++ ){
+		local.p = $player[local.n]
+		if( local.p != NULL && local.p.health > 0 ){
+			local.dz = ( local.n - 1 ) * 2
+			local.p.origin = local.org + ( 0 0 local.dz )
+			local.p.viewangles = ( 0 local.yaw 0 )
+		}
+	}
+}end
+
+//=========================================================================
+// PATROL (dev only, coop_eatest 2): teleports player 1 to every EA spawn point and named placement and logs
+// EAPATROL i ok|fell|stuck z0 z1 (fell = dropped > 600u; stuck = the player box starts in solid)
+//=========================================================================
+ea_patrol:{
+	while( $player.size < 1 ){ wait 1 }
+	wait 10
+	local.n = 0
+	for( local.i = 1; local.i <= level.ea_axis_n; local.i++ ){ local.n++; local.pts[local.n] = level.ea_axis[local.i] }
+	for( local.i = 1; local.i <= level.ea_ally_n; local.i++ ){ local.n++; local.pts[local.n] = level.ea_ally[local.i] }
+	//objective points where a player can stand: the use points and approaches (the tank/railgun/crate props sit on
+	//their own placements, so those are not standing spots)
+	local.keys[1] = "ammo"
+	local.keys[2] = "tower"
+	local.keys[3] = "tank1"
+	local.keys[4] = "tank2"
+	local.keys[5] = "tank3"
+	local.keys[6] = "charge1"
+	local.keys[7] = "charge2"
+	local.keys[8] = "charge3"
+	for( local.k = 1; local.k <= 8; local.k++ ){
+		if( level.ea_use[local.keys[local.k]] != NIL ){ local.n++; local.pts[local.n] = level.ea_use[local.keys[local.k]] }
+		if( level.ea_app[local.keys[local.k]] != NIL ){ local.n++; local.pts[local.n] = level.ea_app[local.keys[local.k]] }
+	}
+	if( level.ea_objPos[3] != NIL ){ local.n++; local.pts[local.n] = level.ea_objPos[3] }
+	if( level.ea_start != NIL ){ local.n++; local.pts[local.n] = level.ea_start }
+	local.ok = 0
+	local.fell = 0
+	local.stuck = 0
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.p = $player[1]
+		if( local.p == NULL ){ end }
+		local.z0 = local.pts[local.i][2] - 22
+		local.p.origin = local.pts[local.i] - ( 0 0 22 )
+		wait 2.5
+		local.z1 = local.p.origin[2]
+		local.s = local.p.origin + ( 0 0 2 )
+		local.e = trace local.s ( local.s + ( 0 0 1 ) ) 1 ( -15 -15 0 ) ( 15 15 70 )
+		local.res = "ok"
+		if( local.z1 < local.z0 - 600 ){
+			local.res = "fell"
+			local.fell++
+		}else if( vector_length( local.e - local.s ) < 0.5 ){
+			local.res = "stuck"
+			local.stuck++
+		}else{
+			local.ok++
+		}
+		println( "^~^~^ EAPATROL " + local.i + " " + local.res + " " + local.z0 + " " + local.z1 )
+	}
+	println( "^~^~^ EAPATROL end n=" + local.n + " ok=" + local.ok + " fell=" + local.fell + " stuck=" + local.stuck )
+}end
+
+//=========================================================================
+// ENTITY DUMP (dev only, coop_eatest 4): println every entity's number, class, model and origin, 20 s after the
+// first player is ready (QA: identify unknown props by position; the console 'whatis' loses replies in bulk)
+//=========================================================================
+ea_entdump:{
+	waitthread coop_mod/replace.scr::waitForPlayer
+	wait 20
+	local.n = 0
+	for( local.i = 0; local.i < 1024; local.i++ ){
+		local.e = getentbyentnum local.i
+		if( local.e == NULL ){ continue }
+		local.c = local.e.classname
+		local.md = local.e.model
+		local.tn = local.e.targetname
+		if( local.c == NIL ){ local.c = "-" }
+		if( local.md == NIL ){ local.md = "-" }
+		if( local.tn == NIL ){ local.tn = "" }
+		println ( "^~^~^ EAENT " + local.i + " " + local.c + " " + local.md + " " + local.e.origin + " tn=" + local.tn )
+		local.n++
+		if( local.n % 32 == 0 ){ waitframe }
+	}
+	println ( "^~^~^ EAENT done " + local.n )
+}end
+
