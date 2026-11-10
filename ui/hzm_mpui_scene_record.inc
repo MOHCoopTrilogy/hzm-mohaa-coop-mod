@@ -23,6 +23,7 @@ scenemodel "models/menu/hzm_hubclock_cap.tik" 279.56 -49.88 133.88 180.0
 scenemodel "models/menu/hzm_hubclock_bezel.tik" 279.56 -49.88 133.88 180.0
 scenemodel "models/menu/hzm_hub_rack.tik" 0 0 0 0
 scenemodel "models/menu/hzm_hub_rackshadow.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub_posters.tik" 0 0 0 0
 scenecam 205.8 -86.6 87.7 1.97 0.00 0.00 46.00
 }
 resource
