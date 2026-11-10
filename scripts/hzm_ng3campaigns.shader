@@ -309,6 +309,26 @@ textures/menu/hzm_ng3c_pin
 		rgbGen identity
 	}
 }
+textures/menu/hzm_ng3c_lead_fl1
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_lead_fl1.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ng3c_lead_ea1
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_lead_ea1.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
 textures/menu/hzm_ng3c_done
 {
 	nopicmip
