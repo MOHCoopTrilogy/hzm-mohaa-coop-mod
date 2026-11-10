@@ -12,16 +12,30 @@ textures/hzm/engrave_wood
 	polygonOffset
 	sort decal
 	// [benchfix] a knife cut through the stain shows raw, pale wood: take the stain away where the blade went (alpha)
+	// [benchsize] twice, the second a pixel and a half along: a knife cut in wood is wider than a scratch in bluing, and the
+	// thin stroke vanished at hip distance on a light stock (Kar98k)
 	{
 		map textures/hzm/engrave_dyn.tga
 		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
 		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn.tga
+		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
+		rgbGen identity
+		tcMod transform 1 0 0 1 0.0015 0.0047
 	}
 	// ... put the bare wood back, lit like the gun (pale on any stain, dark walnut included)
 	{
 		map textures/hzm/engrave_dyn.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
+	}
+	{
+		map textures/hzm/engrave_dyn.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		tcMod transform 1 0 0 1 0.0015 0.0047
 	}
 	// ... and the cut's own grain and torn edges (2x modulate: 128 leaves the gun alone)
 	{
@@ -63,16 +77,30 @@ textures/hzm/engrave_wood2
 	polygonOffset
 	sort decal
 	// [benchfix] a knife cut through the stain shows raw, pale wood: take the stain away where the blade went (alpha)
+	// [benchsize] twice, the second a pixel and a half along: a knife cut in wood is wider than a scratch in bluing, and the
+	// thin stroke vanished at hip distance on a light stock (Kar98k)
 	{
 		map textures/hzm/engrave_dyn2.tga
 		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
 		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
+		rgbGen identity
+		tcMod transform 1 0 0 1 0.0029 0.0047
 	}
 	// ... put the bare wood back, lit like the gun (pale on any stain, dark walnut included)
 	{
 		map textures/hzm/engrave_dyn2.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
+	}
+	{
+		map textures/hzm/engrave_dyn2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		tcMod transform 1 0 0 1 0.0029 0.0047
 	}
 	// ... and the cut's own grain and torn edges (2x modulate: 128 leaves the gun alone)
 	{
@@ -128,16 +156,30 @@ textures/hzm/engrave_wood3
 	polygonOffset
 	sort decal
 	// [benchfix] a knife cut through the stain shows raw, pale wood: take the stain away where the blade went (alpha)
+	// [benchsize] twice, the second a pixel and a half along: a knife cut in wood is wider than a scratch in bluing, and the
+	// thin stroke vanished at hip distance on a light stock (Kar98k)
 	{
 		map textures/hzm/engrave_dyn3.tga
 		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
 		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_ZERO GL_ONE_MINUS_SRC_ALPHA
+		rgbGen identity
+		tcMod transform 1 0 0 1 0.0029 0.0023
 	}
 	// ... put the bare wood back, lit like the gun (pale on any stain, dark walnut included)
 	{
 		map textures/hzm/engrave_dyn3.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen lightingSpherical
+	}
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		tcMod transform 1 0 0 1 0.0029 0.0023
 	}
 	// ... and the cut's own grain and torn edges (2x modulate: 128 leaves the gun alone)
 	{
