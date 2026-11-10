@@ -1,0 +1,711 @@
+//=========================================================================================================================
+// ADVANCED TRAINING (m4l0, coop_advTraining 1) - the course sequencer.        [advtrain 2026-11-10]
+// Plan: docs/proposals/advanced_training_2026-11-09/PLAN.md (D1-D6). Basic training (maps/training.scr) is untouched.
+//
+// maps/m4l0.scr::main reads coop_advTraining before the coop init and, after main.scr::main returns, waitthreads
+// branch (below) instead of the Farmhouse raid. Every station DRIVES the mod's real feature - the medkit key, DBNO,
+// the ally revive, the body search, the sandbags, the ammo box, the signal-smoke paradrop, the binocular bombing run -
+// and reads what that feature already reports, through ONE tap: challenges.scr::chal_bump, xp.scr::xp_award,
+// daily.scr::daily_onEmote and loot.scr::searched pass their call here while level.coop_trainingMap == 1 (and pay
+// nothing). What no feature reports (cover, ADS, prone, sprint, MG heat, medkit use) is polled from player state.
+//
+// Files: at_course.scr (this: sequencer, objectives, warps, tap), at_st_move.scr (St 0 1 3 2), at_st_medic.scr
+// (St 5 6), at_st_support.scr (St 7 8 9 4), at_st_final.scr (St 10), at_targets.scr (props, shootable targets).
+// Split so one parse killer kills one station group, not the course (TRAPS T1).
+//
+// OBJECTIVES (user rule: on-screen text == objective menu): every station line goes through
+// global/objectives.scr::add_objectives - the one channel that drives both the menu and the New Objective card - from
+// ONE table, level.at_objTxt[st]. Per-player sub-steps are feed category 2 lines (never 4: once-per-profile hints).
+// The native/coop HUD has 8 slots: the first eight stations take slots 1-8; at the ninth the finished eight are hidden
+// and slots 1-4 are reused (their completion flags cleared first, or current_objectives refuses them).
+//
+// DEV: coop_atStation <pos> starts at that course position (0-10); coop_atSelftest 1 lets each station drive its own
+// features on every trainee (at_*::selftest_*) so a headless run walks the whole course. ^~^~^ ATRAIN lines are the
+// machine-readable trail.
+//=========================================================================================================================
+
+//=========================================================================
+branch:{
+//=========================================================================
+	level.coop_trainingMap = 1
+	level.coop_weatherTheme = "none"			//D6: no rain on the course (the raid keeps "rain")
+	level.coop_feature_paradrop = 1			//the final's officer may drop smoke as well as binoculars
+	level.coop_feature_binoc = 1
+	level.coop_trainingDbnoTimer = 600		//dbno.scr: a drill never bleeds a trainee out
+	level.coop_noFlak = 1					//aircraft.scr::flakPlan + paradrop.scr: no flak, no crash, no lost C-47
+	level.coop_atPayOpen = 0				//xp.scr: nothing pays until the graduation
+	println( "^~^~^ ATRAIN branch on" )
+
+	level waittill prespawn
+	local.tempstring = "0.25 0.15 0.1"
+	level.farplane = 25000
+	level.farplanecolor = local.tempstring
+	exec global/ambient.scr m4l0
+	exec global/friendly.scr
+	exec global/door_locked.scr
+	level.friendly1 exec global/disable_ai.scr
+	level.friendly2 exec global/disable_ai.scr
+	level.friendly3 exec global/disable_ai.scr
+	level.friendly4 exec global/disable_ai.scr
+
+	level waittill spawn
+	level.friendly1 nodamage
+	level.friendly2 nodamage
+	level.friendly3 nodamage
+	level.friendly4 nodamage
+	waitthread strip
+	thread start
+}end
+
+//=========================================================================
+// Remove the raid: its triggers are gated in maps/m4l0.scr, its spawners and bomber flyover go here, and every German
+// outside the farmhouse is deleted (the farmhouse garrison stays, asleep, for the final). Runs at level spawn, before
+// any player is in the world, so nothing is seen to vanish.
+//=========================================================================
+strip:{
+	if( $enemyspawnertrigger != NULL ){ $enemyspawnertrigger remove }
+	if( $bombertrigger != NULL ){ $bombertrigger remove }
+	if( $level_end_trigger != NULL ){ $level_end_trigger remove }
+	if( $enemyspawner != NULL ){ $enemyspawner remove }
+	level.at_garN = 0
+	level.at_officer = NULL
+	local.max = int( getcvar( "maxentities" ) )
+	if( local.max < 1 ){ local.max = 1024 }
+	local.gone = 0
+	for( local.n = 0; local.n < local.max; local.n++ ){
+		local.e = getentity( local.n )
+		if( local.e == NULL || local.e == NIL ){ continue }
+		if( local.e.classname != "Actor" ){ continue }
+		if( local.e == level.friendly1 || local.e == level.friendly2 || local.e == level.friendly3 || local.e == level.friendly4 ){ continue }
+		if( local.e.origin[0] < 4000 ){
+			local.e remove
+			local.gone++
+			continue
+		}
+		local.e exec global/disable_ai.scr
+		level.at_garN++
+		level.at_gar[level.at_garN] = local.e
+		if( level.at_officer == NULL ){
+			if( waitthread coop_mod/main.scr::containsText local.e.model "officer" 0 ){ level.at_officer = local.e }
+		}
+	}
+	println( "^~^~^ ATRAIN strip removed=" + local.gone + " garrison=" + level.at_garN + " officer=" + ( level.at_officer != NULL ) )
+}end
+
+//=========================================================================
+// the table: course order, station texts, rows, anchors. Coordinates were measured on m4l0's pathnodes and walked in
+// the harness (docs/proposals/advanced_training_2026-11-09/BUILD.md); every prop is ground-traced where it is spawned.
+//=========================================================================
+table:{
+	// course order (PLAN 2.2): 0 > 1 > 3 > 2 > 5 > 6 > 7 > 8 > 9 > 4 > 10
+	level.at_order[0] = 0
+	level.at_order[1] = 1
+	level.at_order[2] = 3
+	level.at_order[3] = 2
+	level.at_order[4] = 5
+	level.at_order[5] = 6
+	level.at_order[6] = 7
+	level.at_order[7] = 8
+	level.at_order[8] = 9
+	level.at_order[9] = 4
+	level.at_order[10] = 10
+	level.at_orderN = 11
+
+	level.at_objTxt[0] = "Muster: salute and report ready"
+	level.at_objTxt[1] = "Run the lane: sprint, sneak, crawl, quick-draw"
+	level.at_objTxt[3] = "Range: aimed shots, aimed reload, long shots, bash"
+	level.at_objTxt[2] = "Cover drill: take cover, peek, blind-fire"
+	level.at_objTxt[5] = "Field medicine: use a medkit, patch a squadmate, search a casualty"
+	level.at_objTxt[6] = "Down, not out: revive a trainee, revive yourself"
+	level.at_objTxt[7] = "Dig in: place sandbags, take cover behind them, resupply, overheat the MG"
+	level.at_objTxt[8] = "Supply drop: signal the drop with smoke, link up with the paratroopers"
+	level.at_objTxt[9] = "Fire mission: call a bombing run on the target box"
+	level.at_objTxt[4] = "Grenade pit: clear 3 bunkers, one with a cooked grenade"
+	level.at_objTxt[10] = "Final exercise: kill the officer"
+	level.at_objTxt[11] = "Final exercise: take the documents"
+
+	// objective slot per station (8 native slots: see the header)
+	level.at_objSlot[0] = 1
+	level.at_objSlot[1] = 2
+	level.at_objSlot[3] = 3
+	level.at_objSlot[2] = 4
+	level.at_objSlot[5] = 5
+	level.at_objSlot[6] = 6
+	level.at_objSlot[7] = 7
+	level.at_objSlot[8] = 8
+	level.at_objSlot[9] = 1
+	level.at_objSlot[4] = 2
+	level.at_objSlot[10] = 3
+	level.at_objSlot[11] = 4
+
+	// rows (per-player checklist; the feed names each one as it ticks)
+	level.at_rowN[0] = 2
+	level.at_rowTxt[0][1] = "salute (wheel, emote page)"
+	level.at_rowTxt[0][2] = "reported ready"
+	level.at_rowN[1] = 4
+	level.at_rowTxt[1][1] = "sprint"
+	level.at_rowTxt[1][2] = "sneak (walk)"
+	level.at_rowTxt[1][3] = "crawl (prone)"
+	level.at_rowTxt[1][4] = "quick-draw sidearm"
+	level.at_rowN[3] = 4
+	level.at_rowTxt[3][1] = "3 aimed hits"
+	level.at_rowTxt[3][2] = "aimed reload"
+	level.at_rowTxt[3][3] = "3 long shots"
+	level.at_rowTxt[3][4] = "rifle-butt bash"
+	level.at_rowN[2] = 3
+	level.at_rowTxt[2][1] = "take cover"
+	level.at_rowTxt[2][2] = "peek"
+	level.at_rowTxt[2][3] = "blind-fire hit"
+	level.at_rowN[5] = 3
+	level.at_rowTxt[5][1] = "medkit used"
+	level.at_rowTxt[5][2] = "squadmate patched"
+	level.at_rowTxt[5][3] = "casualty searched"
+	level.at_rowN[6] = 2
+	level.at_rowTxt[6][1] = "revived a trainee"
+	level.at_rowTxt[6][2] = "revived yourself"
+	level.at_rowN[7] = 4
+	level.at_rowTxt[7][1] = "sandbags placed"
+	level.at_rowTxt[7][2] = "in cover behind your bags"
+	level.at_rowTxt[7][3] = "resupplied from an ammo box"
+	level.at_rowTxt[7][4] = "MG overheated"
+	level.at_rowN[8] = 2
+	level.at_rowTxt[8][1] = "drop called"
+	level.at_rowTxt[8][2] = "linked up with the paratroopers"
+	level.at_rowN[9] = 1
+	level.at_rowTxt[9][1] = "bombing run called"
+	level.at_rowN[4] = 2
+	level.at_rowTxt[4][1] = "3 bunkers cleared"
+	level.at_rowTxt[4][2] = "cooked grenade"
+
+	// anchors: where the squad is warped for the station, and the facing
+	level.at_anc[0] = ( -5688 -5576 24 )
+	level.at_yaw[0] = 90
+	level.at_anc[1] = level.at_anc[0]
+	level.at_yaw[1] = 90
+	// the range shoots up the start lane (the plan's (-5408 -4328) faces the farm buildings: BSP-traced, 2026-11-10)
+	level.at_anc[3] = ( -5688 -5576 24 )
+	level.at_yaw[3] = 90
+	level.at_anc[2] = level.at_anc[3]
+	level.at_yaw[2] = 90
+	level.at_anc[5] = ( -5300 -2420 120 )
+	level.at_yaw[5] = 150
+	level.at_anc[6] = level.at_anc[5]
+	level.at_yaw[6] = 150
+	level.at_anc[7] = ( -3392 -4664 40 )
+	level.at_yaw[7] = 45
+	level.at_anc[8] = ( 856 -5080 -72 )
+	level.at_yaw[8] = 90
+	// the fire-mission vantage: north of the box, 2,680u off and 230u above it (the plan's ridge spot backs onto a barn;
+	// BSP + pathnode-profile sightline search, 2026-11-10)
+	level.at_anc[9] = ( 2648 -8 184 )
+	level.at_yaw[9] = 252
+	level.at_anc[4] = ( -2992 3736 0 )
+	level.at_yaw[4] = 90
+	level.at_anc[10] = ( 4568 904 536 )
+	level.at_yaw[10] = 75
+	// which stations a ready-gate vote may skip: only where USE is not itself a drill (the gate reads the same key)
+	level.at_vote[0] = 1
+	level.at_vote[1] = 1
+	level.at_vote[3] = 1
+	level.at_vote[2] = 1
+	level.at_vote[9] = 1
+	level.at_vote[4] = 1
+	level.at_timeout = 240
+	level.at_tmo[8] = 360		//the C-47 run and the chutes take a minute and more
+	level.at_tmo[9] = 480		//up to four strikes, ~25 s each, plus the binocular hand-overs
+	level.at_tmo[10] = 900		//the final is a fight, not a drill
+	if( getcvar( "coop_atTimeout" ) != "" ){ level.at_timeout = int( getcvar( "coop_atTimeout" ) ) }
+}end
+
+//=========================================================================
+start:{
+//=========================================================================
+	waitthread table
+	waitthread coop_mod/replace.scr::waitForPlayer
+	wait 2
+	local.first = 0
+	if( getcvar( "coop_atStation" ) != "" ){ local.first = int( getcvar( "coop_atStation" ) ) }
+	if( local.first < 0 || local.first >= level.at_orderN ){ local.first = 0 }
+	level.at_selftest = 0
+	if( getcvar( "coop_atSelftest" ) == "1" ){ level.at_selftest = 1 }
+	println( "^~^~^ ATRAIN start first=" + local.first + " selftest=" + level.at_selftest )
+
+	// the eight finished stations are hidden as the ninth goes up (see the header); a dev start past that point
+	// registers nothing below it
+	for( local.pos = local.first; local.pos < level.at_orderN; local.pos++ ){
+		level.at_pos = local.pos
+		local.st = level.at_order[local.pos]
+		if( local.pos == 8 ){ waitthread obj_rollover }
+		waitthread run_station local.st
+	}
+	waitthread maps/m4l0/at_st_final.scr::finish
+}end
+
+//=========================================================================
+// one station, start to finish: warp, setup, poll the squad until everyone is done, a vote passes or it times out
+//=========================================================================
+run_station local.st:{
+	level.at_st = local.st
+	level.at_stT0 = level.time
+	println( "^~^~^ ATRAIN station st=" + local.st + " pos=" + level.at_pos )
+	if( local.st != 1 && local.st != 2 ){ waitthread warp level.at_anc[local.st] level.at_yaw[local.st] }
+	else { waitthread setspawn level.at_anc[local.st] level.at_yaw[local.st] }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		if( $player[local.i] != NULL ){ waitthread p_reset $player[local.i] local.st }
+	}
+	level.at_lastD = 0 - 1
+	level.at_lastN = 0 - 1
+	waitthread obj_update local.st
+	if( local.st != 10 ){ waitthread current_slot level.at_objSlot[local.st] }
+	thread coop_mod/replace.scr::playsound atr_16
+	waitthread dispatch_begin local.st
+	if( level.at_vote[local.st] == 1 ){
+		level.coop_readyGateActive = 0
+		waitframe
+		thread coop_mod/readygate.scr::coop_readyGateStart
+	}
+
+	local.why = "done"
+	while( 1 ){
+		local.n = 0
+		local.d = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( local.p.dmteam == "spectator" ){ continue }
+			local.n++
+			if( local.p.flags["at_st"] != local.st ){ waitthread p_reset local.p local.st }	//a late joiner (spawned at this station)
+			if( local.p.flags["at_done"] == 1 ){ local.d++ }
+			waitthread lost_sweep local.p local.st
+		}
+		level.at_n = local.n
+		level.at_d = local.d
+		if( local.d != level.at_lastD || local.n != level.at_lastN ){ waitthread obj_update local.st }
+		waitthread dispatch_squad local.st
+		if( local.n >= 1 && local.d >= local.n ){ break }
+		if( level.at_stForce == 1 ){
+			level.at_stForce = 0
+			local.why = "forced"
+			break
+		}
+		if( level.at_vote[local.st] == 1 && level.coop_readyGateDone == 1 && level.coop_readyGateActive != 1 ){
+			if( local.st == 0 ){		//Muster IS the ready gate: everyone reported (the gate clears its own flags at once)
+				waitthread row_all 2
+				break
+			}
+			local.why = "vote"
+			break
+		}
+		local.tmo = level.at_timeout
+		if( level.at_tmo[local.st] != NIL ){ local.tmo = level.at_tmo[local.st] }
+		if( level.time - level.at_stT0 > local.tmo ){
+			local.why = "timeout"
+			break
+		}
+		wait 0.5
+	}
+	level.coop_readyGateActive = 0
+	if( local.why != "done" ){
+		println( "^~^~^ ATRAIN skip st=" + local.st + " why=" + local.why )
+		if( local.why == "timeout" ){ waitthread coop_mod/feed.scr::feed_all 1 "atr_skip" "Time is up on this station - moving on" }
+		else { waitthread coop_mod/feed.scr::feed_all 1 "atr_skip" "The squad voted to move on" }
+	}
+	println( "^~^~^ ATRAIN station_done st=" + local.st + " why=" + local.why + " done=" + level.at_d + "/" + level.at_n )
+	level.at_d = level.at_n
+	waitthread obj_update local.st 3
+	thread coop_mod/replace.scr::playsound atr_tick
+	waitthread dispatch_end local.st
+	level.at_st = 0 - 1
+	wait 2
+}end
+
+//=========================================================================
+// per-player state for a station: clear the rows, then start that station's poll on him
+//=========================================================================
+p_reset local.p local.st:{
+	if( local.p == NULL ){ end }
+	local.p.flags["at_st"] = local.st
+	local.p.flags["at_done"] = 0
+	for( local.k = 1; local.k <= 4; local.k++ ){ local.p.flags["at_r" + local.k] = 0 }
+	local.p.flags["at_farT"] = NIL
+	local.p thread dispatch_player local.st
+}end
+
+//=========================================================================
+// a row ticks once per player per station; the last row finishes the station for him
+//=========================================================================
+row local.p local.k:{
+	if( local.p == NULL ){ end }
+	local.st = level.at_st
+	if( local.st == NIL || local.st < 0 ){ end }
+	if( local.p.flags["at_st"] != local.st ){ end }
+	if( local.p.flags["at_r" + local.k] == 1 ){ end }
+	local.p.flags["at_r" + local.k] = 1
+	local.got = 0
+	local.rn = level.at_rowN[local.st]
+	for( local.j = 1; local.j <= local.rn; local.j++ ){
+		if( local.p.flags["at_r" + local.j] == 1 ){ local.got++ }
+	}
+	local.p playsound atr_tick
+	println( "^~^~^ ATRAIN row st=" + local.st + " row=" + local.k + " ent=" + local.p.entnum + " " + local.got + "/" + local.rn )
+	waitthread coop_mod/feed.scr::feed_player local.p 2 ( "atr" + local.k ) ( "Done: " + level.at_rowTxt[local.st][local.k] + " (" + local.got + "/" + local.rn + ")" )
+	if( local.got >= local.rn && local.p.flags["at_done"] != 1 ){
+		local.p.flags["at_done"] = 1
+		if( level.at_vote[local.st] == 1 && local.st != 0 ){
+			waitthread coop_mod/feed.scr::feed_player local.p 2 "atr_done" "Station done - press USE to vote to move on. Keep practising meanwhile."
+		} else {
+			waitthread coop_mod/feed.scr::feed_player local.p 2 "atr_done" "Station done - free practice until the squad is finished"
+		}
+	}
+}end
+
+//=========================================================================
+// a squad-wide row (the smoke call): ticks for every trainee at once
+//=========================================================================
+row_all local.k:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		waitthread row local.p local.k
+	}
+}end
+
+//=========================================================================
+// THE TAP - challenges.scr::chal_bump ("c:<stat>"), xp.scr::xp_award ("x:<reason>", label), daily.scr::daily_onEmote
+// ("emote"), loot.scr::searched ("searched"). Nothing is paid; the action is credited to the station in progress.
+//=========================================================================
+tap local.p local.kind local.v:{
+	if( local.p == NULL || local.p == NIL ){ end }
+	if( local.p.classname != "Player" ){ end }
+	local.st = level.at_st
+	if( local.st == NIL ){ end }
+	if( getcvar( "coop_atDebug" ) == "1" ){ println( "^~^~^ ATRAIN tap st=" + local.st + " ent=" + local.p.entnum + " kind=" + local.kind ) }
+	if( local.kind == "c:revive" ){ local.p.flags["at_crevT"] = level.time }
+	switch( local.st ){
+		case 0:
+			if( local.kind == "emote" ){ waitthread row local.p 1 }
+			break
+		case 5:
+			if( local.kind == "x:revive" && local.v == "Patched a Squadmate" ){ waitthread row local.p 2 }
+			if( local.kind == "c:allyrevive" && level.at_solo5 == 1 ){ waitthread row local.p 2 }
+			if( local.kind == "searched" ){ waitthread row local.p 3 }
+			break
+		case 6:
+			if( local.kind == "c:revive" ){ waitthread row local.p 1 }
+			if( local.kind == "c:allyrevive" ){
+				if( level.at_n <= 1 || local.p.flags["at_soloSix"] == 1 ){ waitthread row local.p 1 }
+			}
+			if( local.kind == "x:revive" && local.v == NIL ){ thread tap_selfrevive local.p }
+			break
+		case 8:
+			if( local.kind == "c:reinforce" ){ waitthread row_all 1 }
+			break
+		case 9:
+			if( local.kind == "c:airstrike" ){
+				waitthread row local.p 1
+				level.at_strikeOk = 1
+			}
+			break
+	}
+}end
+
+// xp_award "revive" with no label is BOTH the self-revive and a team revive; a team revive also bumps "revive" in the
+// same frame (dbno.scr:1052-1060), so wait for it and call it a self-revive only when it did not come
+tap_selfrevive local.p:{
+	wait 0.3
+	if( local.p == NULL ){ end }
+	if( local.p.flags["at_crevT"] != NIL && level.time - local.p.flags["at_crevT"] < 1 ){ end }
+	waitthread row local.p 2
+}end
+
+//=========================================================================
+// objectives: one table, one channel (global/objectives.scr drives the menu AND the card)
+//=========================================================================
+obj_text local.st:{
+	local.t = level.at_objTxt[local.st]
+	local.n = level.at_n
+	local.d = level.at_d
+	if( local.n == NIL || local.n < 1 ){ local.n = 1 }
+	if( local.d == NIL ){ local.d = 0 }
+	if( local.d > local.n ){ local.d = local.n }
+	local.t = local.t + " [" + local.d + "/" + local.n + "]"
+}end local.t
+
+obj_update local.st local.status:{
+	if( local.status == NIL ){ local.status = 2 }
+	if( local.st == 10 ){ end }		//the final drives its own two lines (at_st_final.scr)
+	level.at_lastD = level.at_d
+	level.at_lastN = level.at_n
+	local.txt = waitthread obj_text local.st
+	waitthread global/objectives.scr::add_objectives level.at_objSlot[local.st] local.status local.txt level.at_anc[local.st]
+}end
+
+current_slot local.slot:{
+	$world.flags["objectiveComplete" + local.slot] = NIL
+	waitthread global/objectives.scr::current_objectives local.slot
+}end
+
+// before the ninth station: hide the eight finished lines, free their slots
+obj_rollover:{
+	for( local.s = 1; local.s <= 8; local.s++ ){
+		waitthread global/objectives.scr::add_objectives local.s 1 ""
+		$world.flags["objectiveComplete" + local.s] = NIL
+	}
+	println( "^~^~^ ATRAIN obj_rollover" )
+}end
+
+//=========================================================================
+// squad warp under a fade (one squad, one screen: the global fade is the right tool here). Each trainee gets his own
+// spot on a line across the facing, and that spot becomes his respawn point, so a death puts him back at the station.
+//=========================================================================
+warp local.org local.yaw:{
+	fadeout 0.5 0 0 0 1
+	wait 0.6
+	waitthread dispatch_pre level.at_st		//what must change while every screen is black (spawn, teardown)
+	waitthread setspawn local.org local.yaw
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		local.spot = level.flags["coop_spawn" + local.i + "origin"]
+		local.p origin ( local.spot + ( 0 0 24 ) )
+		local.p droptofloor 512
+		thread coop_mod/main.scr::resetSpawn local.p
+		local.p thread coop_mod/main.scr::playerFace ( 0 local.yaw 0 )
+		thread coop_mod/main.scr::playerMakeSolidAsap local.i
+	}
+	wait 0.5
+	fadein 0.8 0 0 0 1
+}end
+
+setspawn local.org local.yaw:{
+	local.left = angles_toleft ( 0 local.yaw 0 )
+	for( local.i = 1; local.i <= 8; local.i++ ){
+		local.k = local.i - 1
+		local.half = int( ( local.k + 1 ) / 2 )
+		local.side = 1
+		if( local.k - ( int( local.k / 2 ) * 2 ) == 1 ){ local.side = 0 - 1 }
+		local.off = local.half * 56 * local.side
+		level.flags["coop_spawn" + local.i + "origin"] = local.org + ( local.left * local.off )
+		level.flags["coop_spawn" + local.i + "angles"] = ( 0 local.yaw 0 )
+	}
+}end
+
+//=========================================================================
+// a trainee more than 2500u from the station for 10 s is brought back (no trigger_hurt on m4l0, but it is big)
+//=========================================================================
+lost_sweep local.p local.st:{
+	if( local.p == NULL ){ end }
+	if( !( isAlive local.p ) ){ end }
+	local.a = level.at_anc[local.st]
+	if( local.a == NIL ){ end }
+	if( vector_length ( local.p.origin - local.a ) < 2500 ){
+		local.p.flags["at_farT"] = NIL
+		end
+	}
+	if( local.p.flags["at_farT"] == NIL ){
+		local.p.flags["at_farT"] = level.time
+		end
+	}
+	if( level.time - local.p.flags["at_farT"] < 10 ){ end }
+	local.p.flags["at_farT"] = NIL
+	local.p origin ( local.a + ( 0 0 24 ) )
+	local.p droptofloor 512
+	waitthread coop_mod/feed.scr::feed_player local.p 2 "atr_lost" "Back to the station, trainee"
+	println( "^~^~^ ATRAIN lost_return ent=" + local.p.entnum + " st=" + local.st )
+}end
+
+//=========================================================================
+// the station files (switch dispatch: a thread path cannot be built from a string)
+//=========================================================================
+dispatch_begin local.st:{
+	switch( local.st ){
+		case 0:
+			waitthread maps/m4l0/at_st_move.scr::st0_begin
+			break
+		case 1:
+			waitthread maps/m4l0/at_st_move.scr::st1_begin
+			break
+		case 3:
+			waitthread maps/m4l0/at_st_move.scr::st3_begin
+			break
+		case 2:
+			waitthread maps/m4l0/at_st_move.scr::st2_begin
+			break
+		case 5:
+			waitthread maps/m4l0/at_st_medic.scr::st5_begin
+			break
+		case 6:
+			waitthread maps/m4l0/at_st_medic.scr::st6_begin
+			break
+		case 7:
+			waitthread maps/m4l0/at_st_support.scr::st7_begin
+			break
+		case 8:
+			waitthread maps/m4l0/at_st_support.scr::st8_begin
+			break
+		case 9:
+			waitthread maps/m4l0/at_st_support.scr::st9_begin
+			break
+		case 4:
+			waitthread maps/m4l0/at_st_support.scr::st4_begin
+			break
+		case 10:
+			waitthread maps/m4l0/at_st_final.scr::st10_begin
+			break
+	}
+}end
+
+dispatch_pre local.st:{
+	switch( local.st ){
+		case 5:
+			waitthread maps/m4l0/at_st_medic.scr::st5_pre
+			break
+		case 9:
+			waitthread maps/m4l0/at_st_support.scr::para_teardown
+			break
+	}
+}end
+
+dispatch_squad local.st:{
+	switch( local.st ){
+		case 5:
+			waitthread maps/m4l0/at_st_medic.scr::st5_squad
+			break
+		case 6:
+			waitthread maps/m4l0/at_st_medic.scr::st6_squad
+			break
+		case 8:
+			waitthread maps/m4l0/at_st_support.scr::st8_squad
+			break
+		case 9:
+			waitthread maps/m4l0/at_st_support.scr::st9_squad
+			break
+		case 10:
+			waitthread maps/m4l0/at_st_final.scr::st10_squad
+			break
+	}
+}end
+
+dispatch_end local.st:{
+	switch( local.st ){
+		case 3:
+			waitthread maps/m4l0/at_st_move.scr::st3_end
+			break
+		case 2:
+			waitthread maps/m4l0/at_st_move.scr::st2_end
+			break
+		case 5:
+			waitthread maps/m4l0/at_st_medic.scr::st5_end
+			break
+		case 6:
+			waitthread maps/m4l0/at_st_medic.scr::st6_end
+			break
+		case 7:
+			waitthread maps/m4l0/at_st_support.scr::st7_end
+			break
+		case 8:
+			waitthread maps/m4l0/at_st_support.scr::st8_end
+			break
+		case 9:
+			waitthread maps/m4l0/at_st_support.scr::st9_end
+			break
+		case 4:
+			waitthread maps/m4l0/at_st_support.scr::st4_end
+			break
+	}
+}end
+
+// self = player
+dispatch_player local.st:{
+	switch( local.st ){
+		case 0:
+			self thread maps/m4l0/at_st_move.scr::st0_player local.st
+			break
+		case 1:
+			self thread maps/m4l0/at_st_move.scr::st1_player local.st
+			break
+		case 3:
+			self thread maps/m4l0/at_st_move.scr::st3_player local.st
+			break
+		case 2:
+			self thread maps/m4l0/at_st_move.scr::st2_player local.st
+			break
+		case 5:
+			self thread maps/m4l0/at_st_medic.scr::st5_player local.st
+			break
+		case 6:
+			self thread maps/m4l0/at_st_medic.scr::st6_player local.st
+			break
+		case 7:
+			self thread maps/m4l0/at_st_support.scr::st7_player local.st
+			break
+		case 8:
+			self thread maps/m4l0/at_st_support.scr::st8_player local.st
+			break
+		case 9:
+			self thread maps/m4l0/at_st_support.scr::st9_player local.st
+			break
+		case 4:
+			self thread maps/m4l0/at_st_support.scr::st4_player local.st
+			break
+		case 10:
+			self thread maps/m4l0/at_st_final.scr::st10_player local.st
+			break
+	}
+}end
+
+//=========================================================================
+// shared helpers for the station files
+//=========================================================================
+// still on this station, for this player's poll loop (self = player)
+alive_on local.st:{
+	if( self == NULL ){ end 0 }
+	if( level.at_st != local.st ){ end 0 }
+	if( self.flags["at_st"] != local.st ){ end 0 }
+}end 1
+
+// every trainee to a given health (no damage event: healthonly, as dbno.scr does)
+hurt_all local.frac:{
+	local.h = level.coop_health
+	if( local.h == NIL || local.h < 1 ){ local.h = 100 }
+	local.v = int( local.h * local.frac )
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		if( !( isAlive local.p ) ){ continue }
+		local.p healthonly local.v
+	}
+}end
+
+heal_all:{
+	local.h = level.coop_health
+	if( local.h == NIL || local.h < 1 ){ local.h = 100 }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( !( isAlive local.p ) ){ continue }
+		if( local.p.flags["coop_dbno_active"] == 1 ){ continue }
+		local.p healthonly local.h
+	}
+}end
+
+// medkits topped up to two (the per-life value is one: dbno.scr::dbno_start)
+medkits_all local.n:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.flags["coop_medkits"] == NIL || local.p.flags["coop_medkits"] < local.n ){ local.p.flags["coop_medkits"] = local.n }
+	}
+}end
+
+feed_all2 local.key local.text:{
+	waitthread coop_mod/feed.scr::feed_all 2 local.key local.text
+}end
+
+// one voice line to the squad (the coop-owned copies of the training lines: ubersound/coop_atrain.scr)
+say local.alias:{
+	thread coop_mod/replace.scr::playsound local.alias
+}end
