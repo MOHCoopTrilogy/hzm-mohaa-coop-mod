@@ -379,3 +379,247 @@ textures/menu/hzm_ng3c_tog_chr_off
 		rgbGen identity
 	}
 }
+textures/menu/hzm_ops_loop0
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_loop0.tga
+		blendFunc blend
+		rgbGen identity
+		alphaGen wave sin 0.78 0.22 0 0.3
+	}
+}
+textures/menu/hzm_ops_loop1
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_loop1.tga
+		blendFunc blend
+		rgbGen identity
+		alphaGen wave sin 0.78 0.22 0 0.3
+	}
+}
+textures/menu/hzm_ops_loop2
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_loop2.tga
+		blendFunc blend
+		rgbGen identity
+		alphaGen wave sin 0.78 0.22 0 0.3
+	}
+}
+textures/menu/hzm_ops_area
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_area.tga
+		blendFunc blend
+		rgbGen identity
+		alphaGen wave sin 0.78 0.22 0 0.3
+	}
+}
+textures/menu/hzm_ops_ring0
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring0.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring1
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring1.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring2
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring2.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring3
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring3.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring4
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring4.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring5
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring5.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring6
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring6.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring7
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring7.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_ring8
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_ring8.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_stamp_tdm
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_stamp_tdm.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_stamp_obj
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_stamp_obj.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_tack
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_tack.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_slip
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_slip.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_card
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_card.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_deploy
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_deploy.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_deploy_h
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_deploy_h.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_file
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_file.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_file_h
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_file_h.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_won
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_won.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ops_failed
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_failed.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}

@@ -1,0 +1,229 @@
+//=========================================================================
+// MP_OPS.SCR - LIVE OPERATIONS in the match (docs/proposals/livemap_2026-11-09/PLAN.md, v1.10.71).
+//
+// A contract picked on the NEW GAME war map deploys a private listen server on a stock MP map against bots (the client's
+// cl_hzm_ops.cpp runs the stock ui_startdmmap path). The contract reaches this file through the ui_opsGo* cvars - a
+// listen server shares its cvar table with its own client - and ONLY while ui_opsLive is 1, which the client sets at
+// DEPLOY and clears the moment the session ends. So an ordinary MP server (dedicated, or a host who started a normal
+// game) never sees an operation: this file is inert there.
+//
+// What an operation changes, all of it level state (a map load wipes it) or the four non-archived bot_aim* engine
+// cvars (the client puts those back when the operation ends):
+//   * mode "none" and the contract's weapon preset (RIFLES / SNIPERS), whatever the host had picked for normal games
+//   * the bot fill = the contract's bots + the player (mp_bots.scr reads level.coop_mpOpsFill), the bot aim tier
+//   * HARDCORE (mp_hardcore.scr::isOn reads level.coop_mpOpsHardcore), STORM (held storm + storm darkness)
+//   * the result: TEAM MATCH - the time or kill limit, by team kills; OBJECTIVE - the round's winner, read after the
+//     round restart from the engine's g_temp*score (the player's side is the map's planting side: he is the sapper)
+//   * the reward: once, through the ONE sanctioned bridge xp.scr::xp_award_mp (capped per match, isolation clause 8)
+//
+// MP-OWNED (coop_mod/mp*.scr, MP_MANIFEST). Guarded end to end on level.coop_mpRun (only mp.scr sets it). Names no
+// saved coop cvar, no coop_lo*, calls no coop code but the allowlisted xp bridge.
+//=========================================================================
+
+//canary (TRAPS T1)
+alive:{
+	end 1
+}end
+
+
+//=========================================================================
+// SEAM: mp.scr::main, right after the mode and preset reads. Overrides them for an operation.
+//=========================================================================
+init:{
+	level.coop_mpOps = 0
+	if( level.coop_mpRun != 1 ){ end }
+	if( getcvar( "ui_opsLive" ) != "1" ){ end }
+	if( getcvar( "ui_opsGoGt" ) != getcvar( "g_gametype" ) ){
+		println( "^~^~^ OPS refused - gametype " + getcvar( "g_gametype" ) + " is not the contract's " + getcvar( "ui_opsGoGt" ) )
+		end
+	}
+	level.coop_mpOps = 1
+	level.coop_mpOpsFill = int( getcvar( "ui_opsGoFill" ) )
+	level.coop_mpOpsSkill = getcvar( "ui_opsGoSkill" )
+	level.coop_mpOpsMod = getcvar( "ui_opsGoMod" )
+	level.coop_mpOpsSide = getcvar( "ui_opsGoSide" )
+	level.coop_mpOpsName = getcvar( "ui_opsGoName" )
+	level.coop_mpOpsXp = int( getcvar( "ui_opsGoXp" ) )
+	level.coop_mpOpsGt = int( getcvar( "ui_opsGoGt" ) )
+
+	//the mode is always the plain stock one; the preset comes from the contract
+	level.coop_mpMode = "none"
+	level.coop_mpPreset = "none"
+	if( level.coop_mpOpsMod == "RIFLES" ){ level.coop_mpPreset = "rifles" }
+	if( level.coop_mpOpsMod == "SNIPERS" ){ level.coop_mpPreset = "snipers" }
+	level.coop_mpOpsHardcore = 0
+	if( level.coop_mpOpsMod == "HARDCORE" ){ level.coop_mpOpsHardcore = 1 }
+	//STORM holds the top intensity and darkens it; every other contract holds the weather calm
+	level.coop_weatherHold = 0
+	if( level.coop_mpOpsMod == "STORM" ){
+		level.coop_weatherHold = 3
+		level.coop_stormMp = 1
+	}
+
+	//the bot aim tier (PLAN.md section 3): four non-archived engine cvars; the client restores them afterwards
+	local.sp = "1.0"
+	local.cv = "1800"
+	local.ae = "1.1"
+	local.tm = "200"
+	if( level.coop_mpOpsSkill == "RECRUIT" ){
+		local.sp = "1.6"
+		local.cv = "2600"
+		local.ae = "1.8"
+		local.tm = "150"
+	}
+	if( level.coop_mpOpsSkill == "VETERAN" ){
+		local.sp = "0.8"
+		local.cv = "1300"
+		local.ae = "0.8"
+		local.tm = "230"
+	}
+	if( level.coop_mpOpsSkill == "ELITE" ){
+		local.sp = "0.6"
+		local.cv = "1000"
+		local.ae = "0.6"
+		local.tm = "260"
+	}
+	setcvar "bot_aimSpread" local.sp
+	setcvar "bot_aimConvMs" local.cv
+	setcvar "bot_aimAngErr" local.ae
+	setcvar "bot_aimTurnMax" local.tm
+
+	println( "^~^~^ OPS start op=" + level.coop_mpOpsName + " map=" + getcvar( "mapname" ) + " gt=" + level.coop_mpOpsGt + " fill=" + level.coop_mpOpsFill + " skill=" + level.coop_mpOpsSkill + " mod=" + level.coop_mpOpsMod + " side=" + level.coop_mpOpsSide )
+	if( level.coop_mpOpsGt == 4 ){
+		thread obj_round
+	}
+	else {
+		thread tdm_watch
+	}
+}end
+
+
+//=========================================================================
+// TEAM MATCH: watch the limits the engine ends the match on (ui_timelimit minutes, ui_fraglimit team kills) and call it
+// at the same moment, by team kills - the engine's own tie-break (DM_Manager: TotalPlayersKills).
+//=========================================================================
+tdm_watch:{
+	if( level.coop_mpOpsWatch == 1 ){ end }
+	level.coop_mpOpsWatch = 1
+	local.t0 = level.time
+	local.done = 0
+	while( level.coop_mpRun == 1 && local.done == 0 ){
+		wait 1
+		//re-read every second: a host may change the limits in the console, and the engine ends on the live values
+		local.tl = ( int( getcvar( "timelimit" ) ) * 60 )
+		local.fl = int( getcvar( "fraglimit" ) )
+		local.ka = 0
+		local.kx = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			local.k = local.p getkills
+			if( local.k == NIL ){ local.k = 0 }
+			if( local.p.dmteam == "allies" ){ local.ka = ( local.ka + local.k ) }
+			if( local.p.dmteam == "axis" ){ local.kx = ( local.kx + local.k ) }
+		}
+		local.mine = local.ka
+		local.theirs = local.kx
+		if( level.coop_mpOpsSide == "axis" ){
+			local.mine = local.kx
+			local.theirs = local.ka
+		}
+		level.coop_mpOpsScore = ( "" + local.mine + " " + local.theirs )
+		if( local.tl > 0 && ( level.time - local.t0 ) >= ( local.tl - 1 ) ){ local.done = 1 }
+		if( local.fl > 0 && ( local.ka >= local.fl || local.kx >= local.fl ) ){ local.done = 1 }
+	}
+	if( level.coop_mpRun != 1 ){ end }
+	local.res = "lost"
+	if( local.mine > local.theirs ){ local.res = "won" }
+	println( "^~^~^ OPS end mode=tdm result=" + local.res + " score=" + local.mine + "-" + local.theirs )
+	waitthread pay local.res
+}end
+
+
+//=========================================================================
+// OBJECTIVE: one round. The player's side is the map's planting side (decision 2: he is the sapper). The bots are drawn
+// to the charges (the defenders hold them, the escorts push on them). gt4 restarts the map after the round, which wipes
+// the level: the round's winner is read on that restart from g_tempalliesscore / g_tempaxisscore against the values
+// noted when the round began (ui_opsBaseA / ui_opsBaseX; the client clears ui_opsPhase at DEPLOY).
+//=========================================================================
+obj_round:{
+	if( level.coop_mpOpsWatch == 1 ){ end }
+	level.coop_mpOpsWatch = 1
+	local.a = int( getcvar( "g_tempalliesscore" ) )
+	local.x = int( getcvar( "g_tempaxisscore" ) )
+	if( getcvar( "ui_opsPhase" ) != "play" ){
+		setcvar "ui_opsBaseA" ( "" + local.a )
+		setcvar "ui_opsBaseX" ( "" + local.x )
+		setcvar "ui_opsPhase" "play"
+		println( "^~^~^ OPS round begins allies=" + local.a + " axis=" + local.x )
+		//the planting side the map itself declares wins over the table, should the two ever differ
+		wait 1
+		if( level.planting_team == "allies" || level.planting_team == "axis" ){
+			if( level.planting_team != level.coop_mpOpsSide ){
+				println( "^~^~^ OPS side table says " + level.coop_mpOpsSide + " but the map plants with " + level.planting_team )
+			}
+		}
+		waitthread obj_nodes
+		end
+	}
+	local.a0 = int( getcvar( "ui_opsBaseA" ) )
+	local.x0 = int( getcvar( "ui_opsBaseX" ) )
+	local.win = ""
+	if( local.a > local.a0 ){ local.win = "allies" }
+	if( local.x > local.x0 ){ local.win = "axis" }
+	setcvar "ui_opsPhase" "done"
+	local.res = "lost"
+	if( local.win == level.coop_mpOpsSide ){ local.res = "won" }
+	println( "^~^~^ OPS end mode=obj result=" + local.res + " winner=" + local.win + " allies=" + local.a0 + "->" + local.a + " axis=" + local.x0 + "->" + local.x )
+	//the restart respawns everyone: give the player a moment to exist before he is paid
+	wait 2
+	waitthread pay local.res
+}end
+
+
+//attract the bots to each charge of this map (coop_mod/mp_ops_table.scr, generated from gen_ops.py OBJ_META)
+obj_nodes:{
+	local.m = getcvar( "ui_opsGoMap" )
+	for( local.i = 1; local.i <= 4; local.i++ ){
+		local.n = waitthread coop_mod/mp_ops_table.scr::charge local.m local.i
+		if( local.n == "" || local.n == NIL ){ continue }
+		local.e = $(local.n)
+		if( local.e == NULL || local.e == NIL ){
+			println( "^~^~^ OPS charge " + local.n + " not found" )
+			continue
+		}
+		if( local.e.size > 1 ){ local.e = local.e[1] }
+		waitthread coop_mod/mp_botobj.scr::botobj_set ( 40 + local.i ) local.e.origin 6 ""
+		println( "^~^~^ OPS charge " + local.n + " node at " + local.e.origin )
+	}
+}end
+
+
+//=========================================================================
+// THE PAYOUT: once per operation. The result goes to the client (ui_opsResult, which brings it home), and the bonus into
+// the shared Service Record through xp.scr::xp_award_mp - under that bridge's per-match cap (decision 3b).
+//=========================================================================
+pay local.res:{
+	if( level.coop_mpOpsPaid == 1 ){ end }
+	level.coop_mpOpsPaid = 1
+	local.amt = level.coop_mpOpsXp
+	if( local.res != "won" ){ local.amt = ( local.amt / 2 ) }
+	local.host = NULL
+	for( local.t = 0; local.t < 10 && local.host == NULL; local.t++ ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( isBot( local.p ) == 1 ){ continue }
+			local.host = local.p
+			break
+		}
+		if( local.host == NULL ){ wait 1 }
+	}
+	if( local.host != NULL ){
+		waitthread coop_mod/xp.scr::xp_award_mp local.host local.amt "ops" ( "Operation " + level.coop_mpOpsName )
+		if( local.res == "won" ){ local.host iprint ( "MISSION ACCOMPLISHED - OPERATION " + level.coop_mpOpsName ) }
+		else { local.host iprint ( "OPERATION FAILED - OPERATION " + level.coop_mpOpsName ) }
+	}
+	println( "^~^~^ OPS paid result=" + local.res + " xp=" + local.amt + " host=" + ( local.host != NULL ) )
+	setcvar "ui_opsResult" local.res
+}end
