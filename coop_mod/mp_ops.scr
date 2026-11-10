@@ -83,21 +83,85 @@ init:{
 		local.ae = "0.6"
 		local.tm = "260"
 	}
+	//[opsfix2] TEAM MATCH: the operation owns the kill limit (ui_opsGoFrags). The engine counts its fraglimit on team
+	//SCORE, which ran ahead of the kills summed here and ended a match the script had not called yet - the player came
+	//home with no result and no pay (v1.10.73, Bologna). So the engine's fraglimit is off; tdm_watch calls the match on
+	//the contract's limit, pays, and then ends it through the time limit.
+	level.coop_mpOpsFrags = int( getcvar( "ui_opsGoFrags" ) )
+	if( level.coop_mpOpsGt == 2 ){ setcvar "fraglimit" "0" }
 	setcvar "bot_aimSpread" local.sp
 	setcvar "bot_aimConvMs" local.cv
 	setcvar "bot_aimAngErr" local.ae
 	setcvar "bot_aimTurnMax" local.tm
 
+	//[opsfix2, user 2026-11-10] Field Operations always put the humans on the ALLIES - the host and any squadmate who
+	//joins. Contracts are rolled Allied (gen_ops.py / cl_hzm_ops.cpp), and this keeps it that way in the match.
+	level.coop_mpOpsSide = "allies"
+	thread ops_allies
+	if( getcvar( "coop_mpOpsBotLog" ) == "1" ){ thread ops_botlog }
 	println( "^~^~^ OPS start op=" + level.coop_mpOpsName + " map=" + getcvar( "mapname" ) + " gt=" + level.coop_mpOpsGt + " fill=" + level.coop_mpOpsFill + " skill=" + level.coop_mpOpsSkill + " mod=" + level.coop_mpOpsMod + " side=" + level.coop_mpOpsSide )
 	if( level.coop_mpOpsGt == 4 ){
-		//no respawns in an objective round: hold the bots out until the player is on his side, so the round he plays is
-		//the first one (mp_bots.scr reads level.coop_mpOpsHold); with one side empty the round does not start without him
-		level.coop_mpOpsHold = 1
-		thread obj_hold
+		//[opsfix2, v1.10.73 bug] no respawns in an objective round, and a player who is not alive when a round starts
+		//sits it out in spectate (stock gt4). The old hold released the bots the moment he JOINED a side - before he had
+		//picked a kit - so the round began without him and DEPLOY could not spawn him until it ended ("pressed DEPLOY
+		//five times"). Now the bots are held until he is ALIVE: with the other side empty the round is not running and
+		//the engine spawns him at once; the bots then join, the round starts with him in it. Only on the operation's
+		//FIRST load (ui_opsPhase is cleared at DEPLOY): a later round restart must never empty the server of bots.
+		if( getcvar( "ui_opsPhase" ) == "" ){
+			level.coop_mpOpsHold = 1
+			thread obj_hold
+		}
 		thread obj_round
 	}
 	else {
 		thread tdm_watch
+	}
+}end
+
+
+//=========================================================================
+// THE HUMANS ARE ALLIED. A human found on the Axis is moved to the Allies; a human still spectating a few seconds
+// after he connected (a squadmate at the team menu) is put on the Allies too, once. Bots are left alone: the engine's
+// bot fill balances around the humans, so the Allied bots are the squad and the Axis bots the enemy.
+//=========================================================================
+ops_allies:{
+	if( level.coop_mpOpsAllies == 1 ){ end }
+	level.coop_mpOpsAllies = 1
+	while( level.coop_mpRun == 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( isBot( local.p ) == 1 ){ continue }
+			if( local.p.flags["coop_mpOpsSeen"] == NIL ){ local.p.flags["coop_mpOpsSeen"] = level.time }
+			if( local.p.dmteam == "axis" ){
+				println( "^~^~^ OPS allies e" + local.p.entnum + " was on the axis - moved" )
+				local.p join_team "allies"
+			}
+			else if( local.p.dmteam != "allies" && local.p.flags["coop_mpOpsJoined"] != 1 && ( level.time - local.p.flags["coop_mpOpsSeen"] ) > 3 ){
+				local.p.flags["coop_mpOpsJoined"] = 1
+				println( "^~^~^ OPS allies e" + local.p.entnum + " joined to the allies" )
+				local.p join_team "allies"
+			}
+			if( local.p != NULL && local.p.dmteam == "allies" ){ local.p.flags["coop_mpOpsJoined"] = 1 }
+		}
+		wait 1
+	}
+}end
+
+
+//=========================================================================
+// BOT WATCH (coop_mpOpsBotLog 1, harness only): every 2 s, each bot's team, health and position - read offline by
+// tools/ops_botwatch.py for stuck / looping / idle bots.
+//=========================================================================
+ops_botlog:{
+	while( level.coop_mpRun == 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( isBot( local.p ) != 1 ){ continue }
+			println( "^~^~^ OPSBOT t=" + level.time + " e" + local.p.entnum + " team=" + local.p.dmteam + " hp=" + local.p.health + " o=" + local.p.origin )
+		}
+		wait 2
 	}
 }end
 
@@ -115,7 +179,7 @@ tdm_watch:{
 		wait 1
 		//re-read every second: a host may change the limits in the console, and the engine ends on the live values
 		local.tl = ( int( getcvar( "timelimit" ) ) * 60 )
-		local.fl = int( getcvar( "fraglimit" ) )
+		local.fl = level.coop_mpOpsFrags
 		local.ka = 0
 		local.kx = 0
 		for( local.i = 1; local.i <= $player.size; local.i++ ){
@@ -141,6 +205,9 @@ tdm_watch:{
 	if( local.mine > local.theirs ){ local.res = "won" }
 	println( "^~^~^ OPS end mode=tdm result=" + local.res + " score=" + local.mine + "-" + local.theirs )
 	waitthread pay local.res
+	//end the match now if the kill limit called it (the time limit ends it by itself): one minute of time limit is
+	//already behind us, so the engine goes to intermission on its next check
+	if( ( level.time - local.t0 ) < ( local.tl - 2 ) ){ setcvar "timelimit" "1" }
 }end
 
 
@@ -187,17 +254,23 @@ obj_wait local.ev:{
 
 //release the bots once the player has joined a side (or after 60 s, so a player who stays in the menus is not alone forever)
 obj_hold:{
-	for( local.t = 0; local.t < 120 && level.coop_mpOpsHold == 1; local.t++ ){
+	local.why = "timeout"
+	for( local.t = 0; local.t < 360 && level.coop_mpOpsHold == 1; local.t++ ){
 		for( local.i = 1; local.i <= $player.size; local.i++ ){
 			local.p = $player[local.i]
 			if( local.p == NULL ){ continue }
 			if( isBot( local.p ) == 1 ){ continue }
-			if( local.p.dmteam == "allies" || local.p.dmteam == "axis" ){ level.coop_mpOpsHold = 0 }
+			if( local.p.dmteam != "allies" && local.p.dmteam != "axis" ){ continue }
+			if( local.p.isSpectator ){ continue }
+			if( local.p.health > 0 ){
+				level.coop_mpOpsHold = 0
+				local.why = "player alive"
+			}
 		}
 		wait 0.5
 	}
 	level.coop_mpOpsHold = 0
-	println( "^~^~^ OPS bots released" )
+	println( "^~^~^ OPS bots released (" + local.why + ")" )
 }end
 
 
@@ -213,8 +286,29 @@ obj_nodes:{
 			continue
 		}
 		if( local.e.size > 1 ){ local.e = local.e[1] }
-		waitthread coop_mod/mp_botobj.scr::botobj_set ( 40 + local.i ) local.e.origin 6 ""
-		println( "^~^~^ OPS charge " + local.n + " node at " + local.e.origin )
+		//[opsfix2, user report "bots thoroughly confused"] ONE node per side per charge, not one for both: the bot watch
+		//(tools/ops_botwatch.py) found every bot of BOTH sides parked on a shared node for its 20 s stay (Bologna OBJ:
+		//10/10 bots stuck, 46 % idle). The defenders HOLD the charge (long stay); the attackers PUSH to it (short stay,
+		//quick re-draw), so they keep moving between the charges instead of standing in the defenders' fire.
+		local.att = "allies"
+		local.def = "axis"
+		if( level.planting_team == "axis" ){
+			local.att = "axis"
+			local.def = "allies"
+		}
+		waitthread coop_mod/mp_botobj.scr::botobj_set ( 40 + local.i ) local.e.origin 6 local.def
+		waitthread coop_mod/mp_botobj.scr::botobj_set ( 50 + local.i ) local.e.origin 7 local.att
+		local.dn = level.coop_mpBotNode[ ( 40 + local.i ) ]
+		local.an = level.coop_mpBotNode[ ( 50 + local.i ) ]
+		if( local.dn != NIL && local.dn != NULL ){
+			local.dn.stay_time = 12
+			local.dn.max_dist = 2500
+		}
+		if( local.an != NIL && local.an != NULL ){
+			local.an.stay_time = 3
+			local.an.respawn_time = 2
+		}
+		println( "^~^~^ OPS charge " + local.n + " node at " + local.e.origin + " hold=" + local.def + " push=" + local.att )
 	}
 }end
 
