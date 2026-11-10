@@ -24,7 +24,33 @@ scenemodel "models/menu/hzm_hubclock_bezel.tik" 279.56 -49.88 133.88 180.0
 scenemodel "models/menu/hzm_hub_rack.tik" 0 0 0 0
 scenemodel "models/menu/hzm_hub_rackshadow.tik" 0 0 0 0
 scenemodel "models/menu/hzm_hub_posters.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_board.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_n_daily.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_n_daily_lit.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_n_record.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_n_record_lit.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_n_ranks.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_n_ranks_lit.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub69_props.tik" 0 0 0 0 "idle"
+scenemodel "models/menu/hzm_hub69_corner.tik" 0 0 0 0 "idle"
+scenemodel "models/menu/hzm_hub69_radio.tik" 0 0 0 0 "idle"
+scenemodel "models/menu/hzm_hub69_radio_lit.tik" 0 0 0 0 "idle"
+scenemodel "models/menu/hzm_hub69_fx.tik" 0 0 0 0
+scenemodel "models/human/hzm_menu/hub_gi_menu.tik" 160.0 92.0 0.0 190.0 "idle" ""
+scenemodelhide "hzm_hub69_n_daily_lit" 1
+scenemodelhide "hzm_hub69_n_record_lit" 1
+scenemodelhide "hzm_hub69_n_ranks_lit" 1
+scenemodelhide "hzm_hub69_radio_lit" 1
+scenelight 140.0 -10.0 112.0 300.69 0.95 0.82 0.62
+scenelight 190.0 95.0 112.0 300.69 0.95 0.82 0.62
+scenelight 244.0 140.8 12.0 120.69 1.0 0.52 0.22
+scenelight 106.6 101.9 59.4 80.69 1.0 0.78 0.45
+scenelight 45.0 -75.0 118.0 220.69 0.80 0.74 0.62
 scenecam 205.8 -86.6 87.7 1.97 0.00 0.00 46.00
+actorstage "models/human/hzm_menu/hub_gi_menu.tik" 160.0 92.0 190.0 "cardA" 6.0 11.0
+actorcycle "models/human/hzm_menu/hub_gi_menu.tik" 2.0 7.0 12.0 "cardB~"
+actorcycle "models/human/hzm_menu/hub_gi_menu.tik" 1.0 2.5 3.5 "cardDraw"
+actorprop "models/human/hzm_menu/hub_gi_menu.tik" "models/miscobj/cardhand01.tik" "tag_weapon_left" "card" 0 0 0 1 0 0 0
 }
 resource
 Label
