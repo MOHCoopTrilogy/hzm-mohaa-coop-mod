@@ -59,6 +59,14 @@ main:{
 		level.fl_selftest = 1
 		thread fl_patrol
 	}
+	if( getcvar "coop_fltest" == "9" ){
+		level.fl_selftest = 1				//objectives by proximity, as in the self-test
+		thread fl_routewalk			//[flpolish] AI audit: the team visits every Frontline trigger in mission order, then the objectives
+	}
+	if( getcvar "coop_fltest" == "8" ){
+		thread fl_faceoff				//[flpolish] AI audit: allies and Germans in view of each other, no player near
+	}
+	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }		//[flpolish] AI audit log (docs/tools/byoaudit)
 	thread fl_mission
 	thread fl_ai
 	thread fl_cues
@@ -124,18 +132,37 @@ fl_use local.org local.hint:{
 }end
 
 //=========================================================================
+// [flpolish] seat a prop on the floor under it: a straight world trace from just above its origin (entities ignored),
+// origin = the hit. droptofloor used the model's bounds, which reach below the mesh on several stock props (the
+// crates stood 10-20u in the air: "some of the objects we added don't touch the ground"). Logged for the prop audit.
+//=========================================================================
+fl_seat local.e:{
+	if( local.e == NIL || local.e == NULL ){ end }
+	local.o = local.e.origin
+	local.g = trace ( local.o + ( 0 0 40 ) ) ( local.o - ( 0 0 400 ) ) 1
+	local.e.origin = local.g
+	if( level.fl_propN == NIL ){ level.fl_propN = 0 }
+	level.fl_propN++
+	level.fl_prop[level.fl_propN] = local.e
+	println( "^~^~^ FLPROP " + level.fl_propN + " at " + local.e.origin + " was " + local.o )
+}end
+
+//=========================================================================
 fl_props:{
 	//visible markers for the objective items (stand-ins: the Frontline props are entities the converter does not port)
 	if( level.fl_pos["M1_1_ResistanceDrop"] != NIL ){
 		local.mm = "models/static/exp_crate1a.tik"
 		if( level.fl_marker_model["M1_1_ResistanceDrop"] != NIL ){ local.mm = level.fl_marker_model["M1_1_ResistanceDrop"] }	//fl_modelmap.json "markers"
 		local.m = spawn script_model model local.mm origin level.fl_pos["M1_1_ResistanceDrop"]
-		local.m droptofloor
+		waitthread fl_seat local.m
+		//[flpolish] the user: "things like the parachute have invisible walls you get stuck on" - the model's bounds
+		//cover the spread chute, so the whole footprint was solid. The objective is a use-trigger; the crate is not.
+		local.m notsolid
 	}
 	thread fl_mm_props
 	if( level.fl_pos["M1_1_ClipBoard"] != NIL ){
 		local.m = spawn script_model model "models/static/exp_crate1a.tik" origin level.fl_pos["M1_1_ClipBoard"]
-		local.m droptofloor
+		waitthread fl_seat local.m
 	}
 	level.fl_cratePos = level.fl_west + ( 40 0 0 )
 	if( level.fl_pos["M1_1_WallExplosion"] != NIL ){
@@ -144,12 +171,12 @@ fl_props:{
 		level.fl_dockPos = level.fl_west + ( 1200 0 0 )
 	}
 	local.m = spawn script_model model "models/static/exp_crate1.tik" origin level.fl_cratePos
-	local.m droptofloor
+	waitthread fl_seat local.m
 	for( local.i = 1; local.i <= level.fl_health_n; local.i++ ){
 		local.h = "models/items/item_25_healthbox.tik"
 		if( level.fl_health_amt[local.i] >= 50 ){ local.h = "models/items/item_50_healthbox.tik" }
 		local.e = spawn local.h origin level.fl_health[local.i]
-		local.e droptofloor
+		waitthread fl_seat local.e
 	}
 }end
 
@@ -157,50 +184,304 @@ fl_props:{
 // AI: Frontline's placements, MOHAA stand-ins (Kriegsmarine + Wehrmacht at the port, US airborne friendlies)
 //=========================================================================
 fl_ai:{
-	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
-		local.m = "models/human/german_wehrmact_soldier.tik"
-		//one stand-in model: the sailor and SS models lack unarmed_pain_* anims (Script Errors when they die)
-		if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){ local.m = "models/human/german_wehrmact_officer.tik" }
-		local.e = spawn local.m
-		if( local.e != NULL ){
-			local.e.origin = level.fl_axis[local.i]
-			level.fl_axisEnt[local.i] = local.e
-			local.yaw = randomint 360
-			local.e.angles = ( 0 local.yaw 0 )
-			local.e droptofloor
-			local.e german
-			//armed explicitly: a bare spawn can stay unarmed and then dies through missing unarmed_pain_* anims
-			if( local.i % 2 == 0 ){ local.e gun "mp40" }else{ local.e gun "Mauser KAR 98K" }
-			if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){
-				//the interrogator carries a Walther P38 (stock name "walter p38", 15 uses in the stock scripts); the
-				//German_hit_* loop is bare-handed, so fl_interrog_anim holsters it and fl_interrog_release draws it
-				local.e gun "walter p38"
-				level.fl_officer = local.e
+	//[flpolish] Frontline spawns most of its soldiers only when the player reaches a trigger (StartByIdObject: the
+	//group id a trigger sends - flscene.py decodes both). Spawning all 75 at load put Allies and Germans on the map
+	//together long before anyone arrived: the fights were over or stalled, the rest stood idle. Now a man whose group
+	//some trigger sends waits for that trigger (fl_trig_wait), the rest - and the interrogation pair - spawn here.
+	if( level.fl_trig_n != NIL ){
+		for( local.t = 1; local.t <= level.fl_trig_n; local.t++ ){
+			for( local.j = 1; local.j <= level.fl_trig_nsend[local.t]; local.j++ ){
+				level.fl_grpWait[ level.fl_trig_send[local.t][local.j] ] = 1
 			}
 		}
+	}
+	local.now = 0
+	local.later = 0
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		local.g = level.fl_axis_grp[local.i]
+		if( local.g != NIL && local.g > 0 && level.fl_grpWait[local.g] == 1 && level.fl_axis_cls[local.i] != "InterrogationOfficer" ){
+			local.later++
+			continue
+		}
+		waitthread fl_spawn_axis local.i
+		local.now++
 		if( local.i % 6 == 0 ){ waitframe }
 	}
 	for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){
-		local.e = spawn models/human/allied_airborne_soldier.tik
-		if( local.e != NULL ){
-			local.e.origin = level.fl_ally[local.i]
-			local.e droptofloor
-			level.fl_allyE[local.i] = local.e
-			local.e american
-			local.e gun "m1 garand"
-			local.e.health = 300
-			if( level.fl_ally_cls[local.i] == "InterrogationVictim" ){
-				//staged by fl_interrog_anim on the stock interrogation chair (m1l2a recipe); Frontline's stool sits here
-				level.fl_castroSeat = level.fl_ally[local.i]
-				local.e exec global/disable_ai.scr
-				local.e gun "none"
-				local.e nodamage
-				level.fl_castro = local.e
-			}
+		local.g = level.fl_ally_grp[local.i]
+		if( local.g != NIL && local.g > 0 && level.fl_grpWait[local.g] == 1 && level.fl_ally_cls[local.i] != "InterrogationVictim" ){
+			local.later++
+			continue
 		}
+		waitthread fl_spawn_ally local.i
+		local.now++
 		if( local.i % 6 == 0 ){ waitframe }
 	}
-	println( "^~^~^ FLAI axis=" + level.fl_axis_n + " allies=" + level.fl_ally_n )
+	println( "^~^~^ FLAI axis=" + level.fl_axis_n + " allies=" + level.fl_ally_n + " spawned=" + local.now + " waiting=" + local.later )
+	if( level.fl_trig_n != NIL ){
+		for( local.t = 1; local.t <= level.fl_trig_n; local.t++ ){ thread fl_trig_wait local.t }
+	}
+}end
+
+fl_spawn_axis local.i:{
+	if( level.fl_axisEnt[local.i] != NIL ){ end }
+	local.m = "models/human/german_wehrmact_soldier.tik"
+	//one stand-in model: the sailor and SS models lack unarmed_pain_* anims (Script Errors when they die)
+	if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){ local.m = "models/human/german_wehrmact_officer.tik" }
+	local.e = waitthread fl_mk_axis local.m level.fl_axis[local.i] local.i
+	if( local.e == NULL ){ end }
+	level.fl_axisEnt[local.i] = local.e
+	if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){
+		//the interrogator carries a Walther P38 (stock name "walter p38", 15 uses in the stock scripts); the
+		//German_hit_* loop is bare-handed, so fl_interrog_anim holsters it and fl_interrog_release draws it
+		local.e gun "walter p38"
+		level.fl_officer = local.e
+	}
+}end
+
+fl_spawn_ally local.i:{
+	if( level.fl_allyE[local.i] != NIL ){ end }
+	local.e = waitthread fl_mk_ally level.fl_ally[local.i] local.i
+	if( local.e == NULL ){ end }
+	level.fl_allyE[local.i] = local.e
+	if( level.fl_ally_cls[local.i] == "InterrogationVictim" ){
+		//staged by fl_interrog_anim on the stock interrogation chair (m1l2a recipe); Frontline's stool sits here
+		level.fl_castroSeat = level.fl_ally[local.i]
+		local.e exec global/disable_ai.scr
+		local.e gun "none"
+		local.e nodamage
+		local.e rendereffects "-coopboss"
+		level.fl_castro = local.e
+		end
+	}
+	local.e thread fl_ally_squad
+}end
+
+//a Frontline trigger: the first living player inside it wakes every group it sends
+fl_trig_wait local.t:{
+	local.r = level.fl_trig_r[local.t]
+	if( local.r < 192 ){ local.r = 192 }
+	local.p = waitthread fl_near2d level.fl_trig[local.t] local.r
+	println( "^~^~^ FLTRIG " + local.t + " fired by " + local.p.origin + " r=" + local.r )
+	for( local.j = 1; local.j <= level.fl_trig_nsend[local.t]; local.j++ ){
+		thread fl_grp_start level.fl_trig_send[local.t][local.j] local.t
+	}
+}end
+
+//a living player in the game (coop: on a team, not spectating; .dmteam is a Script Error in single player)
+fl_live local.p:{
+	if( local.p == NULL || local.p == NIL ){ end 0 }
+	if( local.p.health <= 0 ){ end 0 }
+	if( level.gametype != 0 && local.p.dmteam == "spectator" ){ end 0 }
+}end 1
+
+fl_near2d local.org local.r:{
+	while( 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( ( waitthread fl_live local.p ) == 1 ){
+				local.d = local.p.origin - local.org
+				local.d[2] = 0
+				if( ( vector_length local.d ) < local.r ){ end local.p }
+			}
+		}
+		wait 0.5
+	}
+}end
+
+fl_grp_start local.g local.t:{
+	if( level.fl_grpStarted[local.g] == 1 ){ end }
+	level.fl_grpStarted[local.g] = 1
+	println( "^~^~^ FLGRP start " + local.g + " by trigger " + local.t )
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		if( level.fl_axis_grp[local.i] == local.g && level.fl_axisEnt[local.i] == NIL ){ thread fl_spawn_hidden "axis" local.i }
+	}
+	for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){
+		if( level.fl_ally_grp[local.i] == local.g && level.fl_allyE[local.i] == NIL ){ thread fl_spawn_hidden "ally" local.i }
+	}
+	if( level.fl_obj_grp != NIL && local.g == level.fl_obj_grp["JeepBody_1_1"] ){ thread fl_jeep_run }
+}end
+
+//never pop in where a player can see it (user rule): wait until no living player has the spot in view
+fl_spawn_hidden local.side local.i:{
+	local.org = level.fl_axis[local.i]
+	if( local.side == "ally" ){ local.org = level.fl_ally[local.i] }
+	local.t0 = level.time
+	local.seen = waitthread fl_seen local.org
+	while( local.seen == 1 && level.time - local.t0 < 90 ){
+		wait 1
+		local.seen = waitthread fl_seen local.org
+	}
+	if( local.side == "ally" ){ waitthread fl_spawn_ally local.i }else{ waitthread fl_spawn_axis local.i }
+	println( "^~^~^ FLSPAWN " + local.side + " " + local.i + " at " + local.org + " visible=" + local.seen + " waited=" + ( level.time - local.t0 ) )
+}end
+
+//1 when a living player has local.org (a standing man's chest) inside his view cone with a clear line to it
+fl_seen local.org:{
+	local.c = local.org + ( 0 0 40 )
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( ( waitthread fl_live local.p ) != 1 ){ continue }
+		local.eye = local.p.origin + ( 0 0 82 )
+		local.d = local.c - local.eye
+		local.len = vector_length local.d
+		if( local.len > 5000 ){ continue }
+		if( local.len < 400 ){ end 1 }		//right beside a player: always counts as seen
+		local.f = angles_toforward local.p.viewangles
+		local.dn = vector_normalize local.d
+		local.dot = local.f[0] * local.dn[0] + local.f[1] * local.dn[1] + local.f[2] * local.dn[2]
+		if( local.dot < 0.45 ){ continue }
+		if( ( sighttrace local.eye local.c 1 ) == 1 ){ end 1 }
+	}
+}end 0
+
+//[flpolish] Allied soldiers: Frontline's AlliedSoldier_A are cover-seeking roamers that fight where they stand
+//(StartAlert/Idle/Curious, no follow). In coop they hold and fight at their placement until a player comes by,
+//then join the squad as followers - global/friendly.scr Barney behaviour (friendtype 1), the stock recipe the
+//rescued prisoner already uses here and MOHAA's friendly levels use. They fight while they follow.
+fl_ally_squad:{
+	local.e = self
+	while( local.e != NULL && ( isalive local.e ) ){
+		local.near = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( ( waitthread fl_live local.p ) == 1 ){
+				if( vector_length( local.p.origin - local.e.origin ) < 900 ){ local.near = 1 }
+			}
+		}
+		if( local.near == 1 ){ break }
+		wait 1
+	}
+	if( local.e == NULL || !( isalive local.e ) ){ end }
+	local.e.friendtype = 1
+	local.e.distance = 180 + ( randomint 140 )
+	if( level.gametype == 0 ){
+		local.e.olddestination = $player
+		local.e.destination = $player
+	}else{
+		local.e exec coop_mod/main.scr::destination
+	}
+	local.e thread global/friendly.scr::friendlythink
+	println( "^~^~^ FLSQUAD joined " + local.e.entnum + " at " + local.e.origin )
+}end
+
+//one German soldier (Frontline placement local.i)
+fl_mk_axis local.m local.org local.i:{
+	local.e = spawn local.m
+	if( local.e == NULL ){ end NULL }
+	local.e.origin = local.org
+	local.yaw = randomint 360
+	local.e.angles = ( 0 local.yaw 0 )
+	local.e droptofloor
+	local.e german
+	//armed explicitly: a bare spawn can stay unarmed and then dies through missing unarmed_pain_* anims
+	if( local.i % 2 == 0 ){ local.e gun "mp40" }else{ local.e gun "Mauser KAR 98K" }
+	waitthread coop_mod/aiaudit.scr::add local.e
+}end local.e
+
+//one Allied soldier (Frontline placement local.i): the coop paratrooper kit (coop_mod/paradrop.scr landing setup)
+fl_mk_ally local.org local.i:{
+	local.e = spawn models/human/allied_airborne_soldier.tik
+	if( local.e == NULL ){ end NULL }
+	local.e.origin = local.org
+	local.e droptofloor
+	local.e american
+	local.e.team = "american"
+	switch( local.i % 3 ){
+		case 0:
+			local.e gun "thompson"
+			break
+		case 1:
+			local.e gun "m1 garand"
+			break
+		default:
+			local.e gun "bar"
+			break
+	}
+	local.e.health = 300
+	local.e.accuracy = 60
+	local.e.noticescale = 50		//notices enemies twice as fast as the default (paradrop.scr [209])
+	local.e.leash = 1024
+	local.e dontdropweapons
+	local.e rendereffects "+coopboss"	//the allied star over his head (cgame CG_ActorOverheadIcon), as on our paratroopers
+	if( level.fl_ally_yaw[local.i] != NIL ){ local.e.angles = ( 0 level.fl_ally_yaw[local.i] 0 ) }
+	waitthread coop_mod/aiaudit.scr::add local.e
+}end local.e
+
+//[flpolish] AI audit (coop_fltest 9): every trigger of the original in mission order (the route runs from the drop in
+//the east to the docks in the west/south: x + y falls along it), 14 s at each so its groups spawn and fight, then the
+//self-test's objective walk (fl_selftest) to the mission end
+fl_routewalk:{
+	local.need = int( getcvar "coop_fltestPlayers" )
+	if( local.need < 1 ){ local.need = 1 }
+	while( $player.size < local.need ){ wait 1 }
+	//every player in the game (alive, on a team): a spectator is never moved and never trips a trigger
+	local.ready = 0
+	while( local.ready < local.need ){
+		local.ready = 0
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( ( waitthread fl_live local.p ) == 1 ){ local.ready++ }
+		}
+		wait 1
+	}
+	wait 4
+	local.n = 0
+	if( level.fl_trig_n != NIL ){
+		for( local.t = 1; local.t <= level.fl_trig_n; local.t++ ){
+			local.n++
+			local.ord[local.n] = local.t
+		}
+	}
+	//selection sort by x + y, largest first
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.b = local.i
+		for( local.j = local.i + 1; local.j <= local.n; local.j++ ){
+			local.pj = level.fl_trig[local.ord[local.j]]
+			local.pb = level.fl_trig[local.ord[local.b]]
+			if( local.pj[0] + local.pj[1] > local.pb[0] + local.pb[1] ){ local.b = local.j }
+		}
+		local.tmp = local.ord[local.i]
+		local.ord[local.i] = local.ord[local.b]
+		local.ord[local.b] = local.tmp
+	}
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.t = local.ord[local.i]
+		local.g = trace ( level.fl_trig[local.t] + ( 0 0 600 ) ) ( level.fl_trig[local.t] - ( 0 0 900 ) ) 1
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p != NULL && local.p.health > 0 ){ local.p.origin = local.g + ( ( local.k * 40 ) 0 24 ) }
+		}
+		println( "^~^~^ FLROUTE " + local.i + "/" + local.n + " trigger " + local.t + " at " + local.g )
+		wait 1
+		if( $player[1] != NULL ){ println( "^~^~^ FLROUTE player at " + $player[1].origin ) }
+		wait 13
+	}
+	println( "^~^~^ FLROUTE done" )
+	thread fl_selftest
+}end
+
+//[flpolish] AI audit (coop_fltest 8): three Allies and three Germans 700u apart on the road west of the start, in plain
+//view of each other, with every player parked far away: do they find each other, fight and kill without a player?
+fl_faceoff:{
+	while( $player.size < 1 ){ wait 1 }
+	wait 6
+	for( local.n = 1; local.n <= $player.size; local.n++ ){
+		if( $player[local.n] != NULL ){
+			$player[local.n].origin = level.fl_start
+			$player[local.n] threatbias ignoreme		//no AI may pick the parked players: the fight is theirs alone
+		}
+	}
+	local.a = ( 7700 3440 -120 )
+	local.g = ( 7000 3420 -120 )
+	for( local.k = 0; local.k < 3; local.k++ ){
+		local.e = waitthread fl_mk_ally ( local.a + ( 0 ( local.k * 60 ) 0 ) ) ( 100 + local.k )
+		local.e.angles = ( 0 180 0 )
+		local.e = waitthread fl_mk_axis "models/human/german_wehrmact_soldier.tik" ( local.g + ( 0 ( local.k * 60 ) 0 ) ) ( 100 + local.k )
+		local.e.angles = ( 0 0 0 )
+	}
+	println( "^~^~^ FLFACEOFF spawned allies at " + local.a + " germans at " + local.g )
+	thread coop_mod/aiaudit.scr::run
 }end
 
 //=========================================================================
@@ -492,7 +773,7 @@ fl_mm_props:{
 				thread fl_mm_breakable level.fl_list[local.cls][local.j] level.fl_prop_model[local.i] level.fl_prop_debris[local.i]
 			}else{
 				local.e = spawn script_model model level.fl_prop_model[local.i] origin level.fl_list[local.cls][local.j]
-				local.e droptofloor
+				waitthread fl_seat local.e
 				local.e solid
 			}
 			if( local.j % 6 == 0 ){ waitframe }
@@ -504,7 +785,7 @@ fl_mm_props:{
 //a breakable prop (fl_barrel's recipe): the first hit breaks it into the stock crate debris
 fl_mm_breakable local.org local.model local.debris:{
 	local.b = spawn script_object model local.model origin local.org
-	local.b droptofloor
+	waitthread fl_seat local.b
 	local.b solid
 	local.b takedamage
 	local.b.health = 40
@@ -667,18 +948,194 @@ fl_setpieces:{
 fl_tank:{
 	if( level.fl_pos["TankVehicle"] == NIL ){ end }
 	level.fl_tank = spawn script_model model "models/static/vehicle_panzer_iv_europe.tik" origin level.fl_pos["TankVehicle"]
-	level.fl_tank droptofloor
+	waitthread fl_seat level.fl_tank
 	level.fl_tank solid
 	println( "^~^~^ FLSET tank" )
 }end
 
 //the jeep at the insertion point (Frontline: JeepBody_1_1 + driver/gunner/passenger)
 fl_jeep:{
+	if( level.fl_path_jeep_n != NIL ){ end }		//[flpolish] the jeep SCENE runs instead (fl_jeep_run, started by its trigger)
 	if( level.fl_list_n["JeepBody_1_1"] == NIL ){ end }
 	local.j = spawn script_model model "models/static/vehicle_jeep.tik" origin level.fl_list["JeepBody_1_1"][1]
-	local.j droptofloor
+	waitthread fl_seat local.j
 	local.j solid
 	println( "^~^~^ FLSET jeep" )
+}end
+
+//=========================================================================
+// [flpolish] THE JEEP SCENE - Frontline 1_1's own set piece, rebuilt from the disc's motion data (flscene.py):
+// trigger 77 north of the drop wakes the jeep's group; the jeep (driver, passenger, gunner) comes down the road from
+// the east, runs over the land mine at the bend, flips and stops wrecked where Frontline's wreck collision stands.
+// Frontline: jeep_body_1_1.mvd (229 keys at 30 fps, the mine hit at keys 159-190) and the crew records
+// Jeep_Driver/Gunner/Passenger (StartAttachedById). MOHAA recipe: maps/e1l1/scene1.scr (willys script_model, crew
+// attached to driver_seat / passenger_seat and bound, no AI) + maps/e3l1/Intro.scr JeepCrashAnim (crew killed with
+// global/bullethit.scr), moved by origin-stepping every frame (moveto no-ops on a script_model).
+//=========================================================================
+fl_jeep_run:{
+	if( level.fl_jeepRun == 1 ){ end }
+	level.fl_jeepRun = 1
+	local.n = level.fl_path_jeep_n
+	if( local.n == NIL || local.n < 2 ){ end }
+	//the static jeep the map already used; the crew sits on its seats by offset and is bound, so they ride with it.
+	//It starts at fl_path_jeep_first (fl_levels.json "motion_first"): started at any earlier key - behind the farm
+	//gate, where no player sees it anyway - the moving jeep was never drawn for the whole run (bug-flp-jeepdraw)
+	local.k0 = 1
+	if( level.fl_path_jeep_first != NIL ){ local.k0 = level.fl_path_jeep_first }
+	local.j = spawn script_model model "models/static/vehicle_jeep.tik" origin level.fl_path_jeep[local.k0]
+	local.j notsolid
+	local.j.angles = level.fl_path_jeep_ang[local.k0]
+	level.fl_jeepEnt = local.j
+	if( getcvar "coop_fljeepdbg" == "3" ){ wait 5 }		//test capture only: the camera is placed before the jeep sets off
+	waitframe
+	local.drv = waitthread fl_jeep_rider local.j ( -14 14 14 ) "chair_radio_listenidle"
+	local.pas = waitthread fl_jeep_rider local.j ( -14 -16 14 ) "chair_radio_listenidle"
+	local.gun = waitthread fl_jeep_rider local.j ( -60 0 16 ) "chair_radio_listenidle"
+	local.j.origin = level.fl_path_jeep[local.k0]
+	local.j.angles = level.fl_path_jeep_ang[local.k0]
+	local.j loopsound coop_fljeep_run
+	println( "^~^~^ FLJEEP start at " + local.j.origin + " keys=" + local.n + " from key " + local.k0 )
+	local.k = local.k0
+	local.t0 = level.time - level.fl_path_jeep_t[local.k0]
+	local.boom = 0
+	while( local.k < local.n ){
+		waitframe
+		local.tt = level.time - local.t0
+		while( local.k < local.n && local.tt > level.fl_path_jeep_t[local.k + 1] ){ local.k++ }
+		if( local.k >= local.n ){ break }
+		local.ta = level.fl_path_jeep_t[local.k]
+		local.tb = level.fl_path_jeep_t[local.k + 1]
+		local.f = ( local.tt - local.ta ) / ( local.tb - local.ta )
+		local.p0 = level.fl_path_jeep[local.k]
+		local.p1 = level.fl_path_jeep[local.k + 1]
+		local.j.origin = local.p0 + ( vector_scale ( local.p1 - local.p0 ) local.f )
+		local.a0 = level.fl_path_jeep_ang[local.k]
+		local.a1 = level.fl_path_jeep_ang[local.k + 1]
+		local.ap = waitthread fl_lerpang local.a0[0] local.a1[0] local.f
+		local.ay = waitthread fl_lerpang local.a0[1] local.a1[1] local.f
+		local.ar = waitthread fl_lerpang local.a0[2] local.a1[2] local.f
+		local.j.angles = ( local.ap local.ay local.ar )
+		if( local.boom == 0 ){
+			waitthread fl_jeep_seat local.drv local.j
+			waitthread fl_jeep_seat local.pas local.j
+			waitthread fl_jeep_seat local.gun local.j
+		}
+		if( getcvar "coop_fljeeplog" == "1" && $player[1] != NULL ){ println( "^~^~^ FLJEEPPOS t=" + local.tt + " k=" + local.k + " o=" + local.j.origin + " a=" + local.j.angles + " pl=" + $player[1].origin + " ent=" + local.j.entnum ) }
+		if( local.boom == 0 ){
+			local.mi = waitthread fl_jeep_mineat local.j.origin
+			if( local.mi > 0 ){
+				local.boom = 1
+				thread fl_jeep_blast local.j local.mi local.drv local.pas local.gun
+			}
+		}
+	}
+	local.j.origin = level.fl_path_jeep[local.n]
+	local.j.angles = level.fl_path_jeep_ang[local.n]
+	local.j stoploopsound
+	if( local.boom == 0 ){ thread fl_jeep_blast local.j 0 local.drv local.pas local.gun }
+	println( "^~^~^ FLJEEP wrecked at " + local.j.origin + " angles " + local.j.angles + " in " + ( level.time - local.t0 ) + " s" )
+}end
+
+//shortest-way angle interpolation
+fl_lerpang local.a local.b local.f:{
+	local.d = local.b - local.a
+	while( local.d > 180 ){ local.d = local.d - 360 }
+	while( local.d < ( 0 - 180 ) ){ local.d = local.d + 360 }
+	local.r = local.a + local.d * local.f
+}end local.r
+
+//index of the land mine the jeep is over (Frontline's LandMineTriggerParent the motion data crosses), 0 = none
+fl_jeep_mineat local.o:{
+	local.n = level.fl_list_n["LandMineTriggerParent"]
+	if( local.n == NIL ){ end 0 }
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		if( level.fl_mineGone[local.i] == 1 ){ continue }
+		local.d = level.fl_list["LandMineTriggerParent"][local.i] - local.o
+		local.d[2] = 0
+		if( ( vector_length local.d ) < 72 ){ end local.i }
+	}
+}end 0
+
+//one rider (e1l1 scene1.scr jeepGuy): bound to the seat tag, no AI, no damage, holstered
+//one rider: a paratrooper with his AI off in a seated pose (e1l1 scene1.scr jeepGuy), stepped onto his seat with
+//the jeep every frame (fl_jeep_seat: bound to the moving jeep he was never drawn - captures 2026-11-10); the blast
+//swaps him for a fresh soldier (fl_jeep_blast)
+fl_jeep_rider local.j local.off local.pose:{
+	local.a = spawn models/human/allied_airborne_soldier.tik
+	if( local.a == NULL ){ end NULL }
+	local.a american
+	local.a exec global/disable_ai.scr
+	local.a.enableEnemy = 0
+	local.a nodamage
+	local.a notsolid
+	local.a physics_off
+	local.a gun "none"
+	local.f = angles_toforward local.j.angles
+	local.l = angles_toleft local.j.angles
+	local.u = angles_toup local.j.angles
+	local.a.origin = local.j.origin + ( vector_scale local.f local.off[0] ) + ( vector_scale local.l local.off[1] ) + ( vector_scale local.u local.off[2] )
+	local.a.angles = local.j.angles
+	local.a.flags["fl_seat"] = local.off
+	local.a anim local.pose
+}end local.a
+
+//keep a rider on his seat (stepped with the jeep every frame: a bound child of the moving jeep was never drawn)
+fl_jeep_seat local.a local.j:{
+	if( local.a == NIL || local.a == NULL ){ end }
+	local.off = local.a.flags["fl_seat"]
+	local.f = angles_toforward local.j.angles
+	local.l = angles_toleft local.j.angles
+	local.u = angles_toup local.j.angles
+	local.a.origin = local.j.origin + ( vector_scale local.f local.off[0] ) + ( vector_scale local.l local.off[1] ) + ( vector_scale local.u local.off[2] )
+	local.a.angles = local.j.angles
+}end
+
+//the mine: the blast under the jeep, the driver and the gunner killed (e3l1 JeepCrashAnim), the passenger thrown clear
+//and back on his feet with his rifle - he joins the squad (fl_ally_squad)
+fl_jeep_blast local.j local.mi local.drv local.pas local.gun:{
+	local.o = local.j.origin
+	if( local.mi > 0 ){
+		local.o = level.fl_list["LandMineTriggerParent"][local.mi]
+		level.fl_mineGone[local.mi] = 1
+	}
+	local.fx = spawn script_model model "models/emitters/explosion_mine.tik" origin ( local.o + ( 0 0 4 ) )
+	local.fx anim start
+	local.j playsound coop_fljeep_explo
+	exec global/earthquake.scr 0.6 1.5 0 0
+	radiusdamage ( local.o + ( 0 0 16 ) ) 120 160
+	println( "^~^~^ FLJEEP mine " + local.mi + " at " + local.o )
+	local.k = 0
+	for( local.r = 1; local.r <= 3; local.r++ ){
+		local.a = local.drv
+		if( local.r == 2 ){ local.a = local.gun }
+		if( local.r == 3 ){ local.a = local.pas }
+		if( local.a == NIL || local.a == NULL ){ continue }
+		//the seated stand-in goes; a real soldier takes his place, thrown clear of the jeep
+		local.side = angles_toleft local.j.angles
+		local.at = local.o + ( vector_scale local.side ( 40 + ( local.r * 30 ) ) ) + ( 0 0 24 )
+		local.a remove
+		local.a = spawn models/human/allied_airborne_soldier.tik
+		if( local.a == NULL ){ continue }
+		local.a american
+		local.a.origin = local.at
+		local.a.angles = ( 0 local.j.angles[1] 0 )
+		local.a droptofloor
+		waitthread coop_mod/aiaudit.scr::add local.a
+		if( local.r < 3 ){
+			local.a gun "none"
+			local.a exec global/bullethit.scr ( 0 0 250 ) 5000 0 1
+			local.k++
+		}else{
+			local.a.health = 300
+			local.a gun "m1 garand"
+			local.a rendereffects "+coopboss"
+			local.a.enableEnemy = 1
+			local.a thread fl_ally_squad
+		}
+	}
+	println( "^~^~^ FLJEEP crew killed=" + local.k + " survivor joins the squad" )
+	wait 5
+	if( local.fx != NULL ){ local.fx remove }
 }end
 
 //landmines: step near one and it goes off (Frontline: LandMineTriggerParent)
@@ -693,6 +1150,12 @@ fl_mine local.org:{
 	local.t = spawn trigger_multiple origin local.org
 	local.t setsize ( -40 -40 -16 ) ( 40 40 48 )
 	local.t waittill trigger
+	for( local.i = 1; local.i <= level.fl_list_n["LandMineTriggerParent"]; local.i++ ){
+		if( level.fl_list["LandMineTriggerParent"][local.i] == local.org && level.fl_mineGone[local.i] == 1 ){
+			local.t remove
+			end				//the jeep set this one off already
+		}
+	}
 	local.fx = spawn script_model model "models/emitters/explosion_mine.tik" origin ( local.org + ( 0 0 4 ) )
 	local.fx anim start
 	radiusdamage ( local.org + ( 0 0 8 ) ) 180 220
@@ -712,7 +1175,7 @@ fl_barrels:{
 
 fl_barrel local.org:{
 	local.b = spawn script_object model "models/custom/wooden_barrel.tik" origin local.org
-	local.b droptofloor
+	waitthread fl_seat local.b
 	local.b solid
 	local.b takedamage
 	local.b.health = 60
@@ -731,7 +1194,7 @@ fl_barrel local.org:{
 fl_phone:{
 	if( level.fl_pos["M1_1_Field_Phone"] == NIL ){ end }
 	local.ph = spawn script_model model "models/miscobj/phone_squarebase.tik" origin level.fl_pos["M1_1_Field_Phone"]
-	local.ph droptofloor
+	waitthread fl_seat local.ph
 	println( "^~^~^ FLSET phone" )
 }end
 
