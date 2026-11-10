@@ -21,6 +21,8 @@ scenemodel "models/menu/hzm_hubclock_minute.tik" 279.56 -49.88 133.88 180.0 "clo
 scenemodel "models/menu/hzm_hubclock_second.tik" 279.56 -49.88 133.88 180.0 "clock_s"
 scenemodel "models/menu/hzm_hubclock_cap.tik" 279.56 -49.88 133.88 180.0
 scenemodel "models/menu/hzm_hubclock_bezel.tik" 279.56 -49.88 133.88 180.0
+scenemodel "models/menu/hzm_hub_rack.tik" 0 0 0 0
+scenemodel "models/menu/hzm_hub_rackshadow.tik" 0 0 0 0
 scenecam 119.4 -17.4 94.5 -6.07 -70.71 0.00 52.00
 }
 resource
