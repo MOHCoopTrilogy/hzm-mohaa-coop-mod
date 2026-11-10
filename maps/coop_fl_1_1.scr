@@ -248,12 +248,43 @@ fl_spawn_axis local.i:{
 	local.e = waitthread fl_mk_axis local.m level.fl_axis[local.i] local.i
 	if( local.e == NULL ){ end }
 	level.fl_axisEnt[local.i] = local.e
+	if( level.fl_axis_ambush[local.i] == 1 ){ local.e thread fl_playdead }
+	if( level.fl_axis_path[local.i] != NIL ){ local.e thread fl_patrol level.fl_axis_path[local.i] }
 	if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){
 		//the interrogator carries a Walther P38 (stock name "walter p38", 15 uses in the stock scripts); the
 		//German_hit_* loop is bare-handed, so fl_interrog_anim holsters it and fl_interrog_release draws it
 		local.e gun "walter p38"
 		level.fl_officer = local.e
 	}
+}end
+
+//[flpolish] Frontline's death ambush (StartByIdDeathAmbush): the soldier lies among the dead and springs up when
+//a player comes close or shoots him. MOHAA has no lying-to-stand anim for soldiers, so he lies in a stock dead pose
+//(dead_poses.tik) with his AI off and the AI takes him straight back to his feet - the pop Frontline's ambushers have.
+fl_playdead:{
+	self exec global/disable_ai.scr
+	self ai_off
+	self.flags["fl_playdead"] = 1
+	self anim_noclip dead_pose3
+	local.hp = self.health
+	println( "^~^~^ FLSET playdead at " + self.origin )
+	while( isalive self ){
+		if( self.health < local.hp ){ break }
+		local.near = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( ( waitthread fl_live local.p ) == 1 ){
+				if( vector_length( local.p.origin - self.origin ) < 420 ){ local.near = 1 }
+			}
+		}
+		if( local.near == 1 ){ break }
+		wait 0.3
+	}
+	if( !( isalive self ) ){ end }
+	self.flags["fl_playdead"] = 0
+	self ai_on
+	self exec global/enable_ai.scr
+	println( "^~^~^ FLSET playdead rises at " + self.origin )
 }end
 
 fl_spawn_ally local.i:{
@@ -317,6 +348,7 @@ fl_grp_start local.g local.t:{
 		if( level.fl_ally_grp[local.i] == local.g && level.fl_allyE[local.i] == NIL ){ thread fl_spawn_hidden "ally" local.i }
 	}
 	if( level.fl_obj_grp != NIL && local.g == level.fl_obj_grp["JeepBody_1_1"] ){ thread fl_jeep_run }
+	if( level.fl_tank_grp != NIL && local.g == level.fl_tank_grp ){ thread fl_tank_drive }
 }end
 
 //never pop in where a player can see it (user rule): wait until no living player has the spot in view
@@ -959,7 +991,180 @@ fl_setpieces:{
 	thread fl_barrels
 	thread fl_phone
 	thread fl_flyby
+	thread fl_sp_all
 	thread fl_interrog_anim
+}end
+
+//=========================================================================
+// [flpolish] FRONTLINE'S OWN SET PIECES from the disc's motion data: the seven fighter passes (P-47 fly-by,
+// dogfights, the strafing run, the circling P-47, the bombing run, the Stuka), the two falling bombs, the two
+// falling building parts, the two rockets and the U-boat bobbing at the dock. Which motion plays where is our own
+// table (fl_levels.json "set_pieces": motion, stock MOHAA model, the Frontline trigger or object record it answers
+// to); the converter resolves the trigger point / radius and the object's spot from the player's disc
+// (level.fl_sp_*). Played by origin-stepping each frame (moveto no-ops on a script_model).
+//=========================================================================
+fl_sp_all:{
+	if( level.fl_sp_n == NIL ){ end }
+	for( local.k = 1; local.k <= level.fl_sp_n; local.k++ ){ thread fl_sp local.k }
+}end
+
+fl_sp local.k:{
+	local.name = level.fl_sp_motion[local.k]
+	if( local.name == NIL || level.fl_mot_n[local.name] == NIL ){ end }
+	if( level.fl_sp_at[local.k] != NIL ){
+		local.p = waitthread fl_near2d level.fl_sp_at[local.k] level.fl_sp_r[local.k]
+	}
+	if( level.fl_sp_delay[local.k] != NIL ){ wait level.fl_sp_delay[local.k] }
+	local.base = ( 0 0 0 )
+	if( level.fl_sp_base[local.k] != NIL ){ local.base = level.fl_sp_base[local.k] }
+	local.e = spawn script_model model level.fl_sp_model[local.k]
+	if( local.e == NULL ){ end }
+	local.e notsolid
+	local.e.scale = 1
+	if( level.fl_sp_scale[local.k] != NIL ){ local.e.scale = level.fl_sp_scale[local.k] }
+	if( level.fl_sp_snd[local.k] != NIL ){ local.e loopsound level.fl_sp_snd[local.k] }
+	local.yo = 0
+	if( level.fl_sp_yaw[local.k] != NIL ){ local.yo = level.fl_sp_yaw[local.k] }
+	println( "^~^~^ FLSP start " + local.k + " " + local.name + " " + level.fl_sp_model[local.k] )
+	local.loop = 0
+	if( level.fl_sp_loop[local.k] == 1 ){ local.loop = 1 }
+	waitthread fl_motion local.e local.name local.base local.yo
+	while( local.loop == 1 && local.e != NULL ){ waitthread fl_motion local.e local.name local.base local.yo }
+	if( local.e == NULL ){ end }
+	local.e stoploopsound
+	local.fx = level.fl_sp_fx[local.k]
+	if( local.fx == "rocket" ){
+		//Frontline's rocket_firing keys are only the launch; the rocket then flies on: at the Panzer while it
+		//stands, else straight along its launcher's facing, and bursts where it meets something
+		local.e playsound coop_flrocket
+		local.dir = angles_toforward local.e.angles
+		if( level.fl_tank != NIL && level.fl_tank != NULL && level.fl_tankDead != 1 ){
+			local.dir = vector_normalize ( ( level.fl_tank.origin + ( 0 0 48 ) ) - local.e.origin )
+		}
+		local.e.angles = vector_toangles local.dir
+		for( local.f = 1; local.f <= 60; local.f++ ){
+			local.np = local.e.origin + ( vector_scale local.dir 70 )
+			local.tr = trace local.e.origin local.np 0
+			local.e.origin = local.tr
+			if( vector_length( local.tr - local.np ) > 1 ){ break }
+			waitframe
+		}
+	}
+	println( "^~^~^ FLSP end " + local.k + " " + local.name + " at " + local.e.origin )
+	if( local.fx == "bomb" || local.fx == "rocket" ){
+		local.b = spawn "models/emitters/explosion_bombwall.tik"
+		if( local.b != NULL ){
+			local.b.origin = local.e.origin
+			local.b anim start
+			local.b notsolid
+			local.b playsound explo_large
+		}
+		radiusdamage local.e.origin 200 384
+		local.e delete
+		wait 6
+		if( local.b != NULL ){ local.b delete }
+		end
+	}
+	if( local.fx == "tank" ){ thread fl_tank_hit }
+	if( local.fx != "stay" ){ local.e delete }
+}end
+
+//steps local.e along the motion's keys at Frontline's own timing (30 fps keys, every motion_step-th kept)
+fl_motion local.e local.name local.base local.yo:{
+	local.n = level.fl_mot_n[local.name]
+	local.k0 = 1
+	if( level.fl_mot_first[local.name] != NIL ){ local.k0 = level.fl_mot_first[local.name] }
+	local.e.origin = local.base + level.fl_mot[local.name][local.k0]
+	local.a = level.fl_mot_ang[local.name][local.k0]
+	local.e.angles = ( local.a[0] ( local.a[1] + local.yo ) local.a[2] )
+	local.k = local.k0
+	local.t0 = level.time - level.fl_mot_t[local.name][local.k0]
+	while( local.k < local.n && local.e != NULL ){
+		waitframe
+		local.tt = level.time - local.t0
+		while( local.k < local.n && local.tt > level.fl_mot_t[local.name][local.k + 1] ){ local.k++ }
+		if( local.k >= local.n ){ break }
+		local.ta = level.fl_mot_t[local.name][local.k]
+		local.tb = level.fl_mot_t[local.name][local.k + 1]
+		local.f = ( local.tt - local.ta ) / ( local.tb - local.ta )
+		local.p0 = level.fl_mot[local.name][local.k]
+		local.p1 = level.fl_mot[local.name][local.k + 1]
+		local.e.origin = local.base + local.p0 + ( vector_scale ( local.p1 - local.p0 ) local.f )
+		local.a0 = level.fl_mot_ang[local.name][local.k]
+		local.a1 = level.fl_mot_ang[local.name][local.k + 1]
+		local.ap = waitthread fl_lerpang local.a0[0] local.a1[0] local.f
+		local.ay = waitthread fl_lerpang local.a0[1] local.a1[1] local.f
+		local.ar = waitthread fl_lerpang local.a0[2] local.a1[2] local.f
+		local.e.angles = ( local.ap ( local.ay + local.yo ) local.ar )
+	}
+	if( local.e != NULL ){ local.e.origin = local.base + level.fl_mot[local.name][local.n] }
+}end
+
+//the rocketing P-47's pass ends on the Panzer (Frontline: P47rocket_tank): the tank burns out where it stands
+fl_tank_hit:{
+	if( level.fl_tank == NIL || level.fl_tank == NULL || level.fl_tankDead == 1 ){ end }
+	level.fl_tankDead = 1
+	level.fl_tank model "models/vehicles/Panzer_destroyed_lowpoly_base.tik"
+	local.fx = spawn script_model model "models/fx/fx_tank_explosion.tik" origin ( level.fl_tank.origin + ( 0 0 48 ) )
+	local.fx anim start
+	level.fl_tank playsound explo_large
+	radiusdamage ( level.fl_tank.origin + ( 0 0 48 ) ) 300 400
+	println( "^~^~^ FLSET tank destroyed" )
+}end
+
+//[flpolish] Frontline's TankVehicle drives its named path (StartOnPath; .bpd section 0) when its group wakes:
+//down the street at a Panzer's walking pace, turning to each leg, then holds its last point
+fl_tank_drive:{
+	if( level.fl_tank == NIL || level.fl_tank == NULL || level.fl_tank_path == NIL ){ end }
+	local.pid = level.fl_tank_path
+	local.n = level.fl_npath_n[local.pid]
+	if( local.n == NIL || local.n < 2 ){ end }
+	level.fl_tank loopsound coop_fltank_move
+	println( "^~^~^ FLSET tank drives path " + local.pid + " (" + local.n + " points)" )
+	for( local.i = 2; local.i <= local.n && level.fl_tankDead != 1; local.i++ ){
+		local.a = level.fl_tank.origin
+		local.b = level.fl_npath[local.pid][local.i]
+		local.d = local.b - local.a
+		local.len = vector_length local.d
+		if( local.len < 4 ){ continue }
+		local.ang = vector_toangles local.d
+		level.fl_tank.angles = ( 0 local.ang[1] 0 )
+		local.steps = int( local.len / 3 )		//~90 u/s at 30 frames a second
+		if( local.steps < 1 ){ local.steps = 1 }
+		for( local.s = 1; local.s <= local.steps && level.fl_tankDead != 1; local.s++ ){
+			level.fl_tank.origin = local.a + ( vector_scale local.d ( float local.s / float local.steps ) )
+			waitframe
+		}
+	}
+	if( level.fl_tank != NULL ){ level.fl_tank stoploopsound }
+}end
+
+//[flpolish] Frontline's StayOnPath soldiers walk their named path until they have an enemy
+fl_patrol local.pid:{
+	local.n = level.fl_npath_n[local.pid]
+	if( local.n == NIL || local.n < 2 ){ end }
+	println( "^~^~^ FLSET patrol on path " + local.pid + " (" + local.n + " points)" )
+	local.dir = 1
+	local.i = 1
+	while( isalive self ){
+		if( self.enemy != NULL && self.enemy != NIL ){ end }
+		local.i = local.i + local.dir
+		if( local.i > local.n ){ local.dir = 0 - 1; local.i = local.n - 1 }
+		if( local.i < 1 ){ local.dir = 1; local.i = 2 }
+		self walkto level.fl_npath[local.pid][local.i]
+		self waittill movedone
+		if( !( isalive self ) ){ end }
+		wait 1
+	}
+}end
+
+//[flpolish] the wounded gunner's line (Frontline VocBnk "mg_hurt"): the first time a manned MG42's gunner is hit
+fl_mg_hurt:{
+	local.hp = self.health
+	while( isalive self && self.health >= local.hp ){ wait 0.25 }
+	if( !( isalive self ) ){ end }
+	waitthread fl_say "mg_hurt" self.origin
+	println( "^~^~^ FLSET mg_hurt line" )
 }end
 
 //[flpolish] Frontline's mounted machine guns (MountedMachineGun): the stock MG42 turret on each working one, facing the
@@ -1007,6 +1212,7 @@ fl_mg_man:{
 				local.e targetname ( "fl_mg" + local.k + "_gunner" )
 				local.e gun "MG42"
 				local.g thread global/mg42_active.scr::mg42
+				local.e thread fl_mg_hurt
 				println( "^~^~^ FLSET mg " + local.k + " manned by axis " + local.i )
 				break
 			}
@@ -1020,6 +1226,7 @@ fl_mg_man:{
 fl_tank:{
 	if( level.fl_pos["TankVehicle"] == NIL ){ end }
 	level.fl_tank = spawn script_model model "models/static/vehicle_panzer_iv_europe.tik" origin level.fl_pos["TankVehicle"]
+	if( level.fl_tank_yaw != NIL ){ level.fl_tank.angles = ( 0 level.fl_tank_yaw 0 ) }
 	waitthread fl_seat level.fl_tank
 	level.fl_tank solid
 	println( "^~^~^ FLSET tank" )
@@ -1149,11 +1356,19 @@ fl_jeep_rider local.j local.off local.pose:{
 	local.a.angles = local.j.angles
 	local.a.flags["fl_seat"] = local.off
 	local.a anim local.pose
+	//[flpolish] seated FOR REAL: bound to the jeep, so the engine carries him with it (stock e1l1 scene1 recipe).
+	//Both the unbound stepping below and this were needed only while the jeep's start past x 8192 broke its network
+	//origin (bug-flp-jeepdraw, fixed in the engine: wide coordinates); coop_fljeepbind 0 = the old stepping.
+	if( getcvar "coop_fljeepbind" != "0" ){
+		local.a bind local.j
+		local.a.flags["fl_bound"] = 1
+	}
 }end local.a
 
 //keep a rider on his seat (stepped with the jeep every frame: a bound child of the moving jeep was never drawn)
 fl_jeep_seat local.a local.j:{
 	if( local.a == NIL || local.a == NULL ){ end }
+	if( local.a.flags["fl_bound"] == 1 ){ end }
 	local.off = local.a.flags["fl_seat"]
 	local.f = angles_toforward local.j.angles
 	local.l = angles_toleft local.j.angles
@@ -1273,6 +1488,7 @@ fl_phone:{
 //P-47 run over the town as the team approaches (Frontline: P47flyby/P47rocket_tank/P47strafe) - coop aircraft recipe
 fl_flyby:{
 	if( level.fl_pos["TankVehicle"] == NIL ){ end }
+	if( level.fl_sp_n != NIL ){ end }		//[flpolish] Frontline's own passes play instead (fl_sp_all)
 	local.p = waitthread fl_near level.fl_pos["TankVehicle"] 2600
 	waitthread fl_say "panzer" level.fl_pos["TankVehicle"]
 	local.fwd = level.fl_pos["TankVehicle"] - level.fl_start
