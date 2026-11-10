@@ -105,3 +105,48 @@ textures/hzm/engrave_check
 		rgbGen entity
 	}
 }
+
+// short words (<= 10 letters): two lines on a 2:1 quad, image engrave_dyn3.tga (512 x 256)
+textures/hzm/engrave_wood3
+{
+	nopicmip
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 0.4
+	}
+}
+
+textures/hzm/engrave_metal3
+{
+	nopicmip
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		rgbGen identity
+	}
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 1.0
+	}
+	{
+		map textures/hzm/engrave_dyn3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen lightingSpherical
+		alphaGen const 1.0
+	}
+}
