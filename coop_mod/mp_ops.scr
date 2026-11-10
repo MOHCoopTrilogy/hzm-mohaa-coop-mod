@@ -12,8 +12,8 @@
 //   * mode "none" and the contract's weapon preset (RIFLES / SNIPERS), whatever the host had picked for normal games
 //   * the bot fill = the contract's bots + the player (mp_bots.scr reads level.coop_mpOpsFill), the bot aim tier
 //   * HARDCORE (mp_hardcore.scr::isOn reads level.coop_mpOpsHardcore), STORM (held storm + storm darkness)
-//   * the result: TEAM MATCH - the time or kill limit, by team kills; OBJECTIVE - the round's winner, read after the
-//     round restart from the engine's g_temp*score (the player's side is the map's planting side: he is the sapper)
+//   * the result: TEAM MATCH - the time or kill limit, by team kills; OBJECTIVE - the round's winner, from the engine's
+//     allieswin / axiswin / draw level event (the player's side is the map's planting side: he is the sapper)
 //   * the reward: once, through the ONE sanctioned bridge xp.scr::xp_award_mp (capped per match, isolation clause 8)
 //
 // MP-OWNED (coop_mod/mp*.scr, MP_MANIFEST). Guarded end to end on level.coop_mpRun (only mp.scr sets it). Names no
@@ -90,6 +90,10 @@ init:{
 
 	println( "^~^~^ OPS start op=" + level.coop_mpOpsName + " map=" + getcvar( "mapname" ) + " gt=" + level.coop_mpOpsGt + " fill=" + level.coop_mpOpsFill + " skill=" + level.coop_mpOpsSkill + " mod=" + level.coop_mpOpsMod + " side=" + level.coop_mpOpsSide )
 	if( level.coop_mpOpsGt == 4 ){
+		//no respawns in an objective round: hold the bots out until the player is on his side, so the round he plays is
+		//the first one (mp_bots.scr reads level.coop_mpOpsHold); with one side empty the round does not start without him
+		level.coop_mpOpsHold = 1
+		thread obj_hold
 		thread obj_round
 	}
 	else {
@@ -142,42 +146,58 @@ tdm_watch:{
 
 //=========================================================================
 // OBJECTIVE: one round. The player's side is the map's planting side (decision 2: he is the sapper). The bots are drawn
-// to the charges (the defenders hold them, the escorts push on them). gt4 restarts the map after the round, which wipes
-// the level: the round's winner is read on that restart from g_tempalliesscore / g_tempaxisscore against the values
-// noted when the round began (ui_opsBaseA / ui_opsBaseX; the client clears ui_opsPhase at DEPLOY).
+// to the charges (the defenders hold them, the escorts push on them). The round's winner is taken from the engine's own
+// round-end event (DM_Manager::EventDoRoundTransition unregisters allieswin / axiswin / draw on the level) - 3 s before
+// gt4 restarts the map, while the player still exists to be paid. A restart wipes the level; ui_opsPhase (cleared by the
+// client at DEPLOY) remembers that the operation was decided, so a later round can never pay twice.
 //=========================================================================
 obj_round:{
 	if( level.coop_mpOpsWatch == 1 ){ end }
 	level.coop_mpOpsWatch = 1
-	local.a = int( getcvar( "g_tempalliesscore" ) )
-	local.x = int( getcvar( "g_tempaxisscore" ) )
-	if( getcvar( "ui_opsPhase" ) != "play" ){
-		setcvar "ui_opsBaseA" ( "" + local.a )
-		setcvar "ui_opsBaseX" ( "" + local.x )
-		setcvar "ui_opsPhase" "play"
-		println( "^~^~^ OPS round begins allies=" + local.a + " axis=" + local.x )
-		//the planting side the map itself declares wins over the table, should the two ever differ
-		wait 1
-		if( level.planting_team == "allies" || level.planting_team == "axis" ){
-			if( level.planting_team != level.coop_mpOpsSide ){
-				println( "^~^~^ OPS side table says " + level.coop_mpOpsSide + " but the map plants with " + level.planting_team )
-			}
+	if( getcvar( "ui_opsPhase" ) == "done" ){ end }
+	setcvar "ui_opsPhase" "play"
+	println( "^~^~^ OPS round begins" )
+	thread obj_wait "allieswin"
+	thread obj_wait "axiswin"
+	thread obj_wait "draw"
+	wait 1
+	if( level.planting_team == "allies" || level.planting_team == "axis" ){
+		if( level.planting_team != level.coop_mpOpsSide ){
+			println( "^~^~^ OPS side table says " + level.coop_mpOpsSide + " but the map plants with " + level.planting_team )
 		}
-		waitthread obj_nodes
-		end
 	}
-	local.a0 = int( getcvar( "ui_opsBaseA" ) )
-	local.x0 = int( getcvar( "ui_opsBaseX" ) )
-	local.win = ""
-	if( local.a > local.a0 ){ local.win = "allies" }
-	if( local.x > local.x0 ){ local.win = "axis" }
+	waitthread obj_nodes
+}end
+
+
+obj_wait local.ev:{
+	level waittill local.ev
+	if( level.coop_mpOpsDecided == 1 ){ end }
+	level.coop_mpOpsDecided = 1
 	setcvar "ui_opsPhase" "done"
+	local.win = ""
+	if( local.ev == "allieswin" ){ local.win = "allies" }
+	if( local.ev == "axiswin" ){ local.win = "axis" }
 	local.res = "lost"
 	if( local.win == level.coop_mpOpsSide ){ local.res = "won" }
-	println( "^~^~^ OPS end mode=obj result=" + local.res + " winner=" + local.win + " allies=" + local.a0 + "->" + local.a + " axis=" + local.x0 + "->" + local.x )
-	//the restart respawns everyone: give the player a moment to exist before he is paid
-	wait 2
+	println( "^~^~^ OPS end mode=obj result=" + local.res + " event=" + local.ev )
 	waitthread pay local.res
+}end
+
+
+//release the bots once the player has joined a side (or after 60 s, so a player who stays in the menus is not alone forever)
+obj_hold:{
+	for( local.t = 0; local.t < 120 && level.coop_mpOpsHold == 1; local.t++ ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( isBot( local.p ) == 1 ){ continue }
+			if( local.p.dmteam == "allies" || local.p.dmteam == "axis" ){ level.coop_mpOpsHold = 0 }
+		}
+		wait 0.5
+	}
+	level.coop_mpOpsHold = 0
+	println( "^~^~^ OPS bots released" )
 }end
 
 
@@ -224,6 +244,9 @@ pay local.res:{
 		if( local.res == "won" ){ local.host iprint ( "MISSION ACCOMPLISHED - OPERATION " + level.coop_mpOpsName ) }
 		else { local.host iprint ( "OPERATION FAILED - OPERATION " + level.coop_mpOpsName ) }
 	}
-	println( "^~^~^ OPS paid result=" + local.res + " xp=" + local.amt + " host=" + ( local.host != NULL ) )
+	local.tot = "-"
+	if( local.host != NULL ){ local.tot = local.host.flags["coop_xp_total"] }
+	if( local.tot == NIL ){ local.tot = "NIL" }
+	println( "^~^~^ OPS paid result=" + local.res + " xp=" + local.amt + " host=" + ( local.host != NULL ) + " total=" + local.tot )
 	setcvar "ui_opsResult" local.res
 }end
