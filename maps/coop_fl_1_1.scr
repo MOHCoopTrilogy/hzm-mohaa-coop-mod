@@ -1,0 +1,1082 @@
+//=========================================================================
+// HZM coop - Frontline pilot: "coop_fl_1_1" (MOH Frontline level 1_1, St. Mathieu, 17 Aug 1944).
+// Named coop_fl_*: the engine loads scripted animations per map by NAME PREFIX (new_generic_human.tik
+// "includes ... coop" block, TIKI_ParseIncludes); an mfl_* name matched no block, so AI lacked every scripted set.
+// The map, its sounds, its music and every Frontline string are GENERATED on the player's own PC by the
+// BYO converter (docs/tools/frontline/flconvert.py) from their own Frontline disc. Nothing of Frontline is in
+// this file: it is our mission script and only reads the level vars the converter wrote into
+// maps/coop_fl_1_1_data.scr (level.fl_text / fl_cue* / fl_music / fl_axis / fl_ally / fl_health / fl_pos / fl_start).
+// Mission flow rebuilt by hand: drop -> roster -> wall -> dock -> crate (stow away = mission complete).
+//=========================================================================
+main:{
+	level.coop_aaMap = 1
+	waitthread maps/coop_fl_1_1_data.scr::init		//converter output, single frame, no waits
+	waitthread coop_mod/main.scr::main		//coop framework (reads level.fl_start via spawnlocations::coop_fl_1_1)
+	level.coop_weatherTheme = "rain"
+	level.fl_objDone = 0
+	level.fl_interrogLive = 1
+	level.fl_interrogState = "none"
+	level.fl_text_optRescue = "Optional: Rescue the prisoner"
+	level.fl_text_executed = "The prisoner was executed."
+
+	//join card (coop_mod/joincard.scr reads these; jc_table only writes its own maps' keys, so this row stands).
+	//Kept here, not in docs/tools/joincard_titles.tsv: that generator checks every row against the retail MOHAA paks,
+	//which have no Frontline level. Title = ours (user, 2026-11-09: SEALED ORDERS; RETURN TO SENDER dropped, it is daily challenge #57); place/date/time = the disc's briefing journal
+	//(INTEGRATION.md, resolved 2026-11-08); unit = Lt. Patterson's OSS. No Frontline text is copied here.
+	level.coop_jcKicker["coop_fl_1_1"] = "FRONTLINE - MISSION 1"
+	level.coop_jcMission["coop_fl_1_1"] = ""
+	level.coop_jcLevel["coop_fl_1_1"] = ""
+	level.coop_jcTitle["coop_fl_1_1"] = "SEALED ORDERS"
+	level.coop_jcSub["coop_fl_1_1"] = ""
+	level.coop_jcSpeaker["coop_fl_1_1"] = ""
+	level.coop_jcQuote["coop_fl_1_1"] = 0
+	level.coop_jcPlace["coop_fl_1_1"] = "St. Mathieu, France"
+	level.coop_jcDate["coop_fl_1_1"] = "August 17, 1944 - 0900 hrs"
+	level.coop_jcUnit["coop_fl_1_1"] = "Office of Strategic Services"
+
+	exec global/ai.scr
+
+	level waittill prespawn
+	thread fl_props
+	level waittill spawn
+	exec global/friendly.scr		//friendlythink for the rescued prisoner (m1l2a too); after spawn: SP reads $player
+	if( getcvar "coop_fltest" == "1" ){
+		level.fl_selftest = 1
+		thread fl_selftest
+	}
+	if( getcvar "coop_fltest" == "3" ){
+		//REAL-INPUT test: the real use triggers stay armed; this only parks the players a few steps short of
+		//each objective, facing it - the clients must walk in (forward key) and press the use key themselves
+		thread fl_assist
+	}
+	if( getcvar "coop_fltest" == "4" ){
+		thread fl_lineup
+	}
+	if( getcvar "coop_fltest" == "5" || getcvar "coop_fltest" == "6" || getcvar "coop_fltest" == "7" ){
+		thread fl_rescuetest ( getcvar "coop_fltest" )
+	}
+	if( getcvar "coop_fltest" == "2" ){
+		level.fl_selftest = 1
+		thread fl_patrol
+	}
+	thread fl_mission
+	thread fl_ai
+	thread fl_cues
+	thread fl_setpieces
+}end
+
+//=========================================================================
+// feed + voice for one dialogue cue, heard by everyone near the source
+//=========================================================================
+fl_say local.key local.org:{
+	if( level.fl_cue[local.key] == NIL ){ end }
+	local.s = spawn script_origin origin local.org
+	local.s playsound level.fl_cue[local.key]
+	level.fl_cueSrc = local.s
+	local.who = level.fl_cue_who[local.key]
+	local.sub = level.fl_cue_sub[local.key]
+	if( local.sub != "" ){
+		if( local.who != "" ){ local.sub = local.who + ": " + local.sub }
+		waitthread coop_mod/feed.scr::feed_all 1 ( "flcue" + local.key ) local.sub
+	}
+	println( "^~^~^ FLCUE " + local.key )
+	wait ( level.fl_cue_len[local.key] + 0.4 )
+	if( local.s != NULL ){ local.s remove }		//a rescue may already have cut (removed) it
+}end
+
+//=========================================================================
+// wait until any living player is within local.r of local.org
+//=========================================================================
+fl_near local.org local.r:{
+	while( 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p != NULL && local.p.health > 0 ){
+				if( vector_length( local.p.origin - local.org ) < local.r ){ end local.p }
+			}
+		}
+		wait 0.5
+	}
+}end
+
+//=========================================================================
+// use-trigger at local.org: returns the player who used it
+//=========================================================================
+fl_use local.org local.hint:{
+	if( level.fl_selftest == 1 ){
+		//self-test (coop_fltest 1): proximity stands in for the use key, the test thread walks the team there
+		local.p = waitthread fl_near local.org 200
+		end local.p
+	}
+	local.t = spawn trigger_use origin local.org
+	local.t solid
+	println( "^~^~^ FLUSE armed at " + local.org )					//the use-trace only hits a SOLID trigger_use (coop_mod/objective_drop.scr recipe)
+	local.t setsize ( -64 -64 -32 ) ( 64 64 96 )
+	while( 1 ){
+		local.t waittill trigger
+		local.p = parm.other
+		println( "^~^~^ FLUSE trigger at " + local.org + " by " + local.p )
+		if( local.p != NULL ){
+			local.t remove
+			end local.p
+		}
+	}
+}end
+
+//=========================================================================
+fl_props:{
+	//visible markers for the objective items (stand-ins: the Frontline props are entities the converter does not port)
+	if( level.fl_pos["M1_1_ResistanceDrop"] != NIL ){
+		local.mm = "models/static/exp_crate1a.tik"
+		if( level.fl_marker_model["M1_1_ResistanceDrop"] != NIL ){ local.mm = level.fl_marker_model["M1_1_ResistanceDrop"] }	//fl_modelmap.json "markers"
+		local.m = spawn script_model model local.mm origin level.fl_pos["M1_1_ResistanceDrop"]
+		local.m droptofloor
+	}
+	thread fl_mm_props
+	if( level.fl_pos["M1_1_ClipBoard"] != NIL ){
+		local.m = spawn script_model model "models/static/exp_crate1a.tik" origin level.fl_pos["M1_1_ClipBoard"]
+		local.m droptofloor
+	}
+	level.fl_cratePos = level.fl_west + ( 40 0 0 )
+	if( level.fl_pos["M1_1_WallExplosion"] != NIL ){
+		level.fl_dockPos = ( level.fl_pos["M1_1_WallExplosion"] + level.fl_west ) * 0.5
+	}else{
+		level.fl_dockPos = level.fl_west + ( 1200 0 0 )
+	}
+	local.m = spawn script_model model "models/static/exp_crate1.tik" origin level.fl_cratePos
+	local.m droptofloor
+	for( local.i = 1; local.i <= level.fl_health_n; local.i++ ){
+		local.h = "models/items/item_25_healthbox.tik"
+		if( level.fl_health_amt[local.i] >= 50 ){ local.h = "models/items/item_50_healthbox.tik" }
+		local.e = spawn local.h origin level.fl_health[local.i]
+		local.e droptofloor
+	}
+}end
+
+//=========================================================================
+// AI: Frontline's placements, MOHAA stand-ins (Kriegsmarine + Wehrmacht at the port, US airborne friendlies)
+//=========================================================================
+fl_ai:{
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		local.m = "models/human/german_wehrmact_soldier.tik"
+		//one stand-in model: the sailor and SS models lack unarmed_pain_* anims (Script Errors when they die)
+		if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){ local.m = "models/human/german_wehrmact_officer.tik" }
+		local.e = spawn local.m
+		if( local.e != NULL ){
+			local.e.origin = level.fl_axis[local.i]
+			level.fl_axisEnt[local.i] = local.e
+			local.yaw = randomint 360
+			local.e.angles = ( 0 local.yaw 0 )
+			local.e droptofloor
+			local.e german
+			//armed explicitly: a bare spawn can stay unarmed and then dies through missing unarmed_pain_* anims
+			if( local.i % 2 == 0 ){ local.e gun "mp40" }else{ local.e gun "Mauser KAR 98K" }
+			if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){
+				//the interrogator carries a Walther P38 (stock name "walter p38", 15 uses in the stock scripts); the
+				//German_hit_* loop is bare-handed, so fl_interrog_anim holsters it and fl_interrog_release draws it
+				local.e gun "walter p38"
+				level.fl_officer = local.e
+			}
+		}
+		if( local.i % 6 == 0 ){ waitframe }
+	}
+	for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){
+		local.e = spawn models/human/allied_airborne_soldier.tik
+		if( local.e != NULL ){
+			local.e.origin = level.fl_ally[local.i]
+			local.e droptofloor
+			level.fl_allyE[local.i] = local.e
+			local.e american
+			local.e gun "m1 garand"
+			local.e.health = 300
+			if( level.fl_ally_cls[local.i] == "InterrogationVictim" ){
+				//staged by fl_interrog_anim on the stock interrogation chair (m1l2a recipe); Frontline's stool sits here
+				level.fl_castroSeat = level.fl_ally[local.i]
+				local.e exec global/disable_ai.scr
+				local.e gun "none"
+				local.e nodamage
+				level.fl_castro = local.e
+			}
+		}
+		if( local.i % 6 == 0 ){ waitframe }
+	}
+	println( "^~^~^ FLAI axis=" + level.fl_axis_n + " allies=" + level.fl_ally_n )
+}end
+
+//=========================================================================
+// ambient dialogue beats, positional
+//=========================================================================
+fl_cues:{
+	//the tower MG is the highest Frontline MG placement; the nest is the MG closest to the dock wall
+	local.tower = NIL
+	local.nest = NIL
+	for( local.i = 1; local.i <= level.fl_mg_n; local.i++ ){
+		local.m = level.fl_mg[local.i]
+		if( local.tower == NIL ){ local.tower = local.m }
+		if( local.m[2] > local.tower[2] ){ local.tower = local.m }
+		if( level.fl_pos["M1_1_WallExplosion"] != NIL ){
+			local.d = vector_length( local.m - level.fl_pos["M1_1_WallExplosion"] )
+			if( local.nest == NIL || local.d < local.nestd ){
+				local.nest = local.m
+				local.nestd = local.d
+			}
+		}
+	}
+	if( local.tower != NIL ){ thread fl_cue_at "conway_tower" local.tower 1300 }
+	if( local.nest != NIL ){ thread fl_cue_at "grenade_nest" local.nest 1500 }
+	thread fl_cue_dock
+}end
+
+fl_cue_at local.key local.org local.r:{
+	local.p = waitthread fl_near local.org local.r
+	waitthread fl_say local.key local.org
+}end
+
+fl_cue_dock:{
+	local.org = level.fl_dockPos
+	local.p = waitthread fl_near local.org 1500
+	waitthread fl_say "dock_1" local.org
+	waitthread fl_say "dock_2" local.org
+	waitthread fl_say "dock_3" local.org
+}end
+
+//=========================================================================
+// interrogation scene at the roster (Frontline's Conversation/Interrogation beat)
+//=========================================================================
+fl_interrogation:{
+	//[user 2026-11-09] OPTIONAL RESCUE (Frontline never allowed it): the dialogue can be cut at any moment -
+	//kill the officer and the prisoner gets up, takes a rifle and fights with the squad. Nobody in time
+	//(the dialogue runs out) or the alarm goes up -> the officer executes him, Frontline's own outcome.
+	local.org = level.fl_pos["M1_1_ClipBoard"]
+	if( level.fl_officer != NIL && level.fl_officer != NULL ){ local.org = level.fl_officer.origin }
+	if( level.fl_interrogState == "live" ){
+		waitthread global/objectives.scr::add_objectives 6 2 level.fl_text_optRescue level.fl_castroSeat
+		thread fl_interrog_alarm
+	}
+	local.k[1] = "interrog_1"
+	local.k[2] = "castro_1"
+	local.k[3] = "interrog_2"
+	local.k[4] = "castro_2"
+	local.k[5] = "interrog_3"
+	local.k[6] = "castro_3"
+	local.k[7] = "interrog_4"
+	for( local.i = 1; local.i <= 7; local.i++ ){
+		if( level.fl_interrogState != "live" ){ end }
+		waitthread fl_say local.k[local.i] local.org
+	}
+	//Frontline's bank order ends interrog_4, interrog_5 (a 7.7 s threat with pauses), interrog_6 (a short
+	//closing line); none of the cues carries a gunshot (no transient in any of them), so the shot is ours,
+	//between 5 and 6: he draws and aims through interrog_5 and fires as it ends. Killing him first = rescue.
+	if( level.fl_interrogState != "live" ){ end }
+	thread fl_officer_aim
+	waitthread fl_say "interrog_5" local.org
+	if( level.fl_interrogState != "live" ){ end }
+	waitthread fl_castro_shoot "dialogue"
+	if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
+		waitthread fl_say "interrog_6" local.org
+		level.fl_officer threatbias 1000
+		level.fl_officer exec global/enable_ai.scr
+	}
+}end
+
+//cut the interrogation dialogue now (rescue / release / execution): stop the line and its thread
+fl_interrog_hush:{
+	if( level.fl_talkThread != NIL && level.fl_talkThread != NULL ){ level.fl_talkThread delete }
+	if( level.fl_cueSrc != NIL && level.fl_cueSrc != NULL ){
+		level.fl_cueSrc stopsound
+		level.fl_cueSrc remove
+	}
+}end
+
+//too loud: the alarm while he is still in the chair means the officer executes him
+fl_interrog_alarm:{
+	while( level.fl_interrogState == "live" ){
+		if( level.coop_alarmEver == 1 ){
+			waitthread fl_interrog_hush
+			waitthread fl_officer_aim
+			wait 1.5
+			waitthread fl_castro_shoot "alarm"
+			if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
+				level.fl_officer threatbias 1000
+				level.fl_officer exec global/enable_ai.scr
+			}
+			end
+		}
+		wait 0.5
+	}
+}end
+
+fl_obj local.i local.status:{
+	waitthread global/objectives.scr::add_objectives local.i local.status level.fl_objText[local.i] level.fl_objPos[local.i]
+}end
+
+fl_done local.i local.key:{
+	waitthread fl_obj local.i 3
+	waitthread coop_mod/feed.scr::feed_all 1 ( "flobj" + local.i ) level.fl_text[local.key]
+	println( "^~^~^ FLOBJ " + local.i + " done" )
+	level.fl_objDone = local.i
+	if( local.i < 5 ){
+		waitthread fl_obj ( local.i + 1 ) 2
+		waitthread global/objectives.scr::current_objectives ( local.i + 1 )
+	}
+}end
+
+//=========================================================================
+fl_mission:{
+	level.fl_objText[1] = level.fl_text["obj_drop"]
+	level.fl_objText[2] = level.fl_text["obj_roster"]
+	level.fl_objText[3] = level.fl_text["obj_wall"]
+	level.fl_objText[4] = level.fl_text["obj_dock"]
+	level.fl_objText[5] = level.fl_text["obj_crate"]
+	level.fl_objPos[1] = level.fl_pos["M1_1_ResistanceDrop"]
+	level.fl_objPos[2] = level.fl_pos["M1_1_ClipBoard"]
+	level.fl_objPos[3] = level.fl_pos["M1_1_WallExplosion"]
+	level.fl_objPos[4] = level.fl_dockPos
+	level.fl_objPos[5] = level.fl_cratePos
+
+	wait 1
+	waitthread fl_obj 1 2
+	for( local.i = 2; local.i <= 5; local.i++ ){ waitthread fl_obj local.i 1 }
+	waitthread global/objectives.scr::current_objectives 1
+	if( level.fl_music["ambient"] != NIL ){ waitthread coop_mod/replace.scr::tmstartloop level.fl_music["ambient"] }
+
+	//1 - resistance drop at the insertion point
+	waitthread coop_mod/feed.scr::feed_hint_all "fldrop" level.fl_text["hint_drop"]
+	local.p = waitthread fl_use level.fl_objPos[1]
+	waitthread fl_done 1 "done_drop"
+
+	//2 - fueling roster: the interrogation plays out when the team gets close, then the clipboard is taken
+	local.p = waitthread fl_near level.fl_objPos[2] 1100
+	thread fl_interrogation
+	level.fl_talkThread = parm.previousthread
+	local.p = waitthread fl_use level.fl_objPos[2]
+	waitthread fl_done 2 "done_roster"
+	if( level.fl_music["action"] != NIL ){ waitthread coop_mod/replace.scr::tmstartloop level.fl_music["action"] }
+	waitthread fl_respawn_at level.fl_objPos[2]
+
+	//3 - breach the wall to the docks
+	waitthread coop_mod/feed.scr::feed_hint_all "flwall" level.fl_text["hint_wall"]
+	local.p = waitthread fl_use level.fl_objPos[3]
+	local.fx = spawn script_model model "models/fx/fx_explosion.tik" origin ( level.fl_objPos[3] + ( 0 0 48 ) )
+	local.fx anim start
+	radiusdamage ( level.fl_objPos[3] + ( 0 0 32 ) ) 1 1
+	waitthread fl_done 3 "done_wall"
+	waitthread fl_respawn_at level.fl_objPos[3]
+
+	//4 - locate the fueling dock
+	local.p = waitthread fl_near level.fl_objPos[4] 700
+	waitthread fl_done 4 "done_dock"
+	waitthread fl_respawn_at level.fl_objPos[4]
+
+	//5 - stow away in the cargo crate
+	local.p = waitthread fl_use level.fl_objPos[5]
+	waitthread fl_done 5 "done_crate"
+	if( level.fl_music["end"] != NIL ){ waitthread coop_mod/replace.scr::tmstart level.fl_music["end"] 1 }
+	if( level.fl_interrogState == "rescued" && level.fl_castro != NULL && ( isalive level.fl_castro ) ){
+		println( "^~^~^ FLSET prisoner survived to mission end" )
+		if( level.gametype != 0 ){ waitthread coop_mod/xp.scr::xp_team_award 30 "objective" "Prisoner Rescued" }
+	}
+	println( "^~^~^ FLMISSION complete" )
+	wait 4
+	//self-tests stop here (a coop missioncomplete would load the next map mid-measurement); the flow is
+	//proven by FLMISSION. Real play: global/missioncomplete -> coop_mod/missioncomplete in coop (inCoopMode is
+	//true because main.scr::isCoopEnabledMap accepts coop_* names).
+	if( level.fl_selftest == 1 ){ end }
+	if( level.gametype == 0 ){
+		//SINGLE PLAYER ends like the original game, never through the coop loading lobby (co_lobby1):
+		//global/missioncomplete.scr's lobby detours are not SP-gated in every build (bug-10594), so SP does
+		//not go there at all. Until Frontline is in the campaigns (INTEGRATION.md) the mission returns to the
+		//main menu the way the stock game's last mission does (global/credits.scr: disconnect).
+		//[byo69] single player: the chronological order goes on to the next mission (spcampaign.scr marks this one done)
+		local.sp_next = waitthread coop_mod/spcampaign.scr::spNext ""
+		if( local.sp_next != "" ){
+			println( "^~^~^ FLMISSION sp end -> " + local.sp_next )
+			missiontransition local.sp_next
+			end
+		}
+		println( "^~^~^ FLMISSION sp end -> main menu" )
+		fadeout 3 0 0 0 1
+		exec coop_mod/replace.scr::tmstop
+		wait 3.5
+		$player stufftext "disconnect"
+		end
+	}
+	//[byo69] in a campaign the squad goes on to the next mission (coop_mod/byo_campaign.scr); alone, the mission replays
+	local.next = waitthread coop_mod/byo_campaign.scr::exitNext "coop_fl_1_1"
+	exec global/missioncomplete.scr local.next 1
+}end
+
+//=========================================================================
+// respawn progression: move the 8 coop spawns to the last completed objective
+//=========================================================================
+fl_respawn_at local.org:{
+	if( local.org == NIL ){ end }
+	local.v = local.org + ( 0 0 32 )
+	for( local.i = 1; local.i <= 8; local.i++ ){
+		local.dx = ( ( local.i - 1 ) % 4 ) * 48
+		local.dy = ( ( local.i - 1 ) / 4 ) * 48
+		level.flags["coop_spawn"+local.i+"origin"] = local.v + ( local.dx local.dy 0 )
+	}
+	waitthread coop_mod/spawnlocations.scr::spawnlocationsUpdated "fl"
+}end
+
+//=========================================================================
+// SELF-TEST (dev only, coop_fltest 1): moves every player through the cue points and the five
+// objectives in order and logs ^~^~^ FLTEST lines. Proves the flow end to end with headless bots.
+//=========================================================================
+fl_selftest:{
+	println( "^~^~^ FLTEST start" )
+	local.need = int( getcvar "coop_fltestPlayers" )
+	if( local.need < 1 ){ local.need = 1 }
+	while( $player.size < local.need ){ wait 1 }
+	println( "^~^~^ FLTEST players=" + $player.size )
+	wait 8
+	if( level.fl_pos["TankVehicle"] != NIL ){ waitthread fl_test_go level.fl_pos["TankVehicle"] 6 }
+	for( local.i = 1; local.i <= 5; local.i++ ){
+		while( level.fl_objDone < ( local.i - 1 ) ){ wait 0.5 }
+		local.t0 = level.time
+		waitthread fl_test_go level.fl_objPos[local.i] 0
+		while( level.fl_objDone < local.i && level.time - local.t0 < 90 ){
+			waitthread fl_test_go level.fl_objPos[local.i] 0
+			wait 3
+		}
+		println( "^~^~^ FLTEST obj " + local.i + " done=" + ( level.fl_objDone >= local.i ) + " players=" + $player.size )
+	}
+	println( "^~^~^ FLTEST end objDone=" + level.fl_objDone )
+}end
+
+fl_test_go local.org local.hold:{
+	if( local.org == NIL ){ end }
+	for( local.n = 1; local.n <= $player.size; local.n++ ){
+		local.p = $player[local.n]
+		if( local.p != NULL && local.p.health > 0 ){
+			local.p.origin = local.org + ( ( local.n * 40 ) 0 48 )
+		}
+	}
+	if( local.hold > 0 ){ wait local.hold }
+}end
+
+//=========================================================================
+// PATROL (dev only, coop_fltest 2): teleports the team to every Frontline placement point (soldiers, allies,
+// health, MGs - all on walkable ground by Frontline's own design), lets them land, and logs per point:
+// FLPATROL i ok|fell|stuck z0 z1. fell = dropped > 600u below the point (through the floor); stuck = the
+// player bbox starts in solid (a trace from the origin returns the origin).
+//=========================================================================
+//fl_modelmap.json "props": Frontline placement classes rebuilt as MOHAA models from the player's own install
+//(the converter writes level.fl_prop_* + level.fl_list[cls]); the model's own collision, dropped to the floor
+fl_mm_props:{
+	if( level.fl_prop_n == NIL ){ end }
+	for( local.i = 1; local.i <= level.fl_prop_n; local.i++ ){
+		local.cls = level.fl_prop_cls[local.i]
+		local.n = level.fl_list_n[local.cls]
+		if( local.n == NIL ){ continue }
+		for( local.j = 1; local.j <= local.n; local.j++ ){
+			if( level.fl_prop_break[local.i] == 1 ){
+				thread fl_mm_breakable level.fl_list[local.cls][local.j] level.fl_prop_model[local.i] level.fl_prop_debris[local.i]
+			}else{
+				local.e = spawn script_model model level.fl_prop_model[local.i] origin level.fl_list[local.cls][local.j]
+				local.e droptofloor
+				local.e solid
+			}
+			if( local.j % 6 == 0 ){ waitframe }
+		}
+		println( "^~^~^ FLSET props " + local.cls + " " + local.n + " -> " + level.fl_prop_model[local.i] )
+	}
+}end
+
+//a breakable prop (fl_barrel's recipe): the first hit breaks it into the stock crate debris
+fl_mm_breakable local.org local.model local.debris:{
+	local.b = spawn script_object model local.model origin local.org
+	local.b droptofloor
+	local.b solid
+	local.b takedamage
+	local.b.health = 40
+	local.b waittill damage
+	local.p = local.b.origin
+	local.b remove
+	if( local.debris != "" ){
+		local.fx = spawn script_model model local.debris origin local.p
+		local.fx anim start
+		wait 6
+		local.fx remove
+	}
+}end
+
+//test only (GIF takes): the camera player standing in the room drew the patrol (fl_axis 7-9, path target = the
+//camera spot) in, and the following allies shot one there - the stray dead guard. Remove Germans other than the
+//officer within 1400u of the chair for the take.
+fl_testClearRoom:{
+	while( level.fl_castroSeat == NIL || level.fl_officer == NIL ){ wait 1 }
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		local.e = level.fl_axisEnt[local.i]
+		if( local.e == NIL || local.e == NULL || local.e == level.fl_officer ){ continue }
+		if( vector_length( local.e.origin - level.fl_castroSeat ) < 1400 ){
+			println( "^~^~^ FLTESTCLEAR removed " + local.e.origin )
+			local.e remove
+		}
+	}
+}end
+
+//self-test (coop_fltest 5 = rescue, 6 = execution): start the interrogation dialogue without walking there,
+//then kill the officer (5) or run the execution (6) 6 s in
+fl_rescuetest local.mode:{
+	if( local.mode != "5" ){ level.fl_testNoProx = 1 }	//test only: a camera player near the chair must not release the officer
+	thread fl_testClearRoom
+	while( level.fl_interrogState != "live" ){ wait 1 }
+	//coop_fltestDelay N: wait for a player plus N s first (GIF capture: the event must land in the camera window)
+	local.dl = int( getcvar "coop_fltestDelay" )
+	if( local.dl > 0 ){
+		while( $player.size < 1 ){ wait 1 }
+		wait local.dl
+	}
+	thread fl_interrogation
+	level.fl_talkThread = parm.previousthread
+	wait 6
+	if( local.mode == "5" ){
+		println( "^~^~^ FLRESCUETEST killing the officer" )
+		level.fl_officer damage $world 1500 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+	}else if( local.mode == "6" ){
+		println( "^~^~^ FLRESCUETEST execution" )
+		thread fl_castro_execute "test"
+	}else{
+		println( "^~^~^ FLRESCUETEST natural timing (nobody intervenes)" )
+		wait 30
+	}
+	wait 25
+	local.st = level.fl_interrogState
+	local.alive = 0
+	if( level.fl_castro != NULL ){ local.alive = isalive level.fl_castro }
+	if( level.fl_castroDead == 1 ){ local.alive = 0 }
+	println( "^~^~^ FLRESCUETEST end state=" + local.st + " castroAlive=" + local.alive )
+}end
+
+//self-test (coop_fltest 4): candidate MOHAA models in a row for the model-swap QA (fl_modelmap.json)
+fl_lineup:{
+	local.m[1] = "models/custom/wood_crate.tik"
+	local.m[2] = "models/static/indycrate.tik"
+	local.m[3] = "models/static/supplydropcrate.tik"
+	local.m[4] = "models/static/tree_oak.tik"
+	local.m[5] = "models/static/tree_commontree.tik"
+	local.m[6] = "models/hedgerow.tik"
+	local.m[7] = "models/static/bush_full.tik"
+	for( local.i = 1; local.i <= 7; local.i++ ){
+		local.x = -6520 + ( local.i - 1 ) * 160
+		local.e = spawn script_model model local.m[local.i]
+		local.e.origin = ( local.x -3080 -150 )
+		local.e droptofloor
+		local.e.angles = ( 0 0 0 )
+		println( "^~^~^ FLLINEUP " + local.i + " " + local.m[local.i] + " at " + local.e.origin + " mins " + local.e.mins + " maxs " + local.e.maxs )
+	}
+}end
+
+//self-test: did ally[n] spawn where the data says, and can he walk off the spot (128u, four directions)?
+fl_allycheck local.n:{
+	wait 8
+	local.e = level.fl_allyE[local.n]
+	if( local.e == NIL || local.e == NULL ){ println( "^~^~^ FLALLYCHECK " + local.n + " missing" ); end }
+	local.d = local.e.origin - level.fl_ally[local.n]
+	println( "^~^~^ FLALLYCHECK " + local.n + " spawned at " + local.e.origin + " data " + level.fl_ally[local.n] + " off=" + ( vector_length local.d ) )
+	local.dirs[1] = ( 128 0 0 )
+	local.dirs[2] = ( 0 128 0 )
+	local.dirs[3] = ( -128 0 0 )
+	local.dirs[4] = ( 0 -128 0 )
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		local.o = local.e.origin
+		local.e runto ( local.o + local.dirs[local.k] )
+		wait 6
+		local.m = local.e.origin - local.o
+		local.m[2] = 0
+		println( "^~^~^ FLALLYCHECK " + local.n + " dir " + local.k + " moved=" + ( vector_length local.m ) + " now " + local.e.origin )
+	}
+}end
+
+fl_patrol:{
+	while( $player.size < 1 ){ wait 1 }
+	thread fl_allycheck 14
+	wait 10
+	local.n = 0
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){ local.n++; local.pts[local.n] = level.fl_axis[local.i] }
+	for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){ local.n++; local.pts[local.n] = level.fl_ally[local.i] }
+	for( local.i = 1; local.i <= level.fl_health_n; local.i++ ){ local.n++; local.pts[local.n] = level.fl_health[local.i] }
+	for( local.i = 1; local.i <= level.fl_mg_n; local.i++ ){ local.n++; local.pts[local.n] = level.fl_mg[local.i] }
+	local.ok = 0
+	local.fell = 0
+	local.stuck = 0
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.p = $player[1]
+		if( local.p == NULL ){ end }
+		//FLOOR height, as the engine spawns: the data points carry +24 for actor drops; +32 put the player box into
+		//low overhangs (tabletops over health packs, a stair underside) that nobody standing on the floor touches
+		local.p.origin = local.pts[local.i] - ( 0 0 22 )
+		wait 2.5
+		local.z1 = local.p.origin[2]
+		local.s = local.p.origin + ( 0 0 2 )
+		local.e = trace local.s ( local.s + ( 0 0 1 ) ) 1 ( -15 -15 0 ) ( 15 15 70 )	//1 = ignore entities (0 hits the player himself)
+		local.res = "ok"
+		local.d = local.p.origin - local.pts[local.i]
+		local.d[2] = 0
+		local.moved = vector_length local.d
+		//stuck = starts in solid AND the bot could not walk off it (bots keep moving on their own)
+		if( vector_length( local.e - local.s ) < 0.5 && local.moved < 24 ){ local.res = "stuck" }
+		if( local.z1 < local.pts[local.i][2] - 600 ){ local.res = "fell" }
+		if( local.res == "ok" ){ local.ok++ }
+		if( local.res == "fell" ){ local.fell++ }
+		if( local.res == "stuck" ){ local.stuck++ }
+		if( local.res == "stuck" ){
+			//diagnostic: the same box trace counting entities (0) - tells world collision from an actor/prop on the spot
+			local.e0 = trace local.s ( local.s + ( 0 0 1 ) ) 0 ( -15 -15 0 ) ( 15 15 70 )
+			local.e2 = trace ( local.s + ( 0 0 24 ) ) ( local.s + ( 0 0 25 ) ) 1 ( -15 -15 0 ) ( 15 15 70 )
+			println( "^~^~^ FLPATROLDIAG " + local.i + " world_at_feet=" + ( vector_length( local.e - local.s ) < 0.5 ) + " with_ents=" + ( vector_length( local.e0 - local.s ) < 0.5 ) + " world_24up=" + ( vector_length( local.e2 - ( local.s + ( 0 0 24 ) ) ) < 0.5 ) )
+		}
+		println( "^~^~^ FLPATROL " + local.i + " " + local.res + " " + local.pts[local.i] + " z1=" + local.z1 + " moved=" + local.moved )
+	}
+	println( "^~^~^ FLPATROL_END points=" + local.n + " ok=" + local.ok + " fell=" + local.fell + " stuck=" + local.stuck )
+}end
+
+//=========================================================================
+// SET PIECES - Frontline's own placements (level.fl_list from the converter), rebuilt with MOHAA/coop recipes
+//=========================================================================
+fl_setpieces:{
+	thread fl_tank
+	thread fl_jeep
+	thread fl_mines
+	thread fl_barrels
+	thread fl_phone
+	thread fl_flyby
+	thread fl_interrog_anim
+}end
+
+//Panzer IV parked in the town (Frontline: StartHierObjByID TankVehicle; the P-47s rocket it)
+fl_tank:{
+	if( level.fl_pos["TankVehicle"] == NIL ){ end }
+	level.fl_tank = spawn script_model model "models/static/vehicle_panzer_iv_europe.tik" origin level.fl_pos["TankVehicle"]
+	level.fl_tank droptofloor
+	level.fl_tank solid
+	println( "^~^~^ FLSET tank" )
+}end
+
+//the jeep at the insertion point (Frontline: JeepBody_1_1 + driver/gunner/passenger)
+fl_jeep:{
+	if( level.fl_list_n["JeepBody_1_1"] == NIL ){ end }
+	local.j = spawn script_model model "models/static/vehicle_jeep.tik" origin level.fl_list["JeepBody_1_1"][1]
+	local.j droptofloor
+	local.j solid
+	println( "^~^~^ FLSET jeep" )
+}end
+
+//landmines: step near one and it goes off (Frontline: LandMineTriggerParent)
+fl_mines:{
+	local.n = level.fl_list_n["LandMineTriggerParent"]
+	if( local.n == NIL ){ end }
+	for( local.i = 1; local.i <= local.n; local.i++ ){ thread fl_mine level.fl_list["LandMineTriggerParent"][local.i] }
+	println( "^~^~^ FLSET mines " + local.n )
+}end
+
+fl_mine local.org:{
+	local.t = spawn trigger_multiple origin local.org
+	local.t setsize ( -40 -40 -16 ) ( 40 40 48 )
+	local.t waittill trigger
+	local.fx = spawn script_model model "models/emitters/explosion_mine.tik" origin ( local.org + ( 0 0 4 ) )
+	local.fx anim start
+	radiusdamage ( local.org + ( 0 0 8 ) ) 180 220
+	println( "^~^~^ FLSET mine fired " + local.org )
+	local.t remove
+	wait 5
+	local.fx remove
+}end
+
+//exploding barrels: shoot one (Frontline: ExplodingBarrelSwap_1_1)
+fl_barrels:{
+	local.n = level.fl_list_n["ExplodingBarrelSwap_1_1"]
+	if( local.n == NIL ){ end }
+	for( local.i = 1; local.i <= local.n; local.i++ ){ thread fl_barrel level.fl_list["ExplodingBarrelSwap_1_1"][local.i] }
+	println( "^~^~^ FLSET barrels " + local.n )
+}end
+
+fl_barrel local.org:{
+	local.b = spawn script_object model "models/custom/wooden_barrel.tik" origin local.org
+	local.b droptofloor
+	local.b solid
+	local.b takedamage
+	local.b.health = 60
+	local.b waittill damage			//script_object has no death event: the first hit sets it off
+	local.p = local.b.origin
+	local.b remove
+	local.fx = spawn script_model model "models/fx/fx_explosion.tik" origin ( local.p + ( 0 0 24 ) )
+	local.fx anim start
+	radiusdamage ( local.p + ( 0 0 24 ) ) 160 240
+	println( "^~^~^ FLSET barrel exploded" )
+	wait 5
+	local.fx remove
+}end
+
+//field phone prop at the command post (Frontline: M1_1_Field_Phone)
+fl_phone:{
+	if( level.fl_pos["M1_1_Field_Phone"] == NIL ){ end }
+	local.ph = spawn script_model model "models/miscobj/phone_squarebase.tik" origin level.fl_pos["M1_1_Field_Phone"]
+	local.ph droptofloor
+	println( "^~^~^ FLSET phone" )
+}end
+
+//P-47 run over the town as the team approaches (Frontline: P47flyby/P47rocket_tank/P47strafe) - coop aircraft recipe
+fl_flyby:{
+	if( level.fl_pos["TankVehicle"] == NIL ){ end }
+	local.p = waitthread fl_near level.fl_pos["TankVehicle"] 2600
+	waitthread fl_say "panzer" level.fl_pos["TankVehicle"]
+	local.fwd = level.fl_pos["TankVehicle"] - level.fl_start
+	println( "^~^~^ FLSET p47 run" )
+	waitthread coop_mod/aircraft.scr::bomb_run level.fl_pos["TankVehicle"] local.fwd "p47" 0 0
+	if( level.fl_tank != NIL && level.fl_tank != NULL ){
+		level.fl_tank model "models/vehicles/Panzer_destroyed_lowpoly_base.tik"
+		local.fx = spawn script_model model "models/fx/fx_tank_explosion.tik" origin ( level.fl_tank.origin + ( 0 0 48 ) )
+		local.fx anim start
+		println( "^~^~^ FLSET tank destroyed" )
+	}
+}end
+
+//interrogation: the officer stands over the seated prisoner while the lines play
+fl_interrog_anim:{
+	//m1l2a's interrogation, as the stock game stages it (maps/m1l2a.scr setup ~3780, chairanim, chairhealth):
+	//the prisoner sits on the interrogation chair's tag_oss (OSS_hit_*), the officer stands on tag_german facing
+	//him (German_hit_*). The chair model itself stays hidden - Frontline's own stool is in the room - and only
+	//supplies the two tags, so both actors land exactly where the stock animations expect them.
+	wait 3
+	if( level.fl_castro == NIL || level.fl_castro == NULL || level.fl_castroSeat == NIL ){ end }
+	local.yaw = 0
+	if( level.fl_officer != NIL && level.fl_officer != NULL ){
+		local.a = vector_toangles ( level.fl_officer.origin - level.fl_castroSeat )
+		local.yaw = local.a[1]
+	}
+	//the chair stands on the FLOOR (droptofloor would land it on Frontline's stool, lifting both actors ~40u):
+	//floor height = the officer's spawn height (he was dropped to the floor), else the seat point less 24u
+	local.fz = level.fl_castroSeat[2] - 24
+	if( level.fl_officer != NIL && level.fl_officer != NULL ){ local.fz = level.fl_officer.origin[2] }
+	local.chair = spawn script_model model "models/furniture/interrogationchair.tik"
+	local.chair.origin = ( level.fl_castroSeat[0] level.fl_castroSeat[1] local.fz )
+	local.chair.angles = ( 0 local.yaw 0 )
+	local.chair notsolid
+	level.fl_chair = local.chair		//shown: the pose is authored for this chair; Frontline's stool is hidden (fl_modelmap.json)
+	waitframe
+	//shift the chair so its prisoner tag sits over Frontline's stool (the seat point), not beside it
+	local.t = local.chair gettagposition "tag_oss"
+	local.cx = level.fl_castroSeat[0] + ( local.chair.origin[0] - local.t[0] )
+	local.cy = level.fl_castroSeat[1] + ( local.chair.origin[1] - local.t[1] )
+	local.chair.origin = ( local.cx local.cy local.fz )
+	waitframe
+	level.fl_castro.origin = local.chair gettagposition "tag_oss"
+	level.fl_castro.angles = local.chair.angles
+	level.fl_castro.no_idle = 1
+	level.fl_castro anim_scripted "OSS_hit_idle"
+	level.fl_interrogState = "live"
+	//the rifle the freed prisoner grabs (m1l2a: $pow_gun), laid on the floor in the open side of the room
+	local.rf = spawn script_model model "models/weapons/kar98.tik"
+	local.rx = level.fl_castroSeat[0] + 35
+	local.ry = level.fl_castroSeat[1] - 61
+	local.rz = local.fz + 2
+	local.rf.origin = ( local.rx local.ry local.rz )
+	local.rf.angles = ( 0 30 90 )
+	local.rf notsolid
+	level.fl_rifle = local.rf
+	if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
+		local.o = local.chair gettagposition "tag_german"
+		level.fl_officer exec global/disable_ai.scr
+		level.fl_officer threatbias ignoreme
+		level.fl_officer exec coop_mod/replace.scr::holster
+		level.fl_officer.origin = local.o
+		local.y2 = local.yaw + 180
+		level.fl_officer.angles = ( 0 local.y2 0 )
+		level.fl_officer.no_idle = 1
+		level.fl_officer anim_scripted "German_hit_idle"
+		thread fl_interrog_loop local.o
+		thread fl_interrog_release
+	}
+	println( "^~^~^ FLSET interrogation posed" )
+}end
+
+//the hit loop (m1l2a chairanim)
+fl_interrog_loop local.o:{
+	local.last = 1
+	local.n = 1
+	while( level.fl_interrogLive == 1 && ( isalive level.fl_officer ) ){
+		level.fl_officer.origin = local.o
+		if( ( randomint 100 ) > 85 ){
+			level.fl_officer anim_scripted "German_hit_idle"
+			waitframe
+			level.fl_castro anim_scripted "OSS_hit_idle"
+			wait 0.9
+		}else{
+			while( local.n == local.last ){ local.n = ( randomint 3 ) + 1 }
+			local.last = local.n
+			level.fl_officer anim_scripted ( "German_hit_" + local.n )
+			waitframe
+			level.fl_castro anim_scripted ( "OSS_hit_" + local.n )
+			wait 0.25
+			level.fl_castro waittill animdone
+		}
+	}
+}end
+
+//the officer turns on the team once he is hurt or a player walks up (m1l2a chairhealth); the dialogue is cut
+fl_interrog_release:{
+	local.h = level.fl_officer.health
+	while( level.fl_interrogState == "live" && ( isalive level.fl_officer ) && level.fl_officer.health == local.h && ( level.fl_testNoProx == 1 || ( exec coop_mod/replace.scr::withinDistanceOf level.fl_chair 200 ) != 1 ) ){
+		waitframe
+	}
+	if( level.fl_interrogState != "live" ){ end }		//executed first
+	level.fl_interrogState = "released"
+	level.fl_interrogLive = 0
+	waitthread fl_interrog_hush
+	println( "^~^~^ FLSET interrogation released" )
+	if( ( isalive level.fl_officer ) ){
+		level.fl_officer exec coop_mod/replace.scr::unholster
+		level.fl_officer threatbias 1000
+		level.fl_officer exec global/enable_ai.scr
+	}
+	//m1l2a: the prisoner stays in the chair while his interrogator lives
+	while( ( isalive level.fl_officer ) && level.fl_castro != NULL && level.fl_castroDead != 1 ){	//executed: frozen slumped, never re-idled
+		level.fl_castro anim_scripted "OSS_hit_idle"
+		level.fl_castro waittill animdone
+	}
+	if( level.fl_castro != NULL && ( isalive level.fl_castro ) && level.fl_castroDead != 1 ){ thread fl_castro_rescue }
+}end
+
+//the officer is dead: the prisoner gets up, takes the rifle and fights with the squad (m1l2a chairhealth recipe)
+fl_castro_rescue:{
+	level.fl_interrogState = "rescued"
+	println( "^~^~^ FLSET prisoner rescued" )
+	waitthread global/objectives.scr::add_objectives 6 3 level.fl_text_optRescue level.fl_castroSeat
+	local.t0 = level.time
+	while( ( exec coop_mod/replace.scr::withinDistanceOf level.fl_castro 80 ) == 1 && level.time - local.t0 < 8 ){ wait 0.4 }
+	println( "^~^~^ FLRESCUE step getup" )
+	level.fl_castro anim_noclip oss_getup
+	wait 2.5			//not 'waittill animdone': in coop it never arrives (the actor's think replaces the anim)
+	println( "^~^~^ FLRESCUE step up" )
+	if( level.fl_rifle != NIL && level.fl_rifle != NULL ){
+		level.fl_castro turnto level.fl_rifle
+		level.fl_castro runto level.fl_rifle.origin
+		local.t0 = level.time
+		while( level.fl_castro != NULL && vector_length( level.fl_castro.origin - level.fl_rifle.origin ) > 40 && level.time - local.t0 < 6 ){ wait 0.25 }
+		if( level.fl_castro == NULL ){ end }
+		level.fl_castro turnto NULL
+		println( "^~^~^ FLRESCUE step at rifle d=" + vector_length( level.fl_castro.origin - level.fl_rifle.origin ) )
+		level.fl_castro upperanim pickup_obj
+		wait 0.5
+		level.fl_rifle hide
+	}
+	level.fl_castro gun "Mauser KAR 98K"
+	level.fl_castro playsound kar98_snd_pickup
+	level.fl_castro.health = 300
+	level.fl_castro takedamage
+	level.fl_castro threatbias 0
+	level.fl_castro exec global/enable_ai.scr
+	level.fl_castro.friendtype = 1
+	if( level.gametype == 0 ){
+		level.fl_castro.olddestination = $player
+		level.fl_castro.destination = $player
+	}else{
+		level.fl_castro exec coop_mod/main.scr::destination
+	}
+	level.fl_castro thread global/friendly.scr::friendlythink
+	level.fl_castro.distance = 150
+	level.fl_castro.no_idle = 0
+	println( "^~^~^ FLSET prisoner armed and following" )
+}end
+
+//the execution, timed to the dialogue: he stops the hit loop, draws the P38 and holds it on the prisoner's head
+//(e1l1 BazookaShoot / e3l2 "gun to the prisoner's head" recipe: turnto, lookat, aimat)
+fl_officer_aim:{
+	if( level.fl_interrogState != "live" ){ end }
+	if( level.fl_officer == NIL || level.fl_officer == NULL || !( isalive level.fl_officer ) ){ end }
+	level.fl_interrogLive = 0					//ends fl_interrog_loop; still "live" = still rescuable
+	if( level.fl_headTarget == NIL || level.fl_headTarget == NULL ){
+		level.fl_headTarget = spawn script_origin
+	}
+	level.fl_headTarget.origin = level.fl_castro gettagposition "Bip01 Head"
+	level.fl_castro anim_scripted "OSS_hit_idle"
+	//the shot must read (user: "actually shoot the prisoner in the head"): he steps IN FRONT of Castro, then is
+	//locked there (AI off, anim-driven) until a few seconds after the shot - his AI had wandered him out of frame
+	local.fwd = angles_toforward( level.fl_castro.angles )
+	local.p = level.fl_castro.origin + local.fwd * 46
+	local.spot = ( local.p[0] local.p[1] level.fl_officer.origin[2] )
+	level.fl_officer walkto local.spot
+	local.t0 = level.time
+	while( ( isalive level.fl_officer ) && vector_length( level.fl_officer.origin - local.spot ) > 12 && level.time - local.t0 < 3 ){ wait 0.1 }
+	if !( isalive level.fl_officer ){ end }
+	level.fl_officer exec global/disable_ai.scr
+	level.fl_officer.origin = local.spot				//final few units only: the walk already brought him there
+	local.yaw = level.fl_castro.angles[1] + 180
+	level.fl_officer.angles = ( 0 local.yaw 0 )
+	level.fl_officerLocked = 1
+	println( "^~^~^ FLOFFPOS spot=" + local.spot + " off=" + level.fl_officer.origin + " castro=" + level.fl_castro.origin + " yaw=" + level.fl_castro.angles[1] + " walk=" + ( level.time - local.t0 ) )
+	level.fl_officer exec coop_mod/replace.scr::unholster
+	level.fl_officer gun "walter p38"			//a scripted give releases the engine's holster hold (actor.cpp CoopAuditScriptHolster)
+	level.fl_officer turnto level.fl_headTarget
+	level.fl_officer lookat level.fl_headTarget
+	level.fl_officer aimat level.fl_headTarget
+	//base pose = the stock interrogation stance he already plays (m1l2a German_hit_idle: a full-body anim that is
+	//visibly drawn); the pistol goes on the UPPER body. pistol_aim / pistol_shoot_down are weapon-group torso
+	//anims (human_pistol.tik, loaded for every map) - played as anim_scripted the officer stopped drawing for the
+	//whole aim and shot (takes 2-5), so they ride on upperanim (as the rescue's pickup_obj does) instead.
+	level.fl_officer anim_scripted "German_hit_idle"
+	level.fl_officer upperanim pistol_aim
+	thread fl_animcheck level.fl_officer "pistol_aim"
+	thread fl_offTrace
+	println( "^~^~^ FLSET officer aims" )
+}end
+
+//the shot: a real P38 round from his hand (flash + report come from the weapon itself - nothing doubled)
+fl_castro_shoot local.why:{
+	println( "^~^~^ FLSHOOT 0 state=" + level.fl_interrogState )
+	if( level.fl_interrogState != "live" ){ end }
+	if( level.fl_officer == NIL || level.fl_officer == NULL || !( isalive level.fl_officer ) ){ end }
+	println( "^~^~^ FLSHOOT 1 state set" )
+	level.fl_interrogState = "executed"
+	level.fl_interrogLive = 0
+	if( level.fl_headTarget == NIL || level.fl_headTarget == NULL ){ waitthread fl_officer_aim_force }
+	level.fl_headTarget.origin = level.fl_castro gettagposition "Bip01 Head"
+	//NO real death (bug-10675/10678): anim/killed.scr cannot keep a tag_oss seated pose - chair_death_* (card-table
+	//chair, cardgame.scr) and a custom deathanim + physics_off all threw him backwards over the chair. Stock has no
+	//seated pistol execution (e3l3 death_headpistol is standing). So: he takes no damage, plays the interrogation
+	//set's head-snap (OSS_hit_3, ends slumped in the seat) and is FROZEN there (pauseanims), and the script flags him
+	//dead. The ORIGINAL actor stays: a script_model copy lost his head (bug-10684 - the head is an Actor-only
+	//headmodel/headskin combined in Actor::setModel, which a script_model never gets).
+	level.fl_castro nodamage
+	println( "^~^~^ FLSHOOT 2 fire" )
+	level.fl_officer setaimtarget level.fl_headTarget 1
+	level.fl_officer upperanim pistol_shoot_down
+	thread fl_animcheck level.fl_officer "pistol_shoot_down"
+	wait 0.2
+	println( "^~^~^ FLSHOOT 3 fired off=" + level.fl_officer.origin )
+	local.b = spawn script_model model "models/fx/bloodspurt.tik"
+	local.b.origin = level.fl_headTarget.origin
+	local.b anim start
+	local.d = spawn script_model model "models/fx/coop_fl_bloodsplat.tik"	//decal: stock barrel-splat recipe, bloodsplat shader
+	local.d.origin = level.fl_headTarget.origin
+	local.d anim start
+	if( level.fl_castro != NULL ){
+		level.fl_castroDead = 1
+		level.fl_castro exec global/disable_ai.scr
+		level.fl_castro.no_idle = 1
+		thread fl_castro_slump
+	}
+	if( level.fl_rifle != NIL && level.fl_rifle != NULL ){ level.fl_rifle hide }	//nothing usable left behind
+	waitthread global/objectives.scr::add_objectives 6 1 level.fl_text_optRescue level.fl_castroSeat
+	waitthread coop_mod/feed.scr::feed_all 1 "flcastro" level.fl_text_executed
+	println( "^~^~^ FLSET prisoner executed (" + local.why + ")" )
+	wait 3
+	if( local.b != NIL && local.b != NULL ){ local.b remove }
+	if( local.d != NIL && local.d != NULL ){ local.d remove }
+}end
+
+//anim resolve check: no script query exists for an anim's length, so time its upperanimdone - an unresolved name
+//ends at once (0 frames); a missing event is logged too. One log line either way.
+fl_animcheck local.who local.name:{
+	local.t0 = level.time
+	level.fl_animDone = 0
+	thread fl_animcheckWait local.who
+	while( level.fl_animDone == 0 && level.time - local.t0 < 4 ){ waitframe }
+	local.dt = level.time - local.t0
+	if( level.fl_animDone == 0 ){
+		println( "^~^~^ FLANIM " + local.name + " no upperanimdone in 4 s (playing or looping)" )
+	}else if( local.dt < 0.1 ){
+		println( "^~^~^ FLANIM anim resolve failed " + local.name + " (ended in " + local.dt + " s)" )
+	}else{
+		println( "^~^~^ FLANIM " + local.name + " ok " + local.dt + " s" )
+	}
+}end
+
+fl_animcheckWait local.who:{
+	local.who waittill upperanimdone
+	level.fl_animDone = 1
+}end
+
+//diagnostic: where the officer is while locked for the shot (he vanished from the takes)
+fl_offTrace:{
+	for( local.i = 0; local.i < 12; local.i++ ){
+		if( level.fl_officer == NIL || level.fl_officer == NULL ){ end }
+		println( "^~^~^ FLOFFTRACE " + local.i + " off=" + level.fl_officer.origin + " alive=" + ( isalive level.fl_officer ) )
+		wait 0.5
+	}
+}end
+
+//the executed prisoner: head-snap, then frozen slumped in the seat for good (no AI, no damage, no idle)
+fl_castro_slump:{
+	level.fl_castro anim_scripted "OSS_hit_3"
+	level.fl_slumpDone = 0
+	thread fl_castro_slumpWait
+	local.t0 = level.time
+	while( level.fl_slumpDone == 0 && level.time - local.t0 < 1.6 ){ waitframe }
+	if( level.fl_castro == NULL ){ end }
+	level.fl_castro pauseanims 1
+	println( "^~^~^ FLSLUMP frozen after " + ( level.time - local.t0 ) + " s (animdone=" + level.fl_slumpDone + ")" )
+}end
+
+fl_castro_slumpWait:{
+	level.fl_castro waittill animdone
+	level.fl_slumpDone = 1
+}end
+
+fl_officer_aim_force:{
+	level.fl_headTarget = spawn script_origin
+}end
+
+//test hook (coop_fltest 6) / direct use: aim, wait, shoot
+fl_castro_execute local.why:{
+	waitthread fl_interrog_hush
+	waitthread fl_officer_aim
+	wait 1.5
+	waitthread fl_castro_shoot local.why
+	wait 0.5							//pistol_shoot_down is 0.525 s (FLANIM)
+	//clear the upper-body aim: without this he re-raised the pistol at the body (pistol_aim stayed on the torso)
+	if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
+		level.fl_officer exec coop_mod/replace.scr::holster
+		level.fl_officer anim_scripted "German_hit_idle"
+		println( "^~^~^ FLSET officer lowers the pistol" )
+	}
+	wait 2.5							//held in place over the body a moment before his AI comes back
+	level.fl_officerLocked = 0
+	if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
+		level.fl_officer threatbias 1000
+		level.fl_officer exec global/enable_ai.scr
+	}
+}end
+
+fl_assist:{
+	local.need = int( getcvar "coop_fltestPlayers" )
+	if( local.need < 1 ){ local.need = 1 }
+	while( $player.size < local.need ){ wait 1 }
+	wait 12
+	for( local.i = 1; local.i <= 5; local.i++ ){
+		while( level.fl_objDone < ( local.i - 1 ) ){ wait 0.5 }
+		local.t0 = level.time
+		while( level.fl_objDone < local.i && level.time - local.t0 < 120 ){
+			local.g = level.fl_objPos[local.i]
+			local.d = level.fl_start - local.g
+			local.d[2] = 0
+			local.d = vector_normalize local.d
+			for( local.n = 1; local.n <= $player.size; local.n++ ){
+				local.p = $player[local.n]
+				if( local.p != NULL && local.p.health > 0 ){
+					local.p.origin = local.g + ( local.d * ( 72 + local.n * 24 ) ) + ( 0 0 16 )
+					local.a = vector_toangles ( local.g - local.p.origin )
+					local.p.angles = ( 0 local.a[1] 0 )
+					local.p.viewangles = ( 0 local.a[1] 0 )
+				}
+			}
+			println( "^~^~^ FLASSIST obj " + local.i + " players parked" )
+			wait 10
+		}
+		println( "^~^~^ FLASSIST obj " + local.i + " done=" + ( level.fl_objDone >= local.i ) )
+		if( local.i == 1 && level.fl_pos["TankVehicle"] != NIL ){
+			//the town walk from 1 to 2 passes the tank (flyby trigger, 2600u); a straight park would skip it
+			for( local.n = 1; local.n <= $player.size; local.n++ ){
+				local.p = $player[local.n]
+				if( local.p != NULL && local.p.health > 0 ){
+					local.p.origin = level.fl_pos["TankVehicle"] + ( 0 1400 16 ) + ( ( local.n * 40 ) 0 0 )
+				}
+			}
+			println( "^~^~^ FLASSIST tank stop" )
+			wait 14
+		}
+	}
+}end

@@ -259,6 +259,56 @@ textures/menu/hzm_ng3c_tag_bt3_lk
 		rgbGen identity
 	}
 }
+textures/menu/hzm_ng3c_tag_fl1
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_tag_fl1.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ng3c_tag_fl1_lk
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_tag_fl1_lk.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ng3c_tag_ea1
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_tag_ea1.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ng3c_tag_ea1_lk
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_tag_ea1_lk.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
+textures/menu/hzm_ng3c_pin
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ng3c_pin.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
 textures/menu/hzm_ng3c_done
 {
 	nopicmip
