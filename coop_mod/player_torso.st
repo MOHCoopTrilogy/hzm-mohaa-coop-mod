@@ -102,7 +102,7 @@ state STAND
 		// raise the weapon to the iron sights. Decoupled from secondary-fire so the native bash works
 		// again on +attacksecondary (V). Guarded so grenades, rocket launchers, the mine detector and
 		// items keep their normal secondary action; they never had an iron-sight pose anyway.
-		AIM				: COOP_ADS !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "grenade" !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "item" !IS_WEAPON_ACTIVE "mainhand" "Bazooka" !IS_WEAPON_ACTIVE "mainhand" "Panzerschreck" !IS_WEAPON_ACTIVE "mainhand" "PIAT" !IS_WEAPON_ACTIVE "mainhand" "Minedetector" !IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat" !IS_WEAPON_ACTIVE "mainhand" "Springfield '03 Sniper" !IS_WEAPON_ACTIVE "mainhand" "KAR98 - Sniper" !IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
+		AIM				: COOP_ADS !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "grenade" !IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "item" !IS_WEAPON_ACTIVE "mainhand" "Bazooka" !IS_WEAPON_ACTIVE "mainhand" "Panzerschreck" !IS_WEAPON_ACTIVE "mainhand" "Panzerfaust" !IS_WEAPON_ACTIVE "mainhand" "PIAT" !IS_WEAPON_ACTIVE "mainhand" "Minedetector" !IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat" !IS_WEAPON_ACTIVE "mainhand" "Springfield '03 Sniper" !IS_WEAPON_ACTIVE "mainhand" "KAR98 - Sniper" !IS_WEAPON_ACTIVE "mainhand" "Enfield L42A1"
 
 		CHECK_SECONDARY_ATTACK		: +ATTACK_SECONDARY
 
@@ -341,9 +341,13 @@ state ATTACK_SMG_PRIMARY_AIM
 		mp40_stand_fire			: IS_WEAPON_ACTIVE "mainhand" "MP40"
 
 		sten_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
+		sten_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		sten_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
+		sten_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
 		sten_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "crouching"
+		sten_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "crouching"
 		sten_stand_fire			: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_stand_fire			: IS_WEAPON_ACTIVE "mainhand" "MP28"
 
 		moschetto_stand_run_fire	: IS_WEAPON_ACTIVE "mainhand" "Moschetto" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		moschetto_crouch_run_fire	: IS_WEAPON_ACTIVE "mainhand" "Moschetto" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
@@ -388,9 +392,13 @@ state ATTACK_MG_PRIMARY_AIM
 		coop_prone_shoot_mg		: POSITION_TYPE "prone"
 
 		vickers_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
+		vickers_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		vickers_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
+		vickers_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
 		vickers_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "crouching"
+		vickers_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "crouching"
 		vickers_stand_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+		vickers_stand_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren"
 
 		mp44_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "StG 44" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		mp44_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "StG 44" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
@@ -770,9 +778,13 @@ state ATTACK_SMG_PRIMARY
 		mp40_stand_fire			: IS_WEAPON_ACTIVE "mainhand" "MP40"
 
 		sten_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
+		sten_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		sten_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
+		sten_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
 		sten_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "crouching"
+		sten_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "crouching"
 		sten_stand_fire			: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_stand_fire			: IS_WEAPON_ACTIVE "mainhand" "MP28"
 
 		moschetto_stand_run_fire	: IS_WEAPON_ACTIVE "mainhand" "Moschetto" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		moschetto_crouch_run_fire	: IS_WEAPON_ACTIVE "mainhand" "Moschetto" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
@@ -823,9 +835,13 @@ state ATTACK_MG_PRIMARY
 		coop_prone_shoot_mg		: POSITION_TYPE "prone"
 
 	      vickers_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
+	      vickers_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		vickers_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
+		vickers_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
 		vickers_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "crouching"
+		vickers_crouch_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "crouching"
 		vickers_stand_fire		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+		vickers_stand_fire		: IS_WEAPON_ACTIVE "mainhand" "Bren"
 
 		mp44_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "StG 44" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		mp44_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "StG 44" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
@@ -889,6 +905,7 @@ state CHECK_PRIMARY_ATTACK_SEMIAUTO
 		ATTACK_BAZOOKA_PRIMARY		: IS_WEAPON_ACTIVE             "mainhand" "Bazooka"
 		ATTACK_BAZOOKA_PRIMARY		: IS_WEAPON_ACTIVE             "mainhand" "PIAT" 
 		ATTACK_BAZOOKA_PRIMARY		: IS_WEAPON_ACTIVE             "mainhand" "Panzerschreck"
+		ATTACK_BAZOOKA_PRIMARY		: IS_WEAPON_ACTIVE             "mainhand" "Panzerfaust"
 		ATTACK_SHOTGUN_PRIMARY		: IS_WEAPON_ACTIVE             "mainhand" "Shotgun"
 
 		STAND				: !ATTACK_PRIMARY
@@ -1238,6 +1255,7 @@ state CHECK_SECONDARY_ATTACK
 		ATTACK_SMG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "smg" "secondary" IS_WEAPON_ACTIVE "mainhand" "Thompson"
 		ATTACK_SMG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "smg" "secondary" IS_WEAPON_ACTIVE "mainhand" "MP40"
 		ATTACK_SMG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "smg" "secondary" IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		ATTACK_SMG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "smg" "secondary" IS_WEAPON_ACTIVE "mainhand" "MP28"
 		ATTACK_SMG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "smg" "secondary" IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
 		ATTACK_SMG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "smg" "secondary" IS_WEAPON_ACTIVE "mainhand" "Moschetto"              
  
@@ -1246,6 +1264,7 @@ state CHECK_SECONDARY_ATTACK
 		ATTACK_MG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "mg" "secondary" IS_WEAPON_ACTIVE "mainhand" "Lewis Gun"
 		ATTACK_MG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "mg" "secondary" IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		ATTACK_MG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "mg" "secondary" IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+		ATTACK_MG_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "mg" "secondary" IS_WEAPON_ACTIVE "mainhand" "Bren"
 
 		ATTACK_HEAVY_SECONDARY		: IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "heavy" "secondary" IS_WEAPON_ACTIVE "mainhand" "Shotgun"
 
@@ -1477,6 +1496,7 @@ state ATTACK_SMG_SECONDARY
 
 		mp40_butt	  		: IS_WEAPON_ACTIVE "mainhand" "MP40"
 		sten_butt	  		: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_butt	  		: IS_WEAPON_ACTIVE "mainhand" "MP28"
 		moschetto_butt    		: IS_WEAPON_ACTIVE "mainhand" "Moschetto"
 		smg_butt			: default
 	}
@@ -1505,6 +1525,7 @@ state ATTACK_MG_SECONDARY
 		coop_butt_prone		: POSITION_TYPE "prone"
 
 	      	vickers_butt			: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+	      	vickers_butt			: IS_WEAPON_ACTIVE "mainhand" "Bren"
 		mp44_butt			: IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		mg_butt				: default
 	}
@@ -1968,6 +1989,7 @@ state PUTAWAY_MAIN
             PUTAWAY_SMG				: IS_WEAPON_ACTIVE      "mainhand" "Moschetto"
 		PUTAWAY_MG				: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
             PUTAWAY_MG				: IS_WEAPON_ACTIVE      "mainhand" "Vickers-Berthier"
+            PUTAWAY_MG				: IS_WEAPON_ACTIVE      "mainhand" "Bren"
 		PUTAWAY_HEAVY			: IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
             PUTAWAY_HEAVY			: IS_WEAPON_ACTIVE      "mainhand" "PIAT"
 
@@ -2076,7 +2098,9 @@ state PUTAWAY_SMG
 		mp40_stand_lower	        	: IS_WEAPON_ACTIVE "mainhand" "MP40"
 
 		sten_crouch_lower	        	: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" POSITION_TYPE "crouching"
+		sten_crouch_lower	        	: IS_WEAPON_ACTIVE "mainhand" "MP28" POSITION_TYPE "crouching"
 		sten_stand_lower	        	: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_stand_lower	        	: IS_WEAPON_ACTIVE "mainhand" "MP28"
 
 		moschetto_crouch_lower	      : IS_WEAPON_ACTIVE "mainhand" "Moschetto" POSITION_TYPE "crouching"
 		moschetto_stand_lower	      : IS_WEAPON_ACTIVE "mainhand" "Moschetto"
@@ -2088,6 +2112,7 @@ state PUTAWAY_SMG
 	{
 		mp40_stand_idle		      : IS_WEAPON_ACTIVE "mainhand" "MP40" ON_LADDER
 		sten_stand_idle		      : IS_WEAPON_ACTIVE "mainhand" "Sten Mark II" ON_LADDER
+		sten_stand_idle		      : IS_WEAPON_ACTIVE "mainhand" "MP28" ON_LADDER
                 moschetto_stand_idle	: IS_WEAPON_ACTIVE "mainhand" "Moschetto" ON_LADDER
 		smg_stand_idle		      : ON_LADDER
 	}
@@ -2108,7 +2133,9 @@ state PUTAWAY_MG
 	{
 		coop_prone_lower		: POSITION_TYPE "prone"
             vickers_crouch_lower		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" POSITION_TYPE "crouching"
+            vickers_crouch_lower		: IS_WEAPON_ACTIVE "mainhand" "Bren" POSITION_TYPE "crouching"
 		vickers_stand_lower	      : IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+		vickers_stand_lower	      : IS_WEAPON_ACTIVE "mainhand" "Bren"
 
 		mp44_crouch_lower	        	: IS_WEAPON_ACTIVE "mainhand" "StG 44" POSITION_TYPE "crouching"
 		mp44_stand_lower	        	: IS_WEAPON_ACTIVE "mainhand" "StG 44"
@@ -2119,6 +2146,7 @@ state PUTAWAY_MG
 	legs
 	{
             vickers_stand_idle		: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier" ON_LADDER
+            vickers_stand_idle		: IS_WEAPON_ACTIVE "mainhand" "Bren" ON_LADDER
 		mp44_stand_idle		      : IS_WEAPON_ACTIVE "mainhand" "StG 44" ON_LADDER	
 		mg_stand_idle		      : ON_LADDER
 	}
@@ -2255,6 +2283,7 @@ state RAISE_WEAPON
             	RAISE_SMG			: IS_NEW_WEAPON      "mainhand" "Moschetto"
 		RAISE_MG			: IS_NEW_WEAPONCLASS "mainhand" "mg"
 		RAISE_MG			: IS_NEW_WEAPON      "mainhand" "Vickers-Berthier"
+		RAISE_MG			: IS_NEW_WEAPON      "mainhand" "Bren"
 		RAISE_HEAVY			: IS_NEW_WEAPONCLASS "mainhand" "heavy"
 		RAISE_HEAVY			: IS_NEW_WEAPON      "mainhand" "PIAT"
 		RAISE_PAPERS			: IS_NEW_WEAPON      "mainhand" "Papers"
@@ -2321,7 +2350,9 @@ state RAISE_SMG
 		mp40_stand_raise			: IS_NEW_WEAPON "mainhand" "MP40"
 
 		sten_crouch_raise			: IS_NEW_WEAPON "mainhand" "Sten Mark II" POSITION_TYPE "crouching"
+		sten_crouch_raise			: IS_NEW_WEAPON "mainhand" "MP28" POSITION_TYPE "crouching"
 		sten_stand_raise			: IS_NEW_WEAPON "mainhand" "Sten Mark II"
+		sten_stand_raise			: IS_NEW_WEAPON "mainhand" "MP28"
 
 		smg_crouch_raise			: POSITION_TYPE "crouching"
 		smg_stand_raise			: default
@@ -2345,7 +2376,9 @@ state RAISE_MG
 	{
 		coop_prone_raise		: POSITION_TYPE "prone"
 		vickers_crouch_raise         	: IS_NEW_WEAPON "mainhand" "Vickers-Berthier" POSITION_TYPE "crouching"
+		vickers_crouch_raise         	: IS_NEW_WEAPON "mainhand" "Bren" POSITION_TYPE "crouching"
 		vickers_stand_raise	     	: IS_NEW_WEAPON "mainhand" "Vickers-Berthier" 
+		vickers_stand_raise	     	: IS_NEW_WEAPON "mainhand" "Bren" 
 
 		mp44_crouch_raise	       	: IS_NEW_WEAPON "mainhand" "StG 44" POSITION_TYPE "crouching"
 		mp44_stand_raise	       	: IS_NEW_WEAPON "mainhand" "StG 44"
@@ -2589,6 +2622,7 @@ state RELOAD_WEAPON
 		RELOAD_SMG			: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
 		RELOAD_MG			: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
 		RELOAD_MG			: IS_WEAPON_ACTIVE      "mainhand" "Vickers-Berthier"
+		RELOAD_MG			: IS_WEAPON_ACTIVE      "mainhand" "Bren"
 
 		RELOAD_GRENADE			: IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
 		RELOAD_HEAVY			: IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
@@ -2706,8 +2740,11 @@ state RELOAD_SMG
 		mp40_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "MP40"
 		mp40_reload				: IS_WEAPON_ACTIVE "mainhand" "MP40"
 		sten_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "MP28"
 		sten_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "MP28"
 		sten_reload				: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		sten_reload				: IS_WEAPON_ACTIVE "mainhand" "MP28"
 		ppsh_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
 		ppsh_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
 		ppsh_reload				: IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
@@ -2767,8 +2804,11 @@ state RELOAD_MG
 	action
 	{
 	      vickers_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+	      bren_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "Bren"
 	      vickers_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+	      bren_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "Bren"
 	      vickers_reload		   	: IS_WEAPON_ACTIVE "mainhand" "Vickers-Berthier"
+	      bren_reload		   	: IS_WEAPON_ACTIVE "mainhand" "Bren"
 		mp44_reload_m		: COOP_RELOAD_VAR "2" IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		mp44_reload_s		: COOP_RELOAD_VAR "1" IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		mp44_reload			      : IS_WEAPON_ACTIVE "mainhand" "StG 44"
@@ -3596,6 +3636,7 @@ state RELOAD_HEAVY
 	{
 		piat_reload			: IS_WEAPON_ACTIVE "mainhand" "PIAT"
 		panzerschreck_reload		: IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		panzerschreck_reload		: IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
 		bazooka_reload			: default
 	}
 
