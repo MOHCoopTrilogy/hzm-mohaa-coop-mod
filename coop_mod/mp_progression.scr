@@ -64,6 +64,12 @@ init:{
 	level.coop_mpProgClasses[7] = "nades"
 	//push throttle: don't re-sign+stufftext the blob more than once per this many seconds per player.
 	level.coop_mpProgPushEvery = 3
+	//[mpprog 2026-11-10, bug-10886] the WIRE delimiter of the carried blob. The body is built and signed with ";"
+	//(unchanged, so every older tag still verifies), but ";" can never reach the client: inside a QUOTED stufftext the
+	//inner quote ends Argv(1) and the client sets an EMPTY value (TRAPS T8, bug-758); unquoted, ";" splits the command;
+	//and Info_SetValueForKey refuses a userinfo value holding \ ; or a quote. So the blob travels with this character
+	//instead - pushBlob encodes, ensureLoaded decodes. Gated by docs/tools/mp_unlock_audit.py (never \ ; " or space).
+	level.coop_mpProgWire = ","
 
 	//[slice 4] per-class kill count that unlocks that class's non-starter armory weapons. Host-tunable.
 	level.coop_mpProgUnlockKills = 15
@@ -727,6 +733,21 @@ buildBody local.p:{
 }end local.b
 
 
+//[bug-10886] local.s with every local.from character replaced by local.to (single characters). A NIL delimiter
+//means the wire default ",". Used only at the stufftext/userinfo boundary of the carried blob.
+swapDelim local.s local.from local.to:{
+	local.out = ""
+	if( local.s == NIL || local.s == "" ){ end local.out }
+	if( local.from == NIL ){ local.from = "," }
+	if( local.to == NIL ){ local.to = "," }
+	for( local.i = 0; local.i < local.s.size; local.i++ ){
+		local.c = local.s[local.i]
+		if( local.c == local.from ){ local.c = local.to }
+		local.out = ( local.out + local.c )
+	}
+}end local.out
+
+
 //The player's guid from userinfo (cl_guid). "" for bots / no guid.
 guidOf local.p:{
 	if( local.p == NULL ){ end "" }
@@ -799,6 +820,9 @@ ensureLoaded local.p:{
 	local.blob = ""
 	if( local.u != NIL ){ local.blob = info_valueforkey local.u "coop_mpProgBlob" }
 	if( local.blob == NIL ){ local.blob = "" }
+	//[bug-10886] the blob rides the wire in level.coop_mpProgWire; back to the signed ";" form before the split/verify
+	local.blob = waitthread swapDelim local.blob level.coop_mpProgWire ";"
+	if( local.blob != "" ){ println( "^~^~^ MPPROG load carried e" + local.p.entnum + " size=" + local.blob.size ) }
 
 	//prefer the server high-water for this guid if we have one (authoritative anti-rollback).
 	local.lwBody = ""
@@ -1003,9 +1027,11 @@ pushBlob local.p:{
 	//server high-water (authoritative within this server process).
 	if( local.guid != "" ){ game.coop_mpProgLW[local.guid] = local.body }
 
-	//push to the client so it archives + carries the blob. Quoted so the whole value is one token.
-	local.p stufftext ( "seta coop_mpProgBlob \"" + local.blob + "\"" )
-	println( "^~^~^ MPPROG push e" + local.p.entnum + " blob=" + local.blob )
+	//push to the client so it archives + carries the blob. [bug-10886] UNQUOTED and in the wire delimiter: the
+	//quoted form arrived as an empty value on every client, so no MP record ever survived a session (see init).
+	local.wire = waitthread swapDelim local.blob ";" level.coop_mpProgWire
+	local.p stufftext ( "seta coop_mpProgBlob " + local.wire )
+	println( "^~^~^ MPPROG push e" + local.p.entnum + " blob=" + local.wire )
 
 	//[slice 4] recompute unlocks/rank now that a counter changed, pushing only what changed.
 	waitthread applyUnlocks local.p
