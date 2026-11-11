@@ -64,6 +64,12 @@ init:{
 	level.coop_mpProgClasses[7] = "nades"
 	//push throttle: don't re-sign+stufftext the blob more than once per this many seconds per player.
 	level.coop_mpProgPushEvery = 3
+	//[mpprog 2026-11-10, bug-10912] the WIRE delimiter of the carried blob. The body is built and signed with ";"
+	//(unchanged, so every older tag still verifies), but ";" can never reach the client: inside a QUOTED stufftext the
+	//inner quote ends Argv(1) and the client sets an EMPTY value (TRAPS T8, bug-758); unquoted, ";" splits the command;
+	//and Info_SetValueForKey refuses a userinfo value holding \ ; or a quote. So the blob travels with this character
+	//instead - pushBlob encodes, ensureLoaded decodes. Gated by docs/tools/mp_unlock_audit.py (never \ ; " or space).
+	level.coop_mpProgWire = ","
 
 	//[slice 4] per-class kill count that unlocks that class's non-starter armory weapons. Host-tunable.
 	level.coop_mpProgUnlockKills = 15
@@ -123,6 +129,93 @@ init:{
 	if( getcvar( "coop_mpProgCreditBots" ) == "1" ){ thread selftest }
 	if( getcvar( "coop_mpProgGunTest" ) == "1" ){ thread selftest_gun }	//[killchal-next 2026-10-20] dev harness only, seeded nowhere
 	if( getcvar( "coop_mpStPromo" ) == "1" ){ thread stPromo }	//[2026-09-27, bug-3076] promotion capture, dev harness only
+	if( getcvar( "coop_mpProgHumanTest" ) == "1" ){ thread selftest_human }	//[mpprog 2026-11-10] dev harness only, seeded nowhere
+}end
+
+
+//=========================================================================
+// [mpprog 2026-11-10] DEV-ONLY human-attacker harness (coop_mpProgHumanTest 1, seeded nowhere). A private test
+// client cannot aim, so this makes the first HUMAN on a team the attacker of coop_mpProgHumanKills (default 20)
+// real Player kills on enemy bots - the engine damage path, so the player_killed delegate, onKill, credit, the XP
+// bridge, the blob push and the unlock derive all run exactly as for a trigger pull. Reports what the server
+// loaded for the human at join (the carried record) and what it holds at the end. Markers: ^~^~^ MPPROGTEST human
+//=========================================================================
+selftest_human:{
+	local.h = NULL
+	local.t = 0
+	while( local.h == NULL && local.t < 400 ){
+		wait 1
+		local.t++
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.q = $player[local.i]
+			if( local.q != NULL && isBot( local.q ) != 1 && local.q.health > 0 && ( local.q.dmteam == "allies" || local.q.dmteam == "axis" ) ){ local.h = local.q }
+		}
+	}
+	if( local.h == NULL ){
+		println( "^~^~^ MPPROGTEST human abort=nohuman" )
+		end
+	}
+	waitthread ensureLoaded local.h
+	if( local.h == NULL ){ end }
+	//the idle test client cannot fight back or press fire to respawn: keep him alive for the run
+	local.h nodamage
+	local.u = local.h.userinfo
+	local.us = 0
+	if( local.u != NIL ){ local.us = local.u.size }
+	local.tt = local.h.flags["coop_mpProgKills"]
+	if( local.tt == NIL ){ local.tt = 0 }
+	local.xr = local.h.flags["coop_xp_rank"]
+	if( local.xr == NIL ){ local.xr = "nil" }
+	local.gd = local.h.flags["coop_mpProgGuid"]
+	if( local.gd == NIL ){ local.gd = "nil" }
+	println( "^~^~^ MPPROGTEST human found e" + local.h.entnum + " total=" + local.tt + " xprank=" + local.xr + " userinfo=" + local.us + " guid=" + local.gd )
+	local.n = int( getcvar( "coop_mpProgHumanKills" ) )
+	if( local.n <= 0 ){ local.n = 20 }
+	local.k = 0
+	local.tries = 0
+	while( local.k < local.n && local.tries < ( local.n * 20 ) ){
+		local.tries++
+		wait 1
+		if( local.h == NULL ){
+			println( "^~^~^ MPPROGTEST human abort=left" )
+			end
+		}
+		if( local.h.health <= 0 ){ continue }
+		local.v = NULL
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.q = $player[local.i]
+			if( local.q != NULL && local.q != local.h && local.q.health > 0 && ( local.q.dmteam == "allies" || local.q.dmteam == "axis" ) && local.q.dmteam != local.h.dmteam ){ local.v = local.q }
+		}
+		if( local.v == NULL ){ continue }
+		local.before = local.h.flags["coop_mpProgKills"]
+		if( local.before == NIL ){ local.before = 0 }
+		local.v damage local.h 5000 local.h local.v.origin ( 0 0 1 ) ( 0 0 1 ) 0 0 18 3
+		wait 0.5
+		if( local.h == NULL ){ end }
+		if( local.h.flags["coop_mpProgKills"] != NIL && local.h.flags["coop_mpProgKills"] > local.before ){ local.k++ }
+	}
+	//flush the throttled push so the last kill is carried too
+	local.h.flags["coop_mpProgLastPush"] = NIL
+	local.h.flags["coop_mpProgDirty"] = 1
+	waitthread pushBlob local.h
+	if( local.h == NULL ){ end }
+	local.cl = ""
+	for( local.i = 0; local.i < 8; local.i++ ){
+		local.c = level.coop_mpProgClasses[local.i]
+		local.cn = waitthread cnt local.h local.c
+		local.cu = local.h.flags[( "coop_mpUnlockC_" + local.c )]
+		if( local.cu == NIL ){ local.cu = 0 }
+		local.cl = ( local.cl + " " + local.c + "=" + local.cn + "/u" + local.cu )
+	}
+	local.tt = local.h.flags["coop_mpProgKills"]
+	if( local.tt == NIL ){ local.tt = 0 }
+	local.xr = local.h.flags["coop_xp_rank"]
+	if( local.xr == NIL ){ local.xr = "nil" }
+	local.xt = local.h.flags["coop_xp_total"]
+	if( local.xt == NIL ){ local.xt = "nil" }
+	local.ul = local.h.flags["coop_mpUnlocks"]
+	if( local.ul == NIL ){ local.ul = "nil" }
+	println( "^~^~^ MPPROGTEST human done kills=" + local.k + " total=" + local.tt + " xprank=" + local.xr + " xp=" + local.xt + local.cl + " unlocks=" + local.ul )
 }end
 
 
@@ -640,6 +733,21 @@ buildBody local.p:{
 }end local.b
 
 
+//[bug-10912] local.s with every local.from character replaced by local.to (single characters). A NIL delimiter
+//means the wire default ",". Used only at the stufftext/userinfo boundary of the carried blob.
+swapDelim local.s local.from local.to:{
+	local.out = ""
+	if( local.s == NIL || local.s == "" ){ end local.out }
+	if( local.from == NIL ){ local.from = "," }
+	if( local.to == NIL ){ local.to = "," }
+	for( local.i = 0; local.i < local.s.size; local.i++ ){
+		local.c = local.s[local.i]
+		if( local.c == local.from ){ local.c = local.to }
+		local.out = ( local.out + local.c )
+	}
+}end local.out
+
+
 //The player's guid from userinfo (cl_guid). "" for bots / no guid.
 guidOf local.p:{
 	if( local.p == NULL ){ end "" }
@@ -712,6 +820,9 @@ ensureLoaded local.p:{
 	local.blob = ""
 	if( local.u != NIL ){ local.blob = info_valueforkey local.u "coop_mpProgBlob" }
 	if( local.blob == NIL ){ local.blob = "" }
+	//[bug-10912] the blob rides the wire in level.coop_mpProgWire; back to the signed ";" form before the split/verify
+	local.blob = waitthread swapDelim local.blob level.coop_mpProgWire ";"
+	if( local.blob != "" ){ println( "^~^~^ MPPROG load carried e" + local.p.entnum + " size=" + local.blob.size ) }
 
 	//prefer the server high-water for this guid if we have one (authoritative anti-rollback).
 	local.lwBody = ""
@@ -787,10 +898,24 @@ ensureLoaded local.p:{
 	//[slice 4] push the initial unlock + rank state to this player's client (armory padlocks, HUD rank).
 	waitthread applyUnlocks local.p
 	if( local.p == NULL ){ end }
+	//[bug-10913] the shared-rank weapon tiers need the coop rank, which used to load only at the first credited kill:
+	//load the identity now (threaded - it waits for cl_guid and the record sync) and re-derive once it is in.
+	if( local.p.flags["coop_xp_rank"] == NIL && isBot( local.p ) != 1 ){ thread rankDerive local.p }
 	//[killchal-next 2026-10-20] first load of a profile that has no v4 snapshot yet: take it (once), and give every gun it was already
 	//MASTERED on at least the mastery count, so a pre-v4 record does not start every gun's ladder from zero.
 	if( local.p.flags["coop_mpFinLeg"] == NIL ){ waitthread mpfin_snapshot local.p }
 	waitthread gunCountsFloor local.p
+}end
+
+
+//[bug-10913] load the shared coop identity through the sanctioned bridge, then re-derive the unlock store so the rank
+//tiers are in it from the first armory open of the session, not from the first kill.
+rankDerive local.p:{
+	waitthread coop_mod/xp.scr::xp_identify_mp local.p
+	if( local.p == NULL ){ end }
+	if( local.p.flags["coop_xp_rank"] == NIL ){ end }
+	println( "^~^~^ MPPROG rankload e" + local.p.entnum + " xprank=" + local.p.flags["coop_xp_rank"] )
+	waitthread applyUnlocks local.p
 }end
 
 
@@ -916,9 +1041,11 @@ pushBlob local.p:{
 	//server high-water (authoritative within this server process).
 	if( local.guid != "" ){ game.coop_mpProgLW[local.guid] = local.body }
 
-	//push to the client so it archives + carries the blob. Quoted so the whole value is one token.
-	local.p stufftext ( "seta coop_mpProgBlob \"" + local.blob + "\"" )
-	println( "^~^~^ MPPROG push e" + local.p.entnum + " blob=" + local.blob )
+	//push to the client so it archives + carries the blob. [bug-10912] UNQUOTED and in the wire delimiter: the
+	//quoted form arrived as an empty value on every client, so no MP record ever survived a session (see init).
+	local.wire = waitthread swapDelim local.blob ";" level.coop_mpProgWire
+	local.p stufftext ( "seta coop_mpProgBlob " + local.wire )
+	println( "^~^~^ MPPROG push e" + local.p.entnum + " blob=" + local.wire )
 
 	//[slice 4] recompute unlocks/rank now that a counter changed, pushing only what changed.
 	waitthread applyUnlocks local.p
