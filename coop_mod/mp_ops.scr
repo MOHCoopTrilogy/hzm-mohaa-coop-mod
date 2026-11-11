@@ -45,6 +45,9 @@ init:{
 	level.coop_mpOpsName = getcvar( "ui_opsGoName" )
 	level.coop_mpOpsXp = int( getcvar( "ui_opsGoXp" ) )
 	level.coop_mpOpsGt = int( getcvar( "ui_opsGoGt" ) )
+	//[LIBERATION, v1.10.74] the solo hunt: the contract's mode word rides in ui_opsGoMode (LIB on a round gametype, gt 3)
+	level.coop_mpOpsLib = 0
+	if( getcvar( "ui_opsGoMode" ) == "LIB" ){ level.coop_mpOpsLib = 1 }
 
 	//the mode is always the plain stock one; the preset comes from the contract
 	level.coop_mpMode = "none"
@@ -97,10 +100,18 @@ init:{
 	//[opsfix2, user 2026-11-10] Field Operations always put the humans on the ALLIES - the host and any squadmate who
 	//joins. Contracts are rolled Allied (gen_ops.py / cl_hzm_ops.cpp), and this keeps it that way in the match.
 	level.coop_mpOpsSide = "allies"
-	thread ops_allies
+	//a Liberation hunt places its own player (lib_main), so the side keeper stays out of it
+	if( level.coop_mpOpsLib != 1 ){ thread ops_allies }
 	if( getcvar( "coop_mpOpsBotLog" ) == "1" ){ thread ops_botlog }
-	println( "^~^~^ OPS start op=" + level.coop_mpOpsName + " map=" + getcvar( "mapname" ) + " gt=" + level.coop_mpOpsGt + " fill=" + level.coop_mpOpsFill + " skill=" + level.coop_mpOpsSkill + " mod=" + level.coop_mpOpsMod + " side=" + level.coop_mpOpsSide )
-	if( level.coop_mpOpsGt == 4 ){
+	println( "^~^~^ OPS start op=" + level.coop_mpOpsName + " map=" + getcvar( "mapname" ) + " gt=" + level.coop_mpOpsGt + " fill=" + level.coop_mpOpsFill + " skill=" + level.coop_mpOpsSkill + " mod=" + level.coop_mpOpsMod + " side=" + level.coop_mpOpsSide + " lib=" + level.coop_mpOpsLib )
+	if( level.coop_mpOpsLib == 1 ){
+		//the Germans are held out until the player is on his side; they come in, then he is deployed (lib_main)
+		level.coop_mpOpsHold = 1
+		level.coop_mpOpsLimit = int( getcvar( "ui_opsGoLimit" ) )
+		thread lib_roundFlag
+		thread lib_main
+	}
+	else if( level.coop_mpOpsGt == 4 ){
 		//[opsfix2, v1.10.73 bug] no respawns in an objective round, and a player who is not alive when a round starts
 		//sits it out in spectate (stock gt4). The old hold released the bots the moment he JOINED a side - before he had
 		//picked a kit - so the round began without him and DEPLOY could not spawn him until it ended ("pressed DEPLOY
@@ -343,4 +354,857 @@ pay local.res:{
 	if( local.tot == NIL ){ local.tot = "NIL" }
 	println( "^~^~^ OPS paid result=" + local.res + " xp=" + local.amt + " host=" + ( local.host != NULL ) + " total=" + local.tot )
 	setcvar "ui_opsResult" local.res
+}end
+
+
+//=========================================================================
+// LIBERATION (v1.10.74, user 2026-11-10): SOLO, ONE LIFE, THE CO-OP KIT, AGAINST GERMANS WHO DO NOT RESPAWN.
+//
+// The contract runs on the stock ROUND gametype (gt 3, Round-Based Match): the engine itself never respawns anyone
+// once both sides have a spawned player, so a dead German stays dead and the player's one death is the end. The engine
+// would also call the round (allies dead = Axis win, axis dead = Allies win) - this file decides FIRST, every 0.25 s,
+// from the player's own life and the living Germans, so a draw, an empty side or a round clock can never be the result:
+//   * fail  - the player is dead (DBNO is off for the contract: mp_dbno.scr stands aside), or the contract's time is up
+//   * win   - every German that was placed is dead
+// The engine's round clock is switched off (level.dmroundlimit 0, timelimit/fraglimit 0 from the client), so nothing
+// else can end the match first.
+//
+// ORDER (each step waits for the one before, all gated on level.coop_mpRun via init):
+//   1. the player joins Allies (the client sends join_team; the MP armory hold is skipped for him, mp.scr), goes black
+//      ("stand by") and is deployed at once (primarydmweapon), untouchable (nodamage) until the hunt begins
+//   2. the Germans are released (mp_bots.scr reads level.coop_mpOpsHold); any bot the engine's auto-join puts on Allies
+//      is moved to Axis at once (the engine lets a side change spawn inside g_allowjointime of the round start, which
+//      begins with the first German); the setup waits until all of them are alive
+//   3. the round start has respawned everyone at the team spawns
+//   4. the Germans are moved to hunt positions: the map's own spawn points (mp_ops_table.scr::libpts, generated from the
+//      BSPs) that are grounded (trace), at least LIB_MIN_D from the player, spread apart, and NOT IN SIGHT of the player
+//      (sighttrace from his eye to the German's chest and head) - user rule: no spawn is ever seen. Then the curtain lifts.
+//   5. the co-op kit (coop_mod/libbridge.scr::lib_kit, the one sanctioned read-only bridge), the objective
+//      ("Liberate the area of Axis soldiers." through the co-op objective line, libbridge.scr::lib_objective), the radio
+//      briefing (den_coop_lib_briefing, subtitled), the mission timer and the German count (HUD 100-103: the co-op lobby
+//      roster slots, which never run in an MP match)
+//   6. the hunt brain: most Germans HOLD their room (an Axis-only attract node at the spot, short reach, long stay), some
+//      PATROL between two spots, and once the player is heard (a German hurt or killed) the nearest ones PUSH to where he
+//      was last seen - the node follows him 3 s late, and each kill widens its reach
+//
+// Test mode (ui_opsLibTest 1 on a DEDICATED server only, docs/proposals/liberacion_2026-11-10/tools/lib_sweep.py): no
+// human is waited for; the placement runs against the Allied spawn farthest from the Axis side, then the Germans are
+// tracked for movement. A listen server never enters it.
+//=========================================================================
+
+//the accented contract name from mp_ops_text.scr, or the plain spelling if that file did not load
+lib_word:{
+	//the HUD fonts draw the accented capital small and low, so the HUD word is plain (the card keeps the accent)
+	local.r = "LIBERATION"
+}end local.r
+
+
+lib_roundFlag:{
+	level waittill roundstart
+	level.coop_mpOpsLibRound = 1
+	println( "^~^~^ LIB roundstart t=" + level.time )
+}end
+
+
+//the one human (the host); NULL while he has not connected
+lib_human:{
+	local.r = NULL
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( isBot( local.p ) == 1 ){ continue }
+		local.r = local.p
+		break
+	}
+}end local.r
+
+
+//every bot onto Axis (only during the setup: the engine lets a player who changes side spawn on the new one only inside
+//g_allowjointime of the round start), and the number of living Germans
+lib_axis:{
+	local.n = 0
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( isBot( local.p ) != 1 ){ continue }
+		if( level.coop_mpOpsLibTest == 2 && level.coop_mpOpsLibSetup == 1 ){
+			//the clear-time test: the first three bots are an Allied squad standing in for the player
+			if( local.p.flags["coop_libSide"] == NIL ){
+				if( level.coop_mpOpsLibSquad == NIL ){ level.coop_mpOpsLibSquad = 0 }
+				if( level.coop_mpOpsLibSquad < 3 ){
+					level.coop_mpOpsLibSquad++
+					local.p.flags["coop_libSide"] = "allies"
+				}
+				else { local.p.flags["coop_libSide"] = "axis" }
+			}
+			if( local.p.dmteam != local.p.flags["coop_libSide"] ){
+				local.p join_team local.p.flags["coop_libSide"]
+				continue
+			}
+		}
+		else if( local.p.dmteam != "axis" && level.coop_mpOpsLibSetup == 1 ){
+			local.p join_team "axis"
+			continue
+		}
+		if( local.p.dmteam == "axis" && local.p.health > 0 && !local.p.isSpectator ){
+			local.n++
+			//a German moved over from the other side spawns ON the ones already standing at the few Axis spawn points and
+			//telefrags them (Flughafen: 14 alive of 19, Bazaar 12 of 16) - until they are placed nothing can hurt them
+			if( level.coop_mpOpsLibSetup == 1 ){ local.p nodamage }
+		}
+	}
+}end local.n
+
+
+//the Germans stay unhurt from the side change to their placement (the round start respawns them: damage comes back)
+lib_shield:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.b = $player[local.i]
+		if( local.b == NULL ){ continue }
+		if( isBot( local.b ) != 1 ){ continue }
+		if( local.b.dmteam == "axis" && local.b.health > 0 ){ local.b nodamage }
+	}
+}end
+
+
+lib_main:{
+	if( getcvar( "ui_opsPhase" ) == "done" ){
+		//a round restart after the contract was decided: keep the Germans out, the client is already leaving
+		println( "^~^~^ LIB decided already - holding" )
+		end
+	}
+	setcvar "ui_opsPhase" "play"
+	level.dmroundlimit = 0
+	setcvar "roundlimit" "0"
+	level.coop_mpOpsLibTest = 0
+	if( getcvar( "dedicated" ) != "0" ){
+		if( getcvar( "ui_opsLibTest" ) == "1" ){ level.coop_mpOpsLibTest = 1 }
+		if( getcvar( "ui_opsLibTest" ) == "2" ){ level.coop_mpOpsLibTest = 2 }
+	}
+
+	//1. the player on Allies
+	local.p = NULL
+	if( level.coop_mpOpsLibTest == 0 ){
+		for( local.t = 0; local.t < 480 && local.p == NULL; local.t++ ){
+			local.h = waitthread lib_human
+			if( local.h != NULL ){
+				if( local.h.dmteam == "allies" || local.h.dmteam == "axis" ){ local.p = local.h }
+			}
+			if( local.p == NULL ){ wait 0.25 }
+		}
+		if( local.p == NULL ){
+			println( "^~^~^ LIB refused - the player never joined a side" )
+			setcvar "ui_opsResult" "void"
+			end
+		}
+		if( local.p.dmteam != "allies" ){ local.p join_team "allies" }
+		level.coop_mpOpsLibHuman = local.p
+		thread lib_curtain local.p
+		//he goes in first, behind the curtain and untouchable: the Allied side then has its spawned man, so each German
+		//that joins is put straight in (the round starts with the first one, and g_allowjointime lets the rest join it)
+		waitthread lib_deploy local.p
+		if( local.p == NULL ){ end }
+		local.p nodamage
+	}
+	level.coop_mpOpsLibSetup = 1
+
+	//2. the Germans
+	level.coop_mpOpsHold = 0
+	local.want = ( level.coop_mpOpsFill - 1 )
+	if( level.coop_mpOpsLibTest == 2 ){ local.want = ( level.coop_mpOpsFill - 4 ) }
+	local.n = 0
+	for( local.t = 0; local.t < 160; local.t++ ){
+		local.n = waitthread lib_axis
+		if( local.n >= local.want ){ break }
+		wait 0.25
+	}
+	//one more beat so a German who joined in the last tick has spawned
+	wait 0.5
+	local.n = waitthread lib_axis
+	println( "^~^~^ LIB ready germans=" + local.n + " of " + local.want )
+	if( local.n <= 0 ){
+		println( "^~^~^ LIB refused - no German could be put on this map" )
+		setcvar "ui_opsResult" "void"
+		level.coop_mpOpsLibCurtain = 0
+		end
+	}
+
+	level.coop_mpOpsLibSetup = 0
+	waitthread lib_shield
+	//3. the round
+	if( level.coop_mpOpsLibTest == 1 ){
+		waitthread lib_testPlace
+		end
+	}
+	if( level.coop_mpOpsLibTest == 2 ){
+		waitthread lib_testClear
+		end
+	}
+	for( local.t = 0; local.t < 40 && level.coop_mpOpsLibRound != 1; local.t++ ){
+		waitthread lib_shield
+		wait 0.25
+	}
+	waitthread lib_shield
+	if( level.coop_mpOpsLibRound != 1 ){ println( "^~^~^ LIB no roundstart seen - placing anyway" ) }
+	//StartRound posts the respawns at 0 s: let them land
+	wait 0.3
+	if( local.p == NULL ){ end }
+	if( local.p.isSpectator || local.p.health <= 0 ){
+		waitthread lib_deploy local.p
+		wait 0.3
+		if( local.p == NULL ){ end }
+	}
+	//the round start's respawn gives him back his damage: he stays untouchable until the curtain lifts
+	local.p nodamage
+
+	//4. the hunt positions
+	local.eye = ( local.p.origin + ( 0 0 80 ) )
+	waitthread lib_place local.eye
+	level.coop_mpOpsLibTotal = level.coop_mpOpsLibPlaced
+	wait 0.2
+	level.coop_mpOpsLibCurtain = 0
+	thread lib_grace local.p
+
+	//5. the kit, the objective, the radio, the clock
+	if( local.p == NULL ){ end }
+	waitthread lib_giveKit local.p
+	if( local.p == NULL ){ end }
+	waitthread coop_mod/libbridge.scr::lib_objective local.p 2 "Liberate the area of Axis soldiers."
+	thread lib_radio local.p
+	thread lib_brain
+	waitthread lib_watch local.p
+}end
+
+
+//the opening: the player cannot be hurt for the first seconds after the curtain lifts (time to read the ground; the
+//Germans are out of sight but they are already moving)
+lib_grace local.p:{
+	wait 6
+	if( local.p == NULL ){ end }
+	local.p takedamage
+}end
+
+
+//the deploy: a class for the engine (any legal one - the co-op kit replaces it at the round start), retried like the MP
+//armory does; the stuffed pops close the armory menu the engine's E5 redirect opened on the team join (mp.scr::mp_deploy)
+lib_deploy local.p:{
+	for( local.t = 0; local.t < 12; local.t++ ){
+		if( local.p == NULL ){ end }
+		if( !local.p.isSpectator && local.p.health > 0 ){ break }
+		if( local.t < 2 ){ local.p primarydmweapon "rifle" }
+		else { local.p primarydmweapon "auto" }
+		local.p stufftext "wait 300;popmenu 0;wait 300;popmenu 0"
+		wait 0.5
+	}
+	if( local.p != NULL ){ println( "^~^~^ LIB deploy e" + local.p.entnum + " spec=" + local.p.isSpectator + " hp=" + local.p.health ) }
+}end
+
+
+//the co-op kit, through the bridge, and the player's own co-op gloves on the MP glove cvar (cg_modelanim reads it in an
+//MP session). Called again from mp.scr::mp_onSpawn for the human, so a late spawn edge cannot leave him the stock kit.
+lib_giveKit local.p:{
+	if( local.p == NULL ){ end }
+	if( level.coop_mpOpsLib != 1 ){ end }
+	local.g = waitthread coop_mod/libbridge.scr::lib_kit local.p
+	if( local.p == NULL ){ end }
+	local.p health 250	//[user 2026-11-11] 250 on Liberation: 100 died to one rifle round
+	if( local.g == NIL ){ local.g = 0 }
+	local.p.flags["coop_mp_gloveSent"] = local.g
+	local.p stufftext ( "set coop_mp_glove " + local.g )
+}end
+
+
+//spawn edge seam (mp.scr::mp_onSpawn): the body and helmet stay the MP Allied ones (mp_cosmetics), the kit is co-op
+lib_onSpawn local.p:{
+	if( local.p == NULL ){ end }
+	thread coop_mod/mp_cosmetics.scr::apply local.p
+	wait 0.6
+	waitthread lib_giveKit local.p
+}end
+
+
+//black screen while the Germans move to their places: nobody sees anyone appear (slot 103)
+lib_curtain local.p:{
+	level.coop_mpOpsLibCurtain = 1
+	wait 0.5
+	if( local.p == NULL ){ end }
+	ihuddraw_shader      local.p 103 "textures/mohmenu/black.tga"
+	ihuddraw_virtualsize local.p 103 1
+	ihuddraw_align       local.p 103 left top
+	ihuddraw_rect        local.p 103 0 0 640 480
+	ihuddraw_color       local.p 103 0 0 0
+	ihuddraw_alpha       local.p 103 1
+	ihuddraw_virtualsize local.p 102 1
+	ihuddraw_align       local.p 102 center center
+	ihuddraw_font        local.p 102 "verdana-14"
+	ihuddraw_color       local.p 102 0.92 0.86 0.70
+	ihuddraw_rect        local.p 102 0 0 0 0
+	local.w = waitthread lib_word
+	waitthread lib_put local.p 102 0 7 ( local.w + "  -  STAND BY" )
+	ihuddraw_alpha       local.p 102 1
+	for( local.t = 0; local.t < 200 && level.coop_mpOpsLibCurtain == 1; local.t++ ){
+		wait 0.1
+		if( local.p == NULL ){ end }
+	}
+	if( local.p == NULL ){ end }
+	ihuddraw_string local.p 102 ""
+	ihuddraw_alpha  local.p 102 0
+	for( local.a = 10; local.a >= 0; local.a-- ){
+		ihuddraw_alpha local.p 103 ( local.a / 10.0 )
+		wait 0.05
+		if( local.p == NULL ){ end }
+	}
+}end
+
+
+//=========================================================================
+// PLACEMENT. local.eye = the player's eye. Every living German goes to a spot from the map's table that is grounded, far,
+// apart from the others and out of the player's sight; the rules relax in steps (spread, then distance) but SIGHT is
+// never relaxed - a German with no unseen spot stays where the round put him if that is unseen, else the farthest unseen
+// spot is shared.
+//=========================================================================
+lib_place local.eye:{
+	local.m = getcvar( "mapname" )
+	local.pts = waitthread coop_mod/mp_ops_table.scr::libpts local.m
+	local.k = 0
+	if( local.pts != NIL ){ local.k = local.pts.size }
+	level.coop_mpOpsLibPlaced = 0
+	if( local.k <= 0 ){
+		println( "^~^~^ LIB place - no table for " + local.m )
+		end
+	}
+	//ground and sight once per spot
+	for( local.j = 1; local.j <= local.k; local.j++ ){
+		local.q = local.pts[local.j]
+		local.top = ( local.q[0] local.q[1] ( local.q[2] + 40 ) )
+		local.bot = ( local.q[0] local.q[1] ( local.q[2] - 300 ) )
+		local.g = trace local.top local.bot
+		local.gr[local.j] = 0
+		if( local.g[2] > ( local.bot[2] + 1 ) ){
+			local.gr[local.j] = 1
+			local.q = ( local.g[0] local.g[1] ( local.g[2] + 1 ) )
+		}
+		local.sp[local.j] = local.q
+		//sight with a MARGIN: one line eye-to-chest only says he is hidden this instant - a German who takes two steps, or a
+		//player who leans out, had a clear shot 3 s into the match (client test, Southern France). So: the player's eye
+		//standing, crouched and a step to each side, against the German's chest and head and a step to each side of him.
+		local.vis[local.j] = 0
+		local.e[1] = local.eye
+		local.e[2] = ( local.eye - ( 0 0 40 ) )
+		local.e[3] = ( local.eye + ( 64 0 0 ) )
+		local.e[4] = ( local.eye - ( 64 0 0 ) )
+		local.e[5] = ( local.eye + ( 0 64 0 ) )
+		local.e[6] = ( local.eye - ( 0 64 0 ) )
+		local.h[1] = ( local.q + ( 0 0 40 ) )
+		local.h[2] = ( local.q + ( 0 0 64 ) )
+		local.h[3] = ( local.q + ( 56 0 56 ) )
+		local.h[4] = ( local.q + ( 0 56 56 ) )
+		local.h[5] = ( ( local.q + ( 0 0 56 ) ) - ( 56 0 0 ) )
+		local.h[6] = ( ( local.q + ( 0 0 56 ) ) - ( 0 56 0 ) )
+		for( local.a = 1; local.a <= 6 && local.vis[local.j] == 0; local.a++ ){
+			for( local.c = 1; local.c <= 6 && local.vis[local.j] == 0; local.c++ ){
+				if( ( sighttrace local.e[local.a] local.h[local.c] ) == 1 ){ local.vis[local.j] = 2 }
+			}
+		}
+		//2 = hidden from where he stands but not with the margin (second choice, before any doubling up); 1 = in plain view (never)
+		if( ( sighttrace local.eye local.h[1] ) == 1 || ( sighttrace local.eye local.h[2] ) == 1 ){ local.vis[local.j] = 1 }
+		local.dd[local.j] = vector_length( local.q - local.eye )
+		local.used[local.j] = 0
+		if( ( local.j % 6 ) == 0 ){ waitframe }
+	}
+	local.minD = level.coop_mpOpsLibMinD
+	if( local.minD == NIL ){ local.minD = 1024 }
+	local.start = randomint( local.k )
+	local.placed = 0
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.b = $player[local.i]
+		if( local.b == NULL ){ continue }
+		if( isBot( local.b ) != 1 ){ continue }
+		if( local.b.dmteam != "axis" || local.b.health <= 0 || local.b.isSpectator ){ continue }
+		local.best = 0
+		local.try = 0
+		//passes 1-3: spots hidden with the margin; 4-6: the same again with the spots hidden only from where he stands; 7: double up
+		for( local.pass = 1; local.pass <= 7 && local.best == 0; local.pass++ ){
+			local.needD = local.minD
+			local.spread = 200
+			local.maxVis = 0
+			if( local.pass >= 4 ){ local.maxVis = 2 }
+			if( local.pass == 2 || local.pass == 5 ){ local.spread = 96 }
+			if( local.pass == 3 || local.pass == 6 ){
+				local.spread = 64
+				local.needD = ( local.minD * 0.6 )
+			}
+			if( local.pass == 7 ){
+				local.spread = 0
+				local.needD = 0
+			}
+			for( local.c = 0; local.c < local.k && local.best == 0; local.c++ ){
+				local.j = ( ( ( local.start + local.c * 7 ) % local.k ) + 1 )
+				local.try++
+				if( local.gr[local.j] != 1 || local.vis[local.j] == 1 || local.vis[local.j] > local.maxVis ){ continue }
+				if( local.dd[local.j] < local.needD ){ continue }
+				if( local.pass < 7 && local.used[local.j] == 1 ){ continue }
+				local.ok = 1
+				if( local.spread > 0 ){
+					for( local.u = 1; local.u <= local.placed; local.u++ ){
+						local.du = vector_length( local.at[local.u] - local.sp[local.j] )
+						if( local.du < local.spread ){ local.ok = 0 }
+					}
+				}
+				if( local.ok == 1 ){ local.best = local.j }
+			}
+		}
+		local.start = ( local.start + 3 )
+		if( local.best == 0 ){
+			//no unseen spot at all: leave him at his round spawn if THAT is unseen
+			local.v = 0
+			if( ( sighttrace local.eye ( local.b.origin + ( 0 0 48 ) ) ) == 1 ){ local.v = 1 }
+			local.dk = vector_length( local.b.origin - local.eye )
+			local.dk = int( local.dk )
+			println( "^~^~^ LIB place e" + local.b.entnum + " kept at (" + local.b.origin[0] + " " + local.b.origin[1] + " " + local.b.origin[2] + ") d=" + local.dk + " vis=" + local.v + " ground=1 try=" + local.try )
+			local.placed++
+			local.at[local.placed] = local.b.origin
+			local.b.flags["coop_libHome"] = local.b.origin
+			local.b takedamage
+			continue
+		}
+		local.used[local.best] = 1
+		local.mg = 1
+		if( local.vis[local.best] == 2 ){ local.mg = 0 }
+		local.b.origin = local.sp[local.best]
+		local.yaw = randomint( 360 )
+		local.b.angles = ( 0 local.yaw 0 )
+		local.b.flags["coop_libHome"] = local.sp[local.best]
+		local.b takedamage
+		local.placed++
+		local.at[local.placed] = local.sp[local.best]
+		println( "^~^~^ LIB place e" + local.b.entnum + " at (" + local.sp[local.best][0] + " " + local.sp[local.best][1] + " " + local.sp[local.best][2] + ") d=" + int( local.dd[local.best] ) + " vis=0 ground=1 try=" + local.try + " margin=" + local.mg )
+	}
+	level.coop_mpOpsLibPlaced = local.placed
+	level.coop_mpOpsLibSpots = local.sp
+	level.coop_mpOpsLibSpotN = local.k
+	println( "^~^~^ LIB placed n=" + local.placed + " spots=" + local.k + " map=" + local.m )
+}end
+
+
+//the dedicated test (lib_sweep.py place): the stand-in player is the Allied spawn farthest from the Germans' centre
+lib_testPlace:{
+	local.m = getcvar( "mapname" )
+	local.ap = waitthread coop_mod/mp_ops_table.scr::libally local.m
+	if( local.ap == NIL ){
+		println( "^~^~^ LIB failed - no allied spot for " + local.m )
+		end
+	}
+	local.eye = ( local.ap + ( 0 0 80 ) )
+	println( "^~^~^ LIB testeye (" + local.eye[0] + " " + local.eye[1] + " " + local.eye[2] + ")" )
+	waitthread lib_place local.eye
+	level.coop_mpOpsLibTotal = level.coop_mpOpsLibPlaced
+	thread lib_brain
+	//movement: where each German is every 5 s, against his spot
+	for( local.t = 5; local.t <= 60; local.t = ( local.t + 5 ) ){
+		wait 5
+		local.alive = 0
+		local.moved = 0
+		local.sum = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.b = $player[local.i]
+			if( local.b == NULL ){ continue }
+			if( isBot( local.b ) != 1 || local.b.dmteam != "axis" || local.b.health <= 0 ){ continue }
+			local.h = local.b.flags["coop_libHome"]
+			if( local.h == NIL ){ continue }
+			local.alive++
+			local.d = vector_length( local.b.origin - local.h )
+			local.sum = ( local.sum + local.d )
+			if( local.d > 64 ){ local.moved++ }
+		}
+		local.mean = 0
+		if( local.alive > 0 ){ local.mean = int( local.sum / local.alive ) }
+		println( "^~^~^ LIB track t=" + local.t + " alive=" + local.alive + " moved=" + local.moved + " mean=" + local.mean )
+	}
+}end
+
+
+//=========================================================================
+// THE HUNT BRAIN. Axis-only attract nodes (the engine's AttractiveNode: an idle bot walks to the NEAREST node in reach
+// and stays its stay_time). One HOLD node at every placed German's spot (reach 520, stay 45 s) keeps him in his room; a
+// third of them are PATROLS whose node walks between his spot and another unseen spot every 25-40 s. The PUSH node sits
+// where the player was last heard, 3 s behind him, and only once he has been heard (a German hurt or killed); its reach
+// starts at 1400 and grows 350 per kill, so the hunt tightens as the area is cleared. Bots fight on sight and turn to
+// gunfire on their own (bot_hearing); the nodes only decide where an idle German goes.
+//=========================================================================
+lib_node local.origin local.reach local.stay local.prio:{
+	local.n = spawn "hzm_attractnode"
+	local.n.priority = local.prio
+	local.n.max_dist = local.reach
+	local.n.stay_time = local.stay
+	local.n.respawn_time = 3
+	local.n.team = "axis"
+	local.n.origin = local.origin
+}end local.n
+
+
+lib_brain:{
+	if( level.coop_mpOpsLibBrain == 1 ){ end }
+	level.coop_mpOpsLibBrain = 1
+	local.k = 0
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.b = $player[local.i]
+		if( local.b == NULL ){ continue }
+		if( isBot( local.b ) != 1 || local.b.dmteam != "axis" ){ continue }
+		local.h = local.b.flags["coop_libHome"]
+		if( local.h == NIL ){ continue }
+		local.k++
+		local.node = waitthread lib_node local.h 520 45 6
+		if( ( local.k % 3 ) == 0 && level.coop_mpOpsLibSpotN > 1 ){
+			local.j = ( randomint( level.coop_mpOpsLibSpotN ) + 1 )
+			thread lib_patrol local.node local.h level.coop_mpOpsLibSpots[local.j]
+		}
+	}
+	println( "^~^~^ LIB brain holds=" + local.k )
+	//the push
+	local.push = NULL
+	local.reach = 1400
+	local.lastHp = 0
+	local.lastDead = 0
+	level.coop_mpOpsLibAlert = 0
+	while( level.coop_mpRun == 1 && level.coop_mpOpsDecided != 1 ){
+		local.hp = 0
+		local.alive = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.b = $player[local.i]
+			if( local.b == NULL ){ continue }
+			if( isBot( local.b ) != 1 || local.b.dmteam != "axis" ){ continue }
+			if( local.b.health > 0 && !local.b.isSpectator ){
+				local.alive++
+				local.hp = ( local.hp + local.b.health )
+			}
+		}
+		local.dead = ( level.coop_mpOpsLibTotal - local.alive )
+		if( local.lastHp > 0 && ( local.hp < local.lastHp || local.dead > local.lastDead ) ){
+			if( level.coop_mpOpsLibAlert != 1 ){ println( "^~^~^ LIB alert t=" + level.time ) }
+			level.coop_mpOpsLibAlert = 1
+		}
+		if( local.dead > local.lastDead ){ local.reach = ( local.reach + ( 350 * ( local.dead - local.lastDead ) ) ) }
+		local.lastHp = local.hp
+		local.lastDead = local.dead
+		local.p = level.coop_mpOpsLibHuman
+		if( level.coop_mpOpsLibAlert == 1 && local.p != NULL && local.p != NIL ){
+			local.seen = local.p.origin
+			wait 3
+			if( local.push == NULL ){ local.push = waitthread lib_node local.seen local.reach 8 8 }
+			else {
+				local.push.origin = local.seen
+				local.push.max_dist = local.reach
+			}
+		}
+		else { wait 1 }
+	}
+}end
+
+
+lib_patrol local.node local.a local.b:{
+	local.at = 0
+	while( level.coop_mpRun == 1 && local.node != NULL && level.coop_mpOpsDecided != 1 ){
+		local.w = ( 25 + randomint( 16 ) )
+		wait local.w
+		if( local.node == NULL ){ end }
+		if( local.at == 0 ){
+			local.node.origin = local.b
+			local.at = 1
+		}
+		else {
+			local.node.origin = local.a
+			local.at = 0
+		}
+	}
+}end
+
+
+//=========================================================================
+// THE RADIO BRIEFING: the user's clip over the field set (subtitled: den_ alias). The co-op radio carrier underneath.
+//=========================================================================
+lib_radio local.p:{
+	wait 1.2
+	if( local.p == NULL ){ end }
+	local.p playsound coop_lib_radio
+	wait 0.25
+	if( local.p == NULL ){ end }
+	local.p playsound den_coop_lib_briefing
+	println( "^~^~^ LIB radio briefing e" + local.p.entnum )
+	//the caption stays up for the length of the clip (3.5 s)
+	waitthread lib_put local.p 104 392 7 "Alright soldier, we get one shot at this."
+	wait 6
+	if( local.p == NULL ){ end }
+	ihuddraw_string local.p 104 ""
+}end
+
+
+//=========================================================================
+// THE WATCH: the result, the clock, the count. HUD 100 = the clock, 101 = Germans remaining, 102 = the warnings.
+//=========================================================================
+lib_hud local.p:{
+	ihuddraw_virtualsize local.p 100 1
+	ihuddraw_align       local.p 100 center top
+	ihuddraw_font        local.p 100 "verdana-14"
+	ihuddraw_color       local.p 100 0.95 0.90 0.78
+	ihuddraw_rect        local.p 100 0 34 0 0
+	ihuddraw_alpha       local.p 100 1
+	ihuddraw_virtualsize local.p 101 1
+	ihuddraw_align       local.p 101 center top
+	ihuddraw_font        local.p 101 "verdana-12"
+	ihuddraw_color       local.p 101 0.86 0.30 0.22
+	ihuddraw_rect        local.p 101 0 52 0 0
+	ihuddraw_alpha       local.p 101 1
+	ihuddraw_virtualsize local.p 102 1
+	ihuddraw_align       local.p 102 center top
+	ihuddraw_font        local.p 102 "verdana-14"
+	ihuddraw_color       local.p 102 1 0.82 0.40
+	ihuddraw_rect        local.p 102 0 120 0 0
+	ihuddraw_string      local.p 102 ""
+	ihuddraw_alpha       local.p 102 1
+	//104 = the radio caption, low on the screen
+	ihuddraw_virtualsize local.p 104 1
+	ihuddraw_align       local.p 104 center top
+	ihuddraw_font        local.p 104 "verdana-14"
+	ihuddraw_color       local.p 104 0.95 0.90 0.78
+	ihuddraw_rect        local.p 104 0 392 0 0
+	ihuddraw_string      local.p 104 ""
+	ihuddraw_alpha       local.p 104 1
+}end
+
+
+lib_two local.n:{
+	local.s = ( "" + local.n )
+	if( local.n < 10 ){ local.s = ( "0" + local.n ) }
+}end local.s
+
+
+lib_put local.p local.id local.y local.per local.str:{
+	if( local.p == NULL ){ end }
+	local.x = 0 - int( local.str.size * local.per / 2 )
+	ihuddraw_rect   local.p local.id local.x local.y 0 0
+	ihuddraw_string local.p local.id local.str
+}end
+
+
+lib_warn local.p local.text:{
+	if( local.p == NULL ){ end }
+	local.p playsound coop_lib_radio
+	waitthread lib_put local.p 102 120 7 local.text
+	wait 4
+	if( local.p == NULL ){ end }
+	ihuddraw_string local.p 102 ""
+}end
+
+
+lib_watch local.p:{
+	if( level.coop_mpOpsWatch == 1 ){ end }
+	level.coop_mpOpsWatch = 1
+	waitthread lib_hud local.p
+	//a solo hunter who holds a corner for a minute has not left: the engine's inactivity move (to the spectators, then
+	//a kick) is switched off for the hunt and put back when it is decided
+	level.coop_mpOpsLibIdleSpec = getcvar( "g_inactivespectate" )
+	level.coop_mpOpsLibIdleKick = getcvar( "g_inactivekick" )
+	setcvar "g_inactivespectate" "0"
+	setcvar "g_inactivekick" "0"
+	local.word = waitthread lib_word
+	local.t0 = level.time
+	local.lim = ( level.coop_mpOpsLimit * 60 )
+	local.w2 = 0
+	local.w30 = 0
+	local.res = ""
+	local.shown = ""
+	while( level.coop_mpRun == 1 && local.res == "" ){
+		//the stock map scripts set their own round clock after spawn (level.dmroundlimit = 5): left alone the engine calls
+		//"It's a draw!" at five minutes and restarts the map (client clock test, Stalingrad). The contract's clock is the only one.
+		level.dmroundlimit = 0
+		if( local.p == NULL ){
+			local.res = "lost"
+			local.why = "left"
+			break
+		}
+		if( local.p.health <= 0 ){
+			local.res = "lost"
+			local.why = "killed"
+			break
+		}
+		//off his side or in the spectators (the engine's inactivity move, g_inactiveSpectate): he left the fight
+		if( local.p.dmteam != "allies" || local.p.isSpectator ){
+			local.res = "lost"
+			local.why = "left"
+			break
+		}
+		local.alive = waitthread lib_axis
+		if( local.alive <= 0 ){
+			local.res = "won"
+			local.why = "cleared"
+			break
+		}
+		local.txt = ( "GERMANS REMAINING " + local.alive )
+		if( local.lim > 0 ){
+			local.left = int( local.lim - ( level.time - local.t0 ) + 0.999 )
+			if( local.left <= 0 ){
+				local.res = "lost"
+				local.why = "time"
+				break
+			}
+			if( local.left <= 120 && local.w2 == 0 ){
+				local.w2 = 1
+				thread lib_warn local.p "TWO MINUTES"
+				println( "^~^~^ LIB warn left=120" )
+			}
+			if( local.left <= 30 && local.w30 == 0 ){
+				local.w30 = 1
+				thread lib_warn local.p "THIRTY SECONDS"
+				println( "^~^~^ LIB warn left=30" )
+			}
+			local.mm = waitthread lib_two ( local.left / 60 )
+			local.ss = waitthread lib_two ( local.left % 60 )
+			local.clock = ( local.word + "  " + local.mm + ":" + local.ss )
+			if( local.clock != local.shown ){
+				local.shown = local.clock
+				waitthread lib_put local.p 100 34 7 local.clock
+			}
+		}
+		else { waitthread lib_put local.p 100 34 7 local.word }
+		if( local.txt != level.coop_mpOpsLibTxt ){
+			level.coop_mpOpsLibTxt = local.txt
+			waitthread lib_put local.p 101 52 7 local.txt
+		}
+		wait 0.25
+	}
+	if( level.coop_mpOpsDecided == 1 ){ end }
+	level.coop_mpOpsDecided = 1
+	setcvar "ui_opsPhase" "done"
+	if( level.coop_mpOpsLibIdleSpec != NIL ){ setcvar "g_inactivespectate" level.coop_mpOpsLibIdleSpec }
+	if( level.coop_mpOpsLibIdleKick != NIL ){ setcvar "g_inactivekick" level.coop_mpOpsLibIdleKick }
+	level.coop_mpOpsLibWhy = local.why
+	println( "^~^~^ OPS end mode=lib result=" + local.res + " why=" + local.why + " germans=" + level.coop_mpOpsLibTotal + " t=" + int( level.time - local.t0 ) )
+	if( local.p != NULL ){
+		ihuddraw_string local.p 101 ""
+		if( local.why == "time" ){ waitthread lib_put local.p 100 34 7 ( local.word + "  00:00" ) }
+		if( local.res == "won" ){ waitthread coop_mod/libbridge.scr::lib_objective local.p 3 "Liberate the area of Axis soldiers." }
+	}
+	waitthread lib_pay local.res local.p
+}end
+
+
+//THE PAYOUT: a win pays the contract's whole bonus through the capped MP bridge; a failure pays nothing (user rule)
+lib_pay local.res local.p:{
+	if( level.coop_mpOpsPaid == 1 ){ end }
+	level.coop_mpOpsPaid = 1
+	local.amt = 0
+	if( local.res == "won" ){ local.amt = level.coop_mpOpsXp }
+	if( local.p != NULL && local.amt > 0 ){
+		waitthread coop_mod/xp.scr::xp_award_mp local.p local.amt "ops" ( "Liberation " + level.coop_mpOpsName )
+	}
+	if( local.p != NULL ){ thread lib_banner local.p local.res }
+	local.tot = "-"
+	if( local.p != NULL ){ local.tot = local.p.flags["coop_xp_total"] }
+	if( local.tot == NIL ){ local.tot = "NIL" }
+	println( "^~^~^ OPS paid result=" + local.res + " xp=" + local.amt + " host=" + ( local.p != NULL ) + " total=" + local.tot )
+	setcvar "ui_opsResult" local.res
+}end
+
+
+//THE RESULT on the screen: the verdict large in the middle (HUD 102), the reason under it (HUD 101). Fixed strings
+//only, so each one has its localization row.
+lib_banner local.p local.res:{
+	if( local.p == NULL ){ end }
+	local.head = "OPERATION FAILED"
+	local.sub = "KILLED IN ACTION"
+	if( level.coop_mpOpsLibWhy == "time" ){ local.sub = "OUT OF TIME" }
+	if( level.coop_mpOpsLibWhy == "left" ){ local.sub = "LEFT THE FIGHT" }
+	if( local.res == "won" ){
+		local.head = "MISSION ACCOMPLISHED"
+		local.sub = "AREA LIBERATED"
+	}
+	ihuddraw_font   local.p 102 "facfont-20"
+	waitthread lib_put local.p 102 150 8 local.head
+	ihuddraw_font   local.p 101 "verdana-14"
+	ihuddraw_color  local.p 101 0.95 0.90 0.78
+	waitthread lib_put local.p 101 182 7 local.sub
+	ihuddraw_string local.p 104 ""
+	println( "^~^~^ LIB banner " + local.head + " / " + local.sub )
+	wait 8
+	if( local.p == NULL ){ end }
+	ihuddraw_string local.p 102 ""
+	ihuddraw_string local.p 101 ""
+}end
+
+
+//the dedicated CLEAR-TIME test (lib_sweep.py clear): three Allied bots hunt the placed Germans - an Axis-free push node
+//on the nearest living German every 3 s - and the time to the last German is printed; that time is what each map's
+//contract limit is scaled from (gen_ops.py LIB_POOL)
+lib_testClear:{
+	for( local.t = 0; local.t < 40 && level.coop_mpOpsLibRound != 1; local.t++ ){
+		waitthread lib_shield
+		wait 0.25
+	}
+	waitthread lib_shield
+	wait 0.5
+	local.sq = NULL
+	for( local.i = 1; local.i <= $player.size && local.sq == NULL; local.i++ ){
+		local.b = $player[local.i]
+		if( local.b == NULL ){ continue }
+		if( local.b.dmteam == "allies" && local.b.health > 0 ){ local.sq = local.b }
+	}
+	if( local.sq == NULL ){
+		println( "^~^~^ LIB failed - no squad" )
+		end
+	}
+	local.eye = ( local.sq.origin + ( 0 0 80 ) )
+	waitthread lib_place local.eye
+	level.coop_mpOpsLibTotal = level.coop_mpOpsLibPlaced
+	thread lib_brain
+	local.t0 = level.time
+	local.hunt = NULL
+	while( level.time - local.t0 < 900 ){
+		local.alive = 0
+		local.best = NULL
+		local.bd = 999999
+		local.sqn = 0
+		local.c = ( 0 0 0 )
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.b = $player[local.i]
+			if( local.b == NULL ){ continue }
+			if( local.b.health <= 0 || local.b.isSpectator ){ continue }
+			if( local.b.dmteam == "allies" ){
+				local.sqn++
+				local.c = local.b.origin
+			}
+		}
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.b = $player[local.i]
+			if( local.b == NULL ){ continue }
+			if( local.b.dmteam != "axis" || local.b.health <= 0 || local.b.isSpectator ){ continue }
+			local.alive++
+			local.d = vector_length( local.b.origin - local.c )
+			if( local.d < local.bd ){
+				local.bd = local.d
+				local.best = local.b
+			}
+		}
+		if( local.alive <= 0 ){
+			println( "^~^~^ LIB clear done t=" + int( level.time - local.t0 ) + " germans=" + level.coop_mpOpsLibTotal + " squad=" + local.sqn )
+			end
+		}
+		if( local.sqn <= 0 ){
+			println( "^~^~^ LIB clear lost t=" + int( level.time - local.t0 ) + " left=" + local.alive + " of " + level.coop_mpOpsLibTotal )
+			end
+		}
+		if( local.best != NULL ){
+			if( local.hunt == NULL ){
+				local.hunt = spawn "hzm_attractnode"
+				local.hunt.priority = 9
+				local.hunt.max_dist = 99999
+				local.hunt.stay_time = 2
+				local.hunt.respawn_time = 1
+				local.hunt.team = "allies"
+			}
+			local.hunt.origin = local.best.origin
+		}
+		wait 3
+	}
+	println( "^~^~^ LIB clear timeout left=" + local.alive )
 }end

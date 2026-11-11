@@ -533,6 +533,16 @@ textures/menu/hzm_ops_stamp_obj
 		rgbGen identity
 	}
 }
+textures/menu/hzm_ops_stamp_lib
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_stamp_lib.tga
+		blendFunc blend
+		rgbGen identity
+	}
+}
 textures/menu/hzm_ops_tack
 {
 	nopicmip
