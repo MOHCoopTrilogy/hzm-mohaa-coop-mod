@@ -54,6 +54,7 @@ MODES = (("sp", SP), ("coop", COOP), ("mp", MP))
 
 # commands
 C_RESUME = "popmenu 0"
+C_SCORES = "popmenu 0; togglescores"   # [escmenu] cgame latch; ESC / USE / again close it
 C_OBJ = "popmenu 0; exec ui/coop_objectives/obj_add.cfg"         # the coop objectives panel (the 'o' key's show half)
 C_COOP_ARMORY = "exec ui/loadout/open.cfg"                       # the Armory, as the Join Game scene opens it
 C_OPTIONS = "pushmenu hzm_radios"                                 # the radio shelf (flat; BACK returns here)
@@ -81,13 +82,13 @@ ROWS = {
            ("options", "OPTIONS", C_OPTIONS, ROWTXT), ("controls", "CONTROLS", C_CONTROLS, ROWTXT), None,
            ("report", "REPORT A BUG", C_REPORT, ROWTXT), ("main", "MAIN MENU", C_MAIN, ROWTXT), None,
            ("leave", "LEAVE MISSION", C_LEAVE_ASK, LEAVETXT), ("quit", "QUIT GAME", C_QUIT_ASK, LEAVETXT)],
-    "coop": [("resume", "RESUME", C_RESUME, CREAM), None,
+    "coop": [("resume", "RESUME", C_RESUME, CREAM), ("scores", "SCOREBOARD", C_SCORES, ROWTXT), None,
              ("objectives", "OBJECTIVES", C_OBJ, ROWTXT), ("armory", "ARMORY", C_COOP_ARMORY, ROWTXT), None,
              ("options", "OPTIONS", C_OPTIONS, ROWTXT), ("controls", "CONTROLS", C_CONTROLS, ROWTXT), None,
              ("record", "SERVICE RECORD", C_SR_COOP, ROWTXT), ("report", "REPORT A BUG", C_REPORT, ROWTXT),
              ("main", "MAIN MENU", C_MAIN, ROWTXT), None,
              ("leave", "DISCONNECT", C_LEAVE_ASK, LEAVETXT), ("quit", "QUIT GAME", C_QUIT_ASK, LEAVETXT)],
-    "mp": [("resume", "RESUME", C_RESUME, CREAM), None,
+    "mp": [("resume", "RESUME", C_RESUME, CREAM), ("scores", "SCOREBOARD", C_SCORES, ROWTXT), None,
            ("team", "CHANGE TEAM", C_TEAM, ROWTXT), ("weapon", "SELECT WEAPON", C_WEAPON, ROWTXT),
            ("armory", "ARMORY", C_MPOPT, ROWTXT), ("spectate", "SPECTATE", C_SPECT, ROWTXT), "VOTE", None,
            ("options", "OPTIONS", C_OPTIONS, ROWTXT), ("controls", "CONTROLS", C_CONTROLS, ROWTXT), None,
@@ -102,12 +103,18 @@ MODELINE = {  # (gate suffix, text)
 }
 
 # geometry (virtual 640x480; stretched to the screen like every menu, text drawn undistorted - uifont.cpp)
-PX, PW = 190, 260            # panel
-PAD = 14                     # text inset
-ROW_H, ROW_P = 18, 20        # row height / pitch
-SEP = 9                      # separator gap
-HEAD = 50                    # header block height (title + mode line + rule)
-FOOT = 10
+PW = 196                     # the card (narrow: its longest row, SERVICE RECORD, is ~120 units)
+PX = (640 - PW) // 2
+TW = 420                     # the title / mode line above the card (the longest mission title is 234 units)
+TX = (640 - TW) // 2
+PADH, PADV = 7, 8            # card padding around the row bars
+TXT_IN = 8                   # row text inset on its bar
+ROW_H, ROW_P = 18, 20        # row bar height / pitch (2-unit gap between bars)
+ROW_GAP = ROW_P - ROW_H
+SEP = 8                      # extra gap between groups
+HEAD = 48                    # title + mode line + amber rule, above the card
+ROWBAR = "0.13 0.125 0.115 1.00"   # the Armory's row plate (coop_loadout.urc tiles: 0.15 0.14 0.13)
+HINTS = {"resume": "ESC"}    # right-aligned key hints (only keys that cannot be rebound)
 
 
 def esc(s):
@@ -152,49 +159,58 @@ def board():
     out.append(widget("Label", "hzm_esc_resume", (0, 0, 0, 0), CLEAR, CLEAR, gate="hzm_esc_never_1"))
     for mode, gate in MODES:
         rows = ROWS[mode]
-        ph = HEAD + stack_height(rows) + FOOT
-        py = (480 - ph) // 2
+        # [coordinator review 2026-11-10] the title + mode line sit ABOVE a narrow card, centred over the dim (the
+        # longest mission title is 234 units, wider than a card needs to be); the whole block is centred vertically
+        # in menu space, which the stretch keeps centred at 4:3, 16:9 and 21:9
+        ph = 2 * PADV + stack_height(rows) - ROW_GAP
+        block = HEAD + ph
+        top = (480 - block) // 2
+        py = top + HEAD
         g = gate
         out.append("\n// ---------------- %s ----------------" % mode.upper())
+        out.append(widget("Label", "hzm_esc_%s_title" % mode, (TX, top, TW, 20), CREAM, CLEAR,
+                          extra=['linkcvar "ui_hzmEscTitle"', "dontlocalize"], gate=g, font="facfont-20", align="center"))
+        for j, (sfx, text) in enumerate(MODELINE[mode]):
+            out.append(widget("Label", "hzm_esc_%s_mode%d" % (mode, j), (TX, top + 21, TW, 12), GREY, CLEAR,
+                              extra=["dontlocalize"], gate=(g + " " + sfx).strip(), title=text, font="verdana-12",
+                              align="center"))
+        out.append(widget("Label", "hzm_esc_%s_ul" % mode, (320 - 22, top + 37, 44, 2), CREAM, "1.00 0.66 0.20 1.00",
+                          gate=g))
         out.append(widget("Label", "hzm_esc_%s_panel" % mode, (PX, py, PW, ph), CREAM, PANEL, gate=g))
-        # frame: 1 unit edges
         for i, r in enumerate([(PX, py, PW, 1), (PX, py + ph - 1, PW, 1), (PX, py, 1, ph), (PX + PW - 1, py, 1, ph)]):
             out.append(widget("Label", "hzm_esc_%s_edge%d" % (mode, i), r, CREAM, EDGE, gate=g))
-        out.append(widget("Label", "hzm_esc_%s_title" % mode, (PX + PAD, py + 8, PW - 2 * PAD, 18), CREAM, CLEAR,
-                          extra=['linkcvar "ui_hzmEscTitle"', "dontlocalize"], gate=g, font="facfont-20", align="left"))
-        for j, (sfx, text) in enumerate(MODELINE[mode]):
-            out.append(widget("Label", "hzm_esc_%s_mode%d" % (mode, j), (PX + PAD, py + 27, PW - 2 * PAD, 12), GREY, CLEAR,
-                              extra=["dontlocalize"], gate=(g + " " + sfx).strip(), title=text, font="verdana-12",
-                              align="left"))
-        out.append(widget("Label", "hzm_esc_%s_ul" % mode, (PX + PAD, py + 42, 44, 2), CREAM, "1.00 0.66 0.20 1.00", gate=g))
-        out.append(widget("Label", "hzm_esc_%s_rule" % mode, (PX + PAD, py + 44, PW - 2 * PAD, 1), CREAM, EDGE, gate=g))
-        y = py + HEAD
+        y = py + PADV
         for r in rows:
             if r is None:
-                out.append(widget("Label", "hzm_esc_%s_sep%d" % (mode, y), (PX + PAD, y + SEP // 2 - 1, PW - 2 * PAD, 1),
-                                  CREAM, EDGE, gate=g))
                 y += SEP
                 continue
-            rect = (PX + 4, y, PW - 8, ROW_H)
+            bar = (PX + PADH, y, PW - 2 * PADH, ROW_H)
+            text = (PX + PADH + TXT_IN, y, PW - 2 * PADH - 2 * TXT_IN, ROW_H)
+            # the Armory's row plate: a faint bar per row so each line reads as a control
+            out.append(widget("Label", "hzm_esc_%s_bar%d" % (mode, y), bar, CREAM, ROWBAR, gate=g))
             if r == "VOTE":
-                out.append(vote_row((PX + PAD, y, PW - 2 * PAD, ROW_H), g))
+                out.append(vote_row(text, g, bar))
                 y += ROW_P
                 continue
             key, title, cmd, col = r
             snd = "sound/menu/back.wav" if key == "resume" else "sound/menu/apply.wav"
-            # the text sits on the header's column (a Label, drawn first); the click + hover wash is a title-less
-            # Button over the whole row width (drawn last, so it is the responder for the row)
-            out.append(widget("Label", "hzm_esc_%s_%s_txt" % (mode, key), (PX + PAD, y, PW - 2 * PAD, ROW_H), col,
-                              CLEAR, gate=g, title=title, font="facfont-20", align="left", extra=["dontlocalize"]))
-            out.append(widget("Button", "hzm_esc_%s_%s" % (mode, key), rect, col, CLEAR, gate=g, title="",
+            # text (a Label) inset on the bar; a right-aligned key hint where one is fixed; then the title-less Button
+            # over the whole bar (drawn last = the row's responder, its hover wash covers the bar)
+            out.append(widget("Label", "hzm_esc_%s_%s_txt" % (mode, key), text, col, CLEAR, gate=g, title=title,
+                              font="facfont-20", align="left", extra=["dontlocalize"]))
+            if key in HINTS:
+                out.append(widget("Label", "hzm_esc_%s_%s_hint" % (mode, key), text, GREY, CLEAR, gate=g,
+                                  title=HINTS[key], font="verdana-12", align="right", extra=["dontlocalize"]))
+            out.append(widget("Button", "hzm_esc_%s_%s" % (mode, key), bar, col, CLEAR, gate=g, title="",
                               extra=['hovershader "%s"' % HOVER, 'clicksound "%s"' % snd, 'stuffcommand "%s"' % cmd]))
             y += ROW_P
     out.append("\nend.\n")
     return "\n".join(out)
 
 
-def vote_row(rect, g):
-    """the retail vote row: four widgets on one rect, names the engine drives (UI_MultiplayerMainMenuWidgetsUpdate)."""
+def vote_row(rect, g, bar=None):
+    """the retail vote row: four widgets on one rect, names the engine drives (UI_MultiplayerMainMenuWidgetsUpdate).
+    The two buttons carry their own titles (the engine swaps them), so they sit on the text rect, not the bar."""
     common = ['hovershader "%s"' % HOVER, "dontlocalize"]
     w = [widget("Button", "callvotebutton", rect, ROWTXT, CLEAR, gate=g, title="CALL A VOTE", font="facfont-20",
                 align="left", extra=common + ['clicksound "sound/menu/apply.wav"', 'stuffcommand "%s"' % C_CALLVOTE]),
