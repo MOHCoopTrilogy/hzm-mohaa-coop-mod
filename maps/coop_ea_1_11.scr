@@ -65,6 +65,8 @@ main:{
 	}
 	if( getcvar "coop_eatest" == "4" ){ thread ea_entdump }
 	if( getcvar "coop_eatest" == "8" ){ thread ea_faceoff }
+	if( getcvar "coop_eatest" == "5" ){ thread ea_tanktest }
+	if( getcvar "coop_eatest" == "6" ){ thread ea_trigmarks }
 	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }
 	thread ea_kit
 	if( level.ea_hasMus != 1 ){ thread ea_music "ambient" 1 }
@@ -492,7 +494,7 @@ ea_artillery:{
 	local.d = 1400 + ( randomint 900 )
 	local.org = local.p.origin + ( ( angles_toforward ( 0 local.a 0 ) ) * local.d )
 	local.s = spawn script_origin origin local.org
-	local.s playsound arty_leadin
+	local.s playsound coop_arty_leadin_far
 	wait 1.2
 	local.fx = spawn script_model model "models/fx/fx_explosion.tik" origin local.org
 	local.fx anim start
@@ -541,12 +543,22 @@ ea_sp_run local.i local.atload:{
 			if( local.atload != 1 || level.ea_spMade[local.i] > 0 ){
 				local.t0 = level.time
 				local.seen = waitthread ea_seen level.ea_sp_pos[local.i]
-				while( local.seen == 1 && level.time - local.t0 < 60 && level.ea_spOff[local.i] != 1 ){
+				level.ea_spAt[local.i] = level.ea_sp_pos[local.i]
+				while( local.seen == 1 && level.ea_spOff[local.i] != 1 ){
 					wait 1
 					local.seen = waitthread ea_seen level.ea_sp_pos[local.i]
+					//never in view (user rule): after 20 s the man comes in at the nearest spawn point of his side that
+					//no player sees, within 1500u - the original's own placements
+					if( local.seen == 1 && level.time - local.t0 > 20 ){
+						local.alt = waitthread ea_sp_hidden_near local.i
+						if( local.alt != 0 ){
+							level.ea_spAt[local.i] = level.ea_sp_pos[local.alt]
+							local.seen = 0
+						}
+					}
 				}
 				if( level.ea_spOff[local.i] == 1 ){ break }
-				println( "^~^~^ FLSPAWN " + level.ea_sp_team[local.i] + " " + local.i + " at " + level.ea_sp_pos[local.i] + " visible=" + local.seen + " waited=" + ( level.time - local.t0 ) )
+				println( "^~^~^ FLSPAWN " + level.ea_sp_team[local.i] + " " + local.i + " at " + level.ea_spAt[local.i] + " visible=" + local.seen + " waited=" + ( level.time - local.t0 ) )
 			}
 			waitthread ea_mk_actor local.i
 		}
@@ -554,6 +566,20 @@ ea_sp_run local.i local.atload:{
 	}
 	level.ea_spState[local.i] = 2
 }end
+
+//the nearest spawn point of the same side within 1500u that no living player sees (0 = none)
+ea_sp_hidden_near local.i:{
+	local.best = 0
+	local.bd = 1500
+	for( local.k = 1; local.k <= level.ea_sp_n; local.k++ ){
+		if( local.k == local.i || level.ea_sp_team[local.k] != level.ea_sp_team[local.i] ){ continue }
+		local.d = vector_length( level.ea_sp_pos[local.k] - level.ea_sp_pos[local.i] )
+		if( local.d >= local.bd ){ continue }
+		if( ( waitthread ea_seen level.ea_sp_pos[local.k] ) == 1 ){ continue }
+		local.best = local.k
+		local.bd = local.d
+	}
+}end local.best
 
 ea_mk_actor local.i:{
 	local.k = level.ea_spMade[local.i]
@@ -577,7 +603,9 @@ ea_mk_actor local.i:{
 		local.a = local.k * 72
 		local.off = ( angles_toforward ( 0 local.a 0 ) ) * 40
 	}
-	local.e.origin = level.ea_sp_pos[local.i] + local.off
+	local.at = level.ea_spAt[local.i]
+	if( local.at == NIL ){ local.at = level.ea_sp_pos[local.i] }
+	local.e.origin = local.at + local.off
 	local.e.angles = ( 0 level.ea_sp_yaw[local.i] 0 )
 	local.e droptofloor
 	if( level.ea_sp_team[local.i] == "axis" ){
@@ -1227,7 +1255,7 @@ ea_selftest:{
 					if( local.e == NULL || local.e == NIL ){ continue }
 					if( !( isalive local.e ) ){ continue }
 					if( local.e.team != "german" ){ continue }
-					if( vector_length( local.e.origin - local.p.origin ) < 4500 ){
+					if( vector_length( local.e.origin - local.p.origin ) < 20000 ){
 						local.e damage $world 50000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 0 0 0
 					}
 				}
@@ -1297,3 +1325,90 @@ ea_entdump:{
 	}
 	println ( "^~^~^ EAENT done " + local.n )
 }end
+
+//=========================================================================
+// TANK TEST (dev only, coop_eatest 5): the Panzers cannot be hurt; Panzer 3 drives every leg of the original's path
+// in turn and the player is parked 700u behind it every 6 s (stills: docs/tools/ea/ea_tourshots.py)
+//=========================================================================
+ea_tanktest:{
+	waitthread coop_mod/replace.scr::waitForPlayer
+	wait 8
+	for( local.i = 1; local.i <= level.ea_tk_n; local.i++ ){
+		if( level.ea_tk[local.i] != NULL ){ level.ea_tk[local.i] nodamage }
+	}
+	local.p = waitthread ea_anyplayer
+	if( local.p == NULL ){ end }
+	local.p nodamage
+	local.p notsolid
+	local.p physics_off
+	local.k = 3
+	local.t = level.ea_tk[local.k]
+	if( local.t == NIL || local.t == NULL ){ end }
+	local.p.origin = local.t.origin + ( 0 0 600 )
+	wait 4
+	println( "^~^~^ EATANKTEST start" )
+	for( local.n = 1; local.n <= 4; local.n++ ){
+		//a leg the original chains on by itself may already be under way: never start a second drive
+		if( local.t != NULL && local.t.driving != 1 ){ thread ea_tank_drive local.k local.n }
+		wait 1
+		local.t0 = level.time
+		local.nxlog = 0
+		while( local.t != NULL && local.t.driving == 1 && level.time - local.t0 < 90 ){
+			if( local.t != NULL ){
+				local.f = angles_toforward local.t.angles
+				local.p.origin = local.t.origin - ( local.f * 700 ) + ( 0 0 260 )
+				local.p.viewangles = ( 15 local.t.angles[1] 0 )
+				if( level.time - local.t0 >= local.nxlog ){
+					println( "^~^~^ EATANKTEST leg " + local.n + " at " + local.t.origin )
+					local.nxlog = local.nxlog + 6
+				}
+			}
+			wait 0.5
+		}
+	}
+	println( "^~^~^ EATANKTEST end" )
+}end
+
+//=========================================================================
+// TRIGGER MARKS (dev only, coop_eatest 6): each volume trigger's footprint drawn with stock markers (corners of a box,
+// 8 points of a sphere's ring), the player parked high above each in turn (stills: ea_tourshots.py)
+//=========================================================================
+ea_trigmarks:{
+	waitthread coop_mod/replace.scr::waitForPlayer
+	wait 8
+	local.p = waitthread ea_anyplayer
+	if( local.p == NULL ){ end }
+	local.p nodamage
+	local.p notsolid
+	local.p physics_off
+	for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
+		if( level.ea_lo_fire[local.i] != "enter" ){ continue }
+		local.c = level.ea_trig_pos[local.i]
+		local.yaw = level.ea_lo_yaw[local.i]
+		local.cs = cos local.yaw
+		local.sn = sin local.yaw
+		for( local.k = 0; local.k < 8; local.k++ ){
+			if( level.ea_lo_shape[local.i] == 1 ){
+				local.a = local.k * 45
+				local.o = ( angles_toforward ( 0 local.a 0 ) ) * level.ea_lo_r[local.i]
+			}else{
+				local.sx = 1
+				local.sy = 1
+				if( local.k % 2 == 1 ){ local.sx = 0 - 1 }
+				if( local.k % 4 >= 2 ){ local.sy = 0 - 1 }
+				if( local.k >= 4 ){ continue }
+				local.lx = local.sx * level.ea_lo_hx[local.i]
+				local.ly = local.sy * level.ea_lo_hy[local.i]
+				local.o = ( ( local.lx * local.cs - local.ly * local.sn ) ( local.lx * local.sn + local.ly * local.cs ) 0 )
+			}
+			local.m = spawn script_model model "models/items/explosive.tik" origin ( local.c + local.o + ( 0 0 8 ) )
+			local.m scale 3
+		}
+		local.p.origin = local.c + ( 0 0 900 )
+		local.p.viewangles = ( 89 0 0 )
+		println( "^~^~^ EATRIGMARK " + local.i + " " + level.ea_lo_name[local.i] )
+		wait 7
+	}
+	println( "^~^~^ EATRIGMARK end" )
+}end
+
