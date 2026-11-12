@@ -21,6 +21,8 @@ main:{
 	//[eapolish] no coop officer waves: the original's own counter-attacks run here, and the officer system's
 	//objective completed the map when the self-test killed an officer (the map restarted mid-mission)
 	level.coop_noOfficerWaves = 1
+	//[user 2026-11-12] only the original's own barks: the mod's stock pools and the engine's native barks stay silent
+	level.coop_discBarksOnly = 1
 	waitthread coop_mod/main.scr::main		//coop framework (reads level.ea_start via spawnlocations::coop_ea_1_11)
 	level.coop_weatherTheme = "snow"
 	//[dbfix] the snow theme alone opens calm (the weather driver seeds its first pattern from the map's own
@@ -95,6 +97,7 @@ main:{
 	if( level.ea_tmode == "12" ){ thread ea_bazookatest }
 	if( level.ea_tmode == "13" ){ thread ea_tankprobe }
 	if( level.ea_tmode == "14" ){ thread ea_tankkilltest }
+	if( level.ea_tmode == "15" ){ thread ea_g4probe }
 	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }
 	thread ea_kit
 	if( level.ea_hasMus != 1 ){ thread ea_music "ambient" 1 }
@@ -335,6 +338,12 @@ ea_send local.g local.msg:{
 			if( local.msg == "Activate" ){ level.ea_paOn[local.i] = 1 }
 			println( "^~^~^ EAPA " + level.ea_pa_name[local.i] + " on " + level.ea_paOn[local.i] )
 			if( local.msg == "Activate" ){ thread ea_pa_own local.i }
+		}
+	}
+	//[0.7.22] a pose-only scene: Play to its listen group
+	if( level.ea_ps_n != NIL && local.msg == "Play" ){
+		for( local.i = 1; local.i <= level.ea_ps_n; local.i++ ){
+			if( level.ea_ps_a[local.i] == local.g ){ thread ea_pose_play local.i }
 		}
 	}
 	//[0.7.20] a scripted character scene: Play to its ICS point's listen group
@@ -1122,6 +1131,7 @@ ea_mk_actor local.i:{
 	}
 	level.ea_spEnt[local.i] = local.e
 	local.e thread ea_barks local.i
+	local.e thread ea_pose local.i
 	if( level.ea_dev == 1 ){ println( "^~^~^ EAENT " + local.e.entnum + " sp " + local.i + " " + level.ea_sp_name[local.i] + " " + level.ea_sp_team[local.i] ) }
 	level.ea_spAlive[local.i]++
 	local.e thread ea_actor_death local.i
@@ -1139,6 +1149,79 @@ ea_mk_actor local.i:{
 }end
 
 //a fresh man goes to his squad's current position: the latest objective its group has ordered, else its first
+//[0.7.22] pose-only scripted scenes (converter ea_ps_*: no voice cue in the rig; the rig animation is not decoded, so
+//a stock pose): the point's actor goes to it, faces the record's way and holds until his squad is given a new order.
+//Actor: the point's actor group (ea_ps_b), or the spawn point standing on it (ea_ps_sp). One actor per point. A point
+//with a listen group (ea_ps_a) starts on a Play to it, like the voiced scenes; one without starts when its actor spawns.
+ea_pose local.i:{
+	if( level.ea_ps_n == NIL ){ end }
+	local.g = level.ea_sp_grp[local.i]
+	for( local.j = 1; local.j <= level.ea_ps_n; local.j++ ){
+		if( level.ea_psTaken[local.j] == 1 || level.ea_ps_a[local.j] != "" ){ continue }
+		if( level.ea_ps_sp[local.j] > 0 ){
+			if( level.ea_ps_sp[local.j] != local.i ){ continue }
+		}else if( local.g == "" || level.ea_ps_b[local.j] != local.g ){ continue }
+		self thread ea_pose_run local.j
+		end
+	}
+}end
+
+ea_pose_play local.k:{
+	if( level.ea_psTaken[local.k] == 1 ){ end }
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		if( level.ea_ps_sp[local.k] > 0 ){
+			if( level.ea_ps_sp[local.k] != local.i ){ continue }
+		}else if( level.ea_sp_grp[local.i] != level.ea_ps_b[local.k] ){ continue }
+		local.c = level.ea_spEnt[local.i]
+		if( local.c == NIL || local.c == NULL || !( isalive local.c ) ){ continue }
+		if( local.c.flags["ea_pose"] != NIL && local.c.flags["ea_pose"] > 0 ){ continue }
+		local.c thread ea_pose_run local.k
+		end
+	}
+	println( "^~^~^ EAPOSE " + level.ea_ps_name[local.k] + " played: no free live actor" )
+}end
+
+ea_pose_run local.k:{
+	if( level.ea_psTaken[local.k] == 1 ){ end }
+	level.ea_psTaken[local.k] = 1
+	local.i = self.flags["ea_sp"]
+	local.sq = ""
+	if( local.i != NIL ){ local.sq = level.ea_sp_sq[local.i] }
+	self.flags["ea_pose"] = local.k
+	self.flags["ea_poseOn"] = 0
+	if( local.sq != "" && level.ea_soOn[local.sq] != NIL ){ self.flags["ea_poseOn"] = level.ea_soOn[local.sq] }
+	println( "^~^~^ EAPOSE " + level.ea_ps_name[local.k] + " (" + level.ea_ps_rig[local.k] + ") actor " + self.entnum )
+	waitframe
+	if( self == NULL || !( isalive self ) ){ end }
+	self runto level.ea_ps_pos[local.k]
+	self.leash = 64
+	local.t0 = level.time
+	while( self != NULL && ( isalive self ) && self.flags["ea_pose"] == local.k ){
+		local.d = self.origin - level.ea_ps_pos[local.k]
+		local.d[2] = 0
+		if( vector_length local.d < 40 ){ break }
+		//the original plays the actor on the point: one who has not walked there in 8 s and whom no player sees is put on it
+		if( level.time - local.t0 > 8 && ( waitthread ea_seen self.origin ) != 1 ){
+			self.origin = level.ea_ps_pos[local.k]
+			break
+		}
+		if( level.time - local.t0 > 30 ){ break }
+		self forceactivate
+		wait 0.5
+	}
+	if( self == NULL || !( isalive self ) ){ end }
+	if( self.flags["ea_pose"] != local.k ){ end }
+	self.angles = ( 0 level.ea_ps_yaw[local.k] 0 )
+	println( "^~^~^ EAPOSE " + level.ea_ps_name[local.k] + " held at " + self.origin )
+	while( self != NULL && ( isalive self ) && self.flags["ea_pose"] == local.k ){
+		if( local.sq != "" && level.ea_soOn[local.sq] != NIL && level.ea_soOn[local.sq] != self.flags["ea_poseOn"] ){ break }
+		wait 1
+	}
+	if( self == NULL ){ end }
+	self.flags["ea_pose"] = 0
+	println( "^~^~^ EAPOSE " + level.ea_ps_name[local.k] + " released" )
+}end
+
 ea_actor_goal local.i:{
 	local.sq = level.ea_sp_sq[local.i]
 	if( local.sq == NIL || local.sq == "" || level.ea_so_n == NIL ){ end }
@@ -1183,6 +1266,13 @@ ea_sq_move local.k:{
 ea_go_t local.k:{
 	if( self == NULL ){ end }
 	if( !( isalive self ) ){ end }
+	//[0.7.22] a man holding a pose point leaves it only for a new order of his squad
+	if( self.flags["ea_pose"] != NIL && self.flags["ea_pose"] > 0 ){
+		local.on = level.ea_soOn[ level.ea_so_sq[local.k] ]
+		if( local.on == NIL ){ local.on = 0 }
+		if( local.on == self.flags["ea_poseOn"] ){ end }
+		self.flags["ea_pose"] = 0
+	}
 	local.p = level.ea_so_pos[local.k]
 	if( vector_length( local.p - self.origin ) < 96 ){ end }
 	local.a = randomint 360
@@ -1238,6 +1328,7 @@ ea_ally_squad local.now:{
 				if( vector_length( local.p.origin - local.e.origin ) < 700 ){ local.near = 1 }
 			}
 		}
+		if( local.e.flags["ea_pose"] != NIL && local.e.flags["ea_pose"] > 0 ){ local.near = 0 }
 		if( local.near == 1 ){ break }
 		wait 1
 	}
@@ -1651,6 +1742,16 @@ ea_mg_chk local.k local.e:{
 	println( "^~^~^ EASET mg " + local.k + " gunner " + int( vector_length( local.e.origin - self.origin ) ) + "u from the gun at " + local.e.origin + " gun " + self.origin )
 }end
 
+//the gun caller's walk: off the friendly follow (friendly.scr: friendtype -1, wait 1), then to the gunner spot
+ea_mg_goto local.spot:{
+	if( self == NULL || !( isalive self ) ){ end }
+	if( self.friendtype != NIL ){ self.friendtype = -1 }
+	wait 1
+	if( self == NULL || !( isalive self ) ){ end }
+	self runto local.spot
+	self.leash = 96
+}end
+
 ea_mgs:{
 	for( local.i = 1; local.i <= level.ea_mg_n; local.i++ ){
 		local.tn = "ea_mg" + local.i
@@ -1738,8 +1839,14 @@ ea_mgs:{
 				local.g.ea_callD = 99999
 				local.c = local.be
 				if( local.g.ea_spotOk == 1 ){
-					local.be runto local.g.ea_spot
-					local.be.leash = 96
+					//[dbfix] an ally who follows the players (global/friendly.scr) is taken off it first, the recipe that file
+					//gives: friendtype -1, wait 1, then the order. The gun 4 partisan kept following the watching player and
+					//stopped ~150-230u short of the gun every run (the route itself is clear: coop_eatest 15)
+					local.be.flags["ea_ftOld"] = local.be.friendtype
+					local.be thread ea_mg_goto local.g.ea_spot
+					//[dbfix] the caller walks to the gun without stopping to fight (e1l1 / coop_fl_1_1 enableEnemy recipe): with
+					//enemies in sight the gun 4 partisan stopped ~200u short every time, though the route is clear (coop_eatest 15)
+					local.be.enableEnemy = 0
 				}
 				local.who = "?"
 				if( local.be.flags["ea_sp"] != NIL ){ local.who = level.ea_sp_name[local.be.flags["ea_sp"]] }
@@ -1759,6 +1866,7 @@ ea_mgs:{
 				}
 				local.g.flags["ea_manned"] = 1
 				local.e.flags["ea_mg"] = 1
+				local.e.enableEnemy = 1
 				local.e targetname ( "ea_mg" + local.k + "_gunner" )
 				local.e gun "MG42"
 				local.g thread global/mg42_active.scr::mg42
@@ -1790,6 +1898,8 @@ ea_mgs:{
 					local.g.ea_callT = level.time
 				}else{
 					local.e.flags["ea_mgGo"] = 0
+					local.e.enableEnemy = 1
+					if( local.e.flags["ea_ftOld"] != NIL ){ local.e.friendtype = local.e.flags["ea_ftOld"] }
 					local.e.flags["ea_mgNo"] = local.k
 					local.e.flags["ea_mgNoT"] = level.time + 20
 					local.e.leash = 384
@@ -1852,22 +1962,29 @@ ea_barks local.i:{
 ea_bark_tank local.i local.t:{
 	local.cue = "10267_RUP#3_DestroyPanzer"
 	if( local.i == 2 ){ local.cue = "10267a_RUP#3_PanzerInBuilding" }
-	if( level.ea_voice[local.cue] == NIL || level.ea_actN == NIL || local.t == NULL ){ end }
-	local.bd = 4000
+	if( level.ea_voice[local.cue] == NIL ){ end }
+	//the first living partisan within 4000u who can see the tank, checked every 2 s for 30 s from the tank waking
 	local.be = NULL
-	for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
-		local.e = level.ea_actE[local.j]
-		if( local.e == NULL || local.e == NIL || !( isalive local.e ) ){ continue }
-		local.si = local.e.flags["ea_sp"]
-		if( local.si == NIL || level.ea_sp_team[local.si] == "axis" || level.ea_sp_chr[local.si] == "PartisanLeader" ){ continue }
-		local.d = vector_length( local.e.origin - local.t.origin )
-		if( local.d < local.bd ){
-			local.bd = local.d
-			local.be = local.e
+	for( local.w = 0; local.w < 15 && local.be == NULL; local.w++ ){
+		if( local.t == NULL || !( isalive local.t ) ){ end }
+		local.bd = 4000
+		if( level.ea_actN != NIL ){
+			for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+				local.e = level.ea_actE[local.j]
+				if( local.e == NULL || local.e == NIL || !( isalive local.e ) ){ continue }
+				local.si = local.e.flags["ea_sp"]
+				if( local.si == NIL || level.ea_sp_team[local.si] == "axis" || level.ea_sp_chr[local.si] == "PartisanLeader" ){ continue }
+				local.d = vector_length( local.e.origin - local.t.origin )
+				if( local.d >= local.bd ){ continue }
+				if( !( sighttrace ( local.e.origin + ( 0 0 64 ) ) ( local.t.origin + ( 0 0 64 ) ) 1 ) ){ continue }
+				local.bd = local.d
+				local.be = local.e
+			}
 		}
+		if( local.be == NULL ){ wait 2 }
 	}
 	if( local.be == NULL ){
-		println( "^~^~^ EABARK tank " + local.i + ": no partisan within 4000u" )
+		println( "^~^~^ EABARK tank " + local.i + ": no partisan saw it within 4000u in 30 s" )
 		end
 	}
 	//voice only, from the partisan (the converter emits subtitle text for cued lines only, as for the other barks)
@@ -2817,6 +2934,44 @@ ea_bazookatest:{
 
 //coop_eatest 14 (coop_dev only, no client needed): each Panzer in turn takes rocket damage from script until it is
 //destroyed, to exercise the kill text and the objective without relying on aimed rounds
+//[dbfix] coop_eatest 15 (dev): why the gun 4 caller stalls ~200u short on the church upper floor. Traces between the
+//floor's path nodes at knee and chest height, then a partisan put where she stalls is sent to the gunner spot.
+ea_g4probe:{
+	wait 8
+	local.pts[1] = ( 2100 -1940 -387 )
+	local.pts[2] = ( 2160 -2000 -387 )
+	local.pts[3] = ( 2260 -2100 -386 )
+	local.pts[4] = ( 2320 -2000 -386 )
+	local.pts[5] = ( 2335 -2033 -386 )
+	local.pts[6] = ( 2116 -2028 -387 )
+	for( local.a = 1; local.a <= 6; local.a++ ){
+		for( local.b = local.a + 1; local.b <= 6; local.b++ ){
+			for( local.h = 16; local.h <= 64; local.h += 48 ){
+				local.p = trace ( local.pts[local.a] + ( 0 0 local.h ) ) ( local.pts[local.b] + ( 0 0 local.h ) ) 1
+				local.got = int( vector_length( local.p - ( local.pts[local.a] + ( 0 0 local.h ) ) ) )
+				local.all = int( vector_length( local.pts[local.b] - local.pts[local.a] ) )
+				println( "^~^~^ EAG4 trace " + local.a + "->" + local.b + " h" + local.h + " " + local.got + "/" + local.all + " stop " + local.p )
+			}
+		}
+	}
+	local.e = spawn models/human/soviet_infantry1.tik
+	local.e.origin = ( 2116 -2028 -380 )
+	local.e american
+	local.e.team = "american"
+	local.e droptofloor
+	local.e nodamage
+	waitframe
+	local.e runto ( 2335 -2033 -400 )
+	local.e.leash = 96
+	local.e.enableEnemy = 0
+	for( local.t = 0; local.t < 20; local.t++ ){
+		local.e forceactivate
+		wait 1
+		if( local.e == NULL ){ end }
+		println( "^~^~^ EAG4 walker t" + local.t + " at " + local.e.origin )
+	}
+}end
+
 ea_tankkilltest:{
 	wait 20
 	for( local.k = 1; local.k <= level.ea_tk_n; local.k++ ){
