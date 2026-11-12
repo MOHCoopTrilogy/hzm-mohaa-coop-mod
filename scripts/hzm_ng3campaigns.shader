@@ -423,6 +423,17 @@ textures/menu/hzm_ops_area
 		alphaGen wave sin 0.78 0.22 0 0.3
 	}
 }
+textures/menu/hzm_ops_glow
+{
+	nopicmip
+	cull none
+	{
+		clampmap textures/menu/hzm_ops_glow.tga
+		blendFunc blend
+		rgbGen identity
+		alphaGen wave sin 0.60 0.40 0 0.55
+	}
+}
 textures/menu/hzm_ops_ring0
 {
 	nopicmip

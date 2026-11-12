@@ -23,12 +23,26 @@ main:{
 	level.coop_noOfficerWaves = 1
 	waitthread coop_mod/main.scr::main		//coop framework (reads level.ea_start via spawnlocations::coop_ea_1_11)
 	level.coop_weatherTheme = "snow"
+	//[dbfix] the snow theme alone opens calm (the weather driver seeds its first pattern from the map's own
+	//density, and this map authored none: the playtest saw no snow at all). The stock winter recipe (m6l1a:
+	//level.rain_density) - steady snowfall from the start, the driver builds its blizzards from there.
+	//Off: coop_weatherForce off (this map) / coop_dynWeather 0 (everywhere) / coop_wxExtreme 0 (no blizzards)
+	level.rain_density = 3
+	//[dbfix] the disc's own ambience loops play (ea_ambience): the mod's generic bed stays off here
+	if( level.ea_am_n != NIL && level.ea_am_n > 0 ){ level.coop_ambienceBed = "none" }
 	level.ea_objCount = 0
 	level.ea_objDone = 0
 	level.ea_ended = 0
 	level.ea_tanksDead = 0
 	level.ea_actionOn = 0
 	level.ea_selftest = 0
+	//[dbfix3] every self-test mode is developer-only: without coop_dev 1 none of them can run for players
+	level.ea_dev = 0
+	level.ea_tmode = "0"
+	if( getcvar "coop_dev" == "1" ){
+		level.ea_dev = 1
+		level.ea_tmode = getcvar "coop_eatest"; if( getcvar "coop_eaprobe" == "2" ){ thread ea_pathprobe }
+	}
 	level.ea_fadeN = 0
 	level.ea_wreckN = 0
 
@@ -59,19 +73,46 @@ main:{
 	thread ea_tanks
 	level waittill spawn
 	exec global/friendly.scr		//level.friendlynodes etc. for the squad's friendlythink; after spawn (SP reads $player)
-	if( getcvar "coop_eatest" == "1" ){
+	if( level.ea_tmode == "1" ){
 		level.ea_selftest = 1
 		thread ea_selftest
 	}
-	if( getcvar "coop_eatest" == "4" ){ thread ea_entdump }
-	if( getcvar "coop_eatest" == "8" ){ thread ea_faceoff }
-	if( getcvar "coop_eatest" == "5" ){ thread ea_tanktest }
-	if( getcvar "coop_eatest" == "6" ){ thread ea_trigmarks }
+	//[dbfix] coop_eatest 10: the walk with no client at all (dedicated server) - a stand-in walks for the player
+	if( level.ea_tmode == "10" || level.ea_tmode == "11" ){
+		level.ea_ghost = spawn script_origin origin level.ea_start
+		//11: the cellar check alone, the stand-in parked on the road outside the cellar house
+		if( level.ea_tmode == "11" ){ level.ea_ghost.origin = ( -3945 -289 -484 ) }
+		level.ea_ghost.health = 100
+		level.ea_ghost.viewangles = ( 0 0 0 )
+		level.ea_selftest = 1
+		thread ea_ghosttest
+		if( getcvar "coop_eawatch" == "1" ){ thread ea_watch }
+	}
+	if( level.ea_tmode == "4" ){ thread ea_entdump }
+	if( level.ea_tmode == "8" ){ thread ea_faceoff }
+	if( level.ea_tmode == "5" ){ thread ea_tanktest }
+	if( level.ea_tmode == "6" ){ thread ea_trigmarks }
+	if( level.ea_tmode == "12" ){ thread ea_bazookatest }
+	if( level.ea_tmode == "13" ){ thread ea_tankprobe }
+	if( level.ea_tmode == "14" ){ thread ea_tankkilltest }
 	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }
 	thread ea_kit
 	if( level.ea_hasMus != 1 ){ thread ea_music "ambient" 1 }
 	thread ea_vm_start
+	thread ea_ambience
+	//[dbfix3] the original starts the player alone: its "PlayerSquad" is the three partisans placed in the cellar
+	//(ICS_Idle), who join at the encounter. Three Russians at the start are a co-op extra, off unless asked for.
+	if( getcvar "coop_eaStartSquad" == "1" ){ thread ea_start_squad }
 }end
+
+//[dbfix] the players as the logic sees them: the real ones, or the dedicated-server walk's stand-in
+ea_pn:{
+	if( level.ea_ghost != NIL ){ end 1 }
+}end $player.size
+
+ea_pl local.n:{
+	if( level.ea_ghost != NIL ){ end level.ea_ghost }
+}end $player[local.n]
 
 //=========================================================================
 // starting kit: the original's own (Player record: PPSh, Gewehr 43, stick grenades). The bazooka is the level's
@@ -84,8 +125,10 @@ ea_kit:{
 	exec coop_mod/replace.scr::item weapons/G43.tik
 	exec coop_mod/replace.scr::item weapons/steilhandgranate.tik
 	exec coop_mod/replace.scr::item weapons/ppsh_smg.tik 1
-	exec coop_mod/replace.scr::ammo smg 210
-	exec coop_mod/replace.scr::ammo rifle 60
+	//[0.7.16] counts from the Player record (words 26-28: 142 PPSh rounds, 20 rifle rounds, 4 grenades; the original
+	//shows 71/71). The weapons bring their own start ammo (PPSh 140, G43 30, grenade 1): only the difference is added;
+	//the G43 cannot go under its own 30
+	exec coop_mod/replace.scr::ammo smg 2
 	exec coop_mod/replace.scr::ammo grenade 3
 	exec coop_mod/replace.scr::fullheal
 	println( "^~^~^ EAKIT given" )
@@ -99,6 +142,7 @@ ea_vm_init:{
 	//exist from the start (the original's placed-at-load objects)
 	for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
 		level.ea_loDone[local.i] = 0
+		level.ea_loPlayed[local.i] = 0
 		level.ea_loOff[local.i] = 0
 		level.ea_loCount[local.i] = 0
 		level.ea_loRun[local.i] = 0
@@ -108,6 +152,36 @@ ea_vm_init:{
 			for( local.k = 1; local.k <= level.ea_lo_tn[local.i]; local.k++ ){
 				level.ea_grpSent[ level.ea_lo_t[ ( local.i + "_" + local.k ) ] ] = 1
 			}
+		}
+	}
+	//[0.7.16] ICS relay targets are activated groups too (their spawn points wait for the relay, not for map load)
+	if( level.ea_ic_n != NIL ){
+		for( local.i = 1; local.i <= level.ea_ic_n; local.i++ ){
+			level.ea_icDone[local.i] = 0
+			//[0.7.22] a point whose scene is started by a Play message relays when the scene is played
+			level.ea_icScene[local.i] = 0
+			if( level.ea_sc_n != NIL ){
+				for( local.k = 1; local.k <= level.ea_sc_n; local.k++ ){
+					if( level.ea_sc_name[local.k] == level.ea_ic_name[local.i] ){ level.ea_icScene[local.i] = 1 }
+				}
+			}
+			for( local.k = 1; local.k <= level.ea_ic_tn[local.i]; local.k++ ){
+				level.ea_grpSent[ level.ea_ic_t[ ( local.i + "_" + local.k ) ] ] = 1
+			}
+		}
+	}
+	//[dbfix3] a volume trigger in a group that no object, scene, spawn point or tank ever sends an arming message
+	//to (the original's JA_SoundDialogue_GermanHQInside, SoundDialogueTrigger04: their group id appears in no other
+	//record, and their start-disabled field is 0) is live from the start - it used to wait for ever
+	for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
+		if( level.ea_loArmed[local.i] != 0 ){ continue }
+		local.any = 0
+		for( local.k = 1; local.k <= level.ea_lo_ln[local.i]; local.k++ ){
+			if( ( waitthread ea_grp_armable level.ea_lo_l[ ( local.i + "_" + local.k ) ] ) == 1 ){ local.any = 1 }
+		}
+		if( local.any == 0 ){
+			level.ea_loArmed[local.i] = 1
+			println( "^~^~^ EAVM armed from load " + local.i + " " + level.ea_lo_name[local.i] )
 		}
 	}
 	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
@@ -193,18 +267,80 @@ ea_gag_mark local.gg:{
 	}
 }end
 
+//[0.7.16] the original's ICS point: once its actor (list B) is spawned and in place at the point, its slot-1 groups
+//get Activate. The disc gives the lists; the moment is read from the original-game trace (about 14 m of player
+//travel after the actor's spawner fired), so: the actor within 120u of the point, or 4 s after he spawned.
+ea_ics_fire local.n:{
+	local.g = level.ea_ic_b[local.n]
+	local.t0 = level.time
+	local.born = 0
+	local.why = "timeout"
+	while( level.time - local.t0 < 30 ){
+		local.hit = 0
+		for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+			if( level.ea_sp_grp[local.i] != local.g || level.ea_spMade[local.i] < 1 ){ continue }
+			if( local.born == 0 ){ local.born = level.time }
+			local.e = level.ea_spEnt[local.i]
+			if( local.e != NIL && local.e != NULL && isalive local.e ){
+				if( vector_length( local.e.origin - level.ea_ic_pos[local.n] ) < 120 ){ local.hit = 1 }
+			}
+		}
+		if( local.hit == 1 ){
+			local.why = "in place"
+			break
+		}
+		if( local.born > 0 && level.time - local.born >= 4 ){ break }
+		wait 0.25
+	}
+	println( "^~^~^ EAICS " + level.ea_ic_name[local.n] + " fires (" + local.why + ") after " + ( level.time - local.t0 ) )
+	for( local.k = 1; local.k <= level.ea_ic_tn[local.n]; local.k++ ){
+		thread ea_send level.ea_ic_t[ ( local.n + "_" + local.k ) ] "Activate"
+	}
+}end
+
 //send local.msg to every member of group local.g
 ea_send local.g local.msg:{
 	if( local.g == NIL || local.g == "" ){ end }
 	level.ea_got[ ( local.g + "|" + local.msg ) ] = 1
 	level.ea_got[ ( local.g + "|any" ) ] = 1
 	println( "^~^~^ EAVM send " + local.g + " " + local.msg )
+	if( level.ea_ic_n != NIL && local.msg == "Activate" ){
+		for( local.i = 1; local.i <= level.ea_ic_n; local.i++ ){
+			if( level.ea_ic_b[local.i] == local.g && level.ea_icDone[local.i] == 0 && level.ea_icScene[local.i] != 1 ){
+				level.ea_icDone[local.i] = 1
+				thread ea_ics_fire local.i
+			}
+		}
+	}
 	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
 		if( level.ea_sp_grp[local.i] != local.g ){ continue }
 		if( local.msg == "Deactivate" ){
+			if( level.ea_spOff[local.i] != 1 && level.ea_spMade[local.i] < level.ea_sp_cnt[local.i] ){
+				println( "^~^~^ EASPOFF " + local.i + " " + local.g + " at " + level.ea_spMade[local.i] + "/" + level.ea_sp_cnt[local.i] + " state " + level.ea_spState[local.i] )
+			}
 			level.ea_spOff[local.i] = 1
 		}else if( local.msg == "Activate" && level.ea_spState[local.i] == 0 ){
+			//[0.7.20] a point switched off before it ever ran is switched back on by a later Activate
+			if( level.ea_spOff[local.i] == 1 ){ println( "^~^~^ EASPON " + local.i + " " + local.g ) }
+			level.ea_spOff[local.i] = 0
 			thread ea_sp_run local.i 0
+		}
+	}
+	//[0.7.20] the loudspeaker points follow their own group's Activate / Deactivate
+	if( level.ea_pa_n != NIL && ( local.msg == "Activate" || local.msg == "Deactivate" ) ){
+		waitthread ea_pa_init
+		for( local.i = 1; local.i <= level.ea_pa_n; local.i++ ){
+			if( level.ea_pa_grp[local.i] != local.g ){ continue }
+			level.ea_paOn[local.i] = 0
+			if( local.msg == "Activate" ){ level.ea_paOn[local.i] = 1 }
+			println( "^~^~^ EAPA " + level.ea_pa_name[local.i] + " on " + level.ea_paOn[local.i] )
+			if( local.msg == "Activate" ){ thread ea_pa_own local.i }
+		}
+	}
+	//[0.7.20] a scripted character scene: Play to its ICS point's listen group
+	if( level.ea_sc_n != NIL && local.msg == "Play" ){
+		for( local.i = 1; local.i <= level.ea_sc_n; local.i++ ){
+			if( level.ea_sc_a[local.i] == local.g ){ thread ea_scene local.i }
 		}
 	}
 	for( local.i = 1; local.i <= level.ea_pu_n; local.i++ ){
@@ -228,7 +364,11 @@ ea_send local.g local.msg:{
 				level.ea_prBlock[local.i] notsolid
 				println( "^~^~^ EABLOCK off " + level.ea_pr_name[local.i] )
 			}
-			if( local.msg == "Activate" ){ level.ea_prBlock[local.i] solid }
+			if( local.msg == "Activate" ){
+				level.ea_prBlock[local.i] solid
+				println( "^~^~^ EABLOCK on " + level.ea_pr_name[local.i] )
+				thread ea_block_failsafe local.i
+			}
 			continue
 		}
 		if( local.msg == "Activate" ){ thread ea_pr_hit local.i }
@@ -274,7 +414,8 @@ ea_lo_recv local.i local.msg:{
 			level.ea_loOff[local.i] = 1
 			end
 		}
-		if( local.msg != "Activate" ){ end }
+		//h86d0ef17 is the original's timer-start message: the final squad's two timers get nothing else
+		if( local.msg != "Activate" && local.msg != "h86d0ef17" ){ end }
 		if( level.ea_loRun[local.i] == 1 ){ end }
 		level.ea_loRun[local.i] = 1
 		level.ea_loOff[local.i] = 0
@@ -294,6 +435,11 @@ ea_lo_recv local.i local.msg:{
 			end
 		}
 		if( local.msg != "Activate" && local.msg != "Play" ){ end }
+		//the record's once flag: every gag trigger but the leader's go-back plays one time only
+		if( level.ea_lo_once[local.i] == 1 ){
+			if( level.ea_loPlayed[local.i] == 1 ){ end }
+			level.ea_loPlayed[local.i] = 1
+		}
 		level.ea_gagOff[local.gg] = 0
 		level.ea_gagOwner[local.gg] = local.i
 		thread ea_gag local.gg
@@ -334,8 +480,9 @@ ea_trig_watch local.i:{
 	local.sn = sin local.yaw
 	while( level.ea_loDone[local.i] != 1 ){
 		if( level.ea_loArmed[local.i] == 1 ){
-			for( local.n = 1; local.n <= $player.size; local.n++ ){
-				local.p = $player[local.n]
+			local.pn = waitthread ea_pn
+			for( local.n = 1; local.n <= local.pn; local.n++ ){
+				local.p = waitthread ea_pl local.n
 				if( ( waitthread ea_live local.p ) != 1 ){ continue }
 				local.d = local.p.origin - local.c
 				local.in = 0
@@ -369,33 +516,81 @@ ea_trig_watch local.i:{
 	}
 }end
 
-//a demolition charge / plunger: the use key (SOLID trigger, or the use-trace never hits it: bug-10632)
+//a demolition charge / plunger. [dbfix] The stock recipe (coop_mod/objx2.scr): the pulsating charge shows where to
+//plant, a hold-USE prompt and ring come up beside it, the planted charge ticks for its fuse. No solid trigger box
+//any more: it stood in the way as an invisible wall, and the use-trace missed it from most sides.
 ea_use_watch local.i:{
 	local.org = level.ea_trig_pos[local.i]
+	local.mk = level.ea_lo_opos[local.i]
+	if( local.mk == NIL ){ local.mk = local.org + ( 0 0 40 ) }
+	local.charge = 0
+	if( level.ea_lo_cls[local.i] == "DemoCharge" ){ local.charge = 1 }
+	local.pl = spawn script_model
+	if( local.charge == 1 ){
+		local.pl model "models/items/pulse_explosive.tik"
+	}else{
+		local.pl model "models/miscobj/detonator.tik"
+	}
+	local.pl.origin = local.mk
+	local.pl notsolid
+	if( local.charge == 1 ){ local.pl anim start }
+	println( "^~^~^ EAUSE armed " + level.ea_lo_name[local.i] + " at " + local.org + " marker " + local.mk )
+	thread ea_use_hint local.i local.org local.charge
 	if( level.ea_selftest == 1 ){
 		local.p = waitthread ea_near local.org 160
 	}else{
-		local.t = spawn trigger_use origin local.org
-		local.t solid
-		local.t setsize ( -40 -40 -16 ) ( 40 40 80 )
-		println( "^~^~^ EAUSE armed " + level.ea_lo_name[local.i] + " at " + local.org )
-		while( 1 ){
-			local.t waittill trigger
-			local.p = parm.other
-			if( local.p != NULL ){ break }
+		if( level.gametype == 0 ){
+			local.t = spawn trigger_use origin local.org
+			local.t solid
+			local.t setsize ( -40 -40 -16 ) ( 40 40 80 )
+			while( 1 ){
+				local.t waittill trigger
+				local.p = parm.other
+				if( local.p != NULL ){ break }
+			}
+			local.t remove
+		}else{
+			local.tok = "eause" + local.i
+			level.objx_huStop[local.tok] = 0
+			local.ic = "hand"
+			if( local.charge == 1 ){ local.ic = "charge" }
+			local.p = waitthread coop_mod/objx2.scr::ox2_holduse ( local.org + ( 0 0 30 ) ) 180 2 local.ic "eause" local.tok
 		}
-		local.t remove
 	}
+	if( local.pl != NULL ){ local.pl remove }
 	println( "^~^~^ EAUSE used " + level.ea_lo_name[local.i] )
 	level.ea_loDone[local.i] = 1
-	if( level.ea_lo_cls[local.i] == "DemoCharge" ){
-		local.c = spawn script_model model "models/items/explosive.tik" origin ( local.org + ( 0 0 4 ) )
-		waitthread coop_mod/feed.scr::feed_all 1 ( "eafuse" + local.i ) "Charge set - get clear!"
+	if( local.charge == 1 ){
+		local.c = spawn script_model
+		local.c model "models/items/explosive.tik"
+		local.c.origin = local.mk
+		local.c notsolid
+		local.c playsound plantbomb
+		local.c loopsound bombtick
+		//no text here: the disc has no line for a set charge (the invented one was removed, user decision 2026-11-12)
 		wait 5
-		if( local.c != NULL ){ local.c remove }
+		if( local.c != NULL ){
+			local.c stoploopsound bombtick
+			local.c remove
+		}
 		thread ea_boom local.org 1
 	}
 	waitthread ea_lo_fire local.i
+}end
+
+//the first time a player comes near a charge point / plunger: what to do there
+ea_use_hint local.i local.org local.charge:{
+	local.p = waitthread ea_near local.org 700
+	if( level.ea_loDone[local.i] == 1 ){ end }
+	if( local.charge == 1 ){
+		if( level.ea_hintCharge == 1 ){ end }
+		level.ea_hintCharge = 1
+		waitthread coop_mod/feed.scr::feed_all 1 "eahintc" "Demolition point close by: hold USE at the flashing charge to plant it"
+	}else{
+		if( level.ea_hintPlunger == 1 ){ end }
+		level.ea_hintPlunger = 1
+		waitthread coop_mod/feed.scr::feed_all 1 "eahintp" "Detonator close by: hold USE at the plunger"
+	}
 }end
 
 //=========================================================================
@@ -485,27 +680,259 @@ ea_fade_failsafe:{
 	if( level.ea_fadeN == local.n ){ fadein 1 0 0 0 1 }
 }end
 
-//the railgun's shells landing on the far side of the village while it fires (the original's ArtilleryFire loop:
-//camera shake + distant impacts)
+//the original's ArtilleryFire loop is the railgun FIRING: muzzle flash, camera shake, dust in the cellar. [dbfix]
+//Its report is heard from the gun now (it was silent: an alias name that does not exist). The shell that lands
+//near the players is OUR addition (FIDELITY D): the mod's own strike recipe (officer.scr coop_artillery_barrage)
+//- incoming call, impact sound, dust, radius damage. It stops when the gun is destroyed.
 ea_artillery:{
+	for( local.k = 1; local.k <= level.ea_ob_n; local.k++ ){
+		if( level.ea_ob_name[local.k] == "BR_MissionObjective_Primary_RailGun_01" && level.ea_obState[local.k] == 2 ){ end }
+	}
 	local.p = waitthread ea_anyplayer
 	if( local.p == NULL ){ end }
+	local.g = NULL
+	if( level.ea_fx_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_fx_n; local.k++ ){
+			if( level.ea_fx_name[local.k] == "RUS1_railGun_muzzle" ){
+				local.g = spawn script_origin origin level.ea_fx_pos[local.k]
+				local.g playsound ( "coop_arty_leadin_far" + ( ( randomint 6 ) + 1 ) )
+				println( "^~^~^ EAARTY report at " + level.ea_fx_pos[local.k] )
+				break
+			}
+		}
+	}
+	wait 2.5
+	local.p = waitthread ea_anyplayer
+	if( local.p == NULL ){
+		if( local.g != NULL ){ local.g remove }
+		end
+	}
+	//[dbfix3] the original's ArtilleryFire is the gun firing only (muzzle effect, report, shake, every 15 s): no shell
+	//lands near the players in its data. The landing shell below is an extra, off unless coop_eaShells 1.
+	if( getcvar "coop_eaShells" != "1" ){
+		wait 6
+		if( local.g != NULL ){ local.g remove }
+		end
+	}
 	local.a = randomint 360
-	local.d = 1400 + ( randomint 900 )
+	local.d = 350 + ( randomint 1400 )
 	local.org = local.p.origin + ( ( angles_toforward ( 0 local.a 0 ) ) * local.d )
-	local.s = spawn script_origin origin local.org
-	local.s playsound coop_arty_leadin_far
-	wait 1.2
-	local.fx = spawn script_model model "models/fx/fx_explosion.tik" origin local.org
-	local.fx anim start
-	local.s playsound explode_building_large
-	wait 5
-	if( local.fx != NULL ){ local.fx remove }
-	if( local.s != NULL ){ local.s remove }
+	local.top = local.org
+	local.org = trace ( local.org + ( 0 0 300 ) ) ( local.org - ( 0 0 600 ) ) 1
+	//no ground under the point (off the map's edge): no shell this time
+	if( local.org[2] < local.top[2] - 560 ){
+		if( local.g != NULL ){ local.g remove }
+		end
+	}
+	//never on the Russians (a shell on the partisan leader would end the mission's logic)
+	local.clear = 1
+	if( level.ea_actN != NIL ){
+		for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+			local.e = level.ea_actE[local.j]
+			if( local.e == NULL || local.e == NIL ){ continue }
+			if( !( isalive local.e ) ){ continue }
+			if( local.e.team == "german" ){ continue }
+			if( vector_length( local.e.origin - local.org ) < 420 ){ local.clear = 0 }
+		}
+	}
+	if( local.clear == 1 ){
+		local.s = spawn script_origin origin local.org
+		local.s playsound coop_arty_incoming
+		wait 1.5
+		local.fx = spawn "models/emitters/mortar_dirt_dustcloud.tik"
+		local.fx.origin = local.org
+		local.fx notsolid
+		local.fx anim start
+		local.s playsound coop_arty_hit
+		local.dmg = 200
+		if( level.ea_selftest == 1 ){ local.dmg = 1 }
+		radiusdamage local.org local.dmg 300
+		println( "^~^~^ EAARTY impact at " + local.org + " damage " + local.dmg + " radius 300" )
+		wait 4
+		if( local.fx != NULL ){ local.fx remove }
+		if( local.s != NULL ){ local.s remove }
+	}
+	if( local.g != NULL ){ local.g remove }
 }end
 
 //a scripted line: the disc's own subtitle (the voice file's link is not decoded: docs/proposals/eapolish FIDELITY A2)
-ea_say local.cue:{
+ea_pa_init:{
+	if( level.ea_paInit == 1 ){ end }
+	level.ea_paInit = 1
+	for( local.i = 1; local.i <= level.ea_pa_n; local.i++ ){
+		level.ea_paOn[local.i] = level.ea_pa_on[local.i]
+	}
+}end
+
+ea_pa_done local.t:{
+	if( local.t == NIL || local.t < 1 ){ local.t = 8 }
+	wait local.t
+	self remove
+}end
+
+//[0.7.21] a loudspeaker point's own sound event (decoded from the level's sound bank when it is a speech stream)
+//plays from the point when the level switches the point on
+ea_pa_own local.i:{
+	local.k = level.ea_pa_ev[local.i]
+	if( local.k == NIL || local.k == "" ){ end }
+	local.a = level.ea_voice[local.k]
+	if( local.a == NIL ){
+		println( "^~^~^ EAPA " + level.ea_pa_name[local.i] + " own sound " + local.k + " not decoded" )
+		end
+	}
+	local.s = spawn script_origin origin level.ea_pa_pos[local.i]
+	local.s playsound local.a
+	local.s thread ea_pa_done ( level.ea_voice_len[local.k] + 1 )
+	println( "^~^~^ EAPA own " + local.k + " from " + level.ea_pa_name[local.i] + " at " + level.ea_pa_pos[local.i] )
+}end
+
+//[0.7.20] a PA announcement comes out of the level's loudspeaker points (the SoundDefTriggers named GERMANPA), not
+//out of every player. The points that are switched on play it; with none on, both do (the line is never lost)
+ea_pa_play local.a local.cue:{
+	waitthread ea_pa_init
+	local.any = 0
+	for( local.i = 1; local.i <= level.ea_pa_n; local.i++ ){
+		if( level.ea_paOn[local.i] == 1 ){ local.any = 1 }
+	}
+	for( local.i = 1; local.i <= level.ea_pa_n; local.i++ ){
+		if( local.any == 1 && level.ea_paOn[local.i] != 1 ){ continue }
+		local.s = spawn script_origin origin level.ea_pa_pos[local.i]
+		local.s playsound local.a
+		local.s thread ea_pa_done ( level.ea_voice_len[local.cue] + 1 )
+		println( "^~^~^ EAPA " + local.cue + " from " + level.ea_pa_name[local.i] + " at " + level.ea_pa_pos[local.i] + " on " + level.ea_paOn[local.i] )
+	}
+}end
+
+//[0.7.20] stand-in for a scripted character scene (the rig animation is not decoded): the point's own actor goes
+//to the scene's point, faces the nearest player and speaks the rig's cue events at their own times (frames / 30)
+ea_scene local.n:{
+	if( level.ea_scBusy[local.n] == 1 ){ end }
+	//[0.7.22] the point's slot-1 list goes out once, when its scene is played (also when the stand-in cannot
+	//show it). Orders for a squad (a squad objective in the list) wait for the scene's end: the scene owns its
+	//actor until then. The lists are the disc's; the moments are inferred.
+	local.ic = 0
+	if( level.ea_ic_n != NIL ){
+		for( local.i = 1; local.i <= level.ea_ic_n; local.i++ ){
+			if( level.ea_ic_name[local.i] == level.ea_sc_name[local.n] && level.ea_icDone[local.i] == 0 ){ local.ic = local.i }
+		}
+	}
+	if( local.ic > 0 ){
+		level.ea_icDone[local.ic] = 1
+		println( "^~^~^ EAICS " + level.ea_ic_name[local.ic] + " fires (scene start)" )
+		for( local.k = 1; local.k <= level.ea_ic_tn[local.ic]; local.k++ ){
+			local.g = level.ea_ic_t[ ( local.ic + "_" + local.k ) ]
+			local.sq[local.k] = 0
+			for( local.j = 1; local.j <= level.ea_so_n; local.j++ ){
+				if( level.ea_so_grp[local.j] == local.g ){ local.sq[local.k] = 1 }
+			}
+			if( local.sq[local.k] == 0 ){ thread ea_send local.g "Activate" }
+		}
+	}
+	waitthread ea_scene_play local.n
+	if( local.ic > 0 ){
+		for( local.k = 1; local.k <= level.ea_ic_tn[local.ic]; local.k++ ){
+			if( local.sq[local.k] != 1 ){ continue }
+			println( "^~^~^ EAICS " + level.ea_ic_name[local.ic] + " squad order " + level.ea_ic_t[ ( local.ic + "_" + local.k ) ] + " (scene ended)" )
+			thread ea_send level.ea_ic_t[ ( local.ic + "_" + local.k ) ] "Activate"
+		}
+	}
+}end
+
+ea_scene_play local.n:{
+	if( level.ea_scBusy[local.n] == 1 ){ end }
+	//one actor plays one scene at a time: a Play that arrives while he is in another scene waits up to 6 s for
+	//him (so a short scene cannot swallow the next one), then is dropped
+	level.ea_scBusy[local.n] = 1
+	local.w = 0
+	while( level.ea_scAct[ level.ea_sc_b[local.n] ] == 1 ){
+		if( local.w >= 6 ){
+			println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " dropped: its actor is in another scene" )
+			level.ea_scBusy[local.n] = 0
+			end
+		}
+		wait 0.5
+		local.w += 0.5
+	}
+	level.ea_scAct[ level.ea_sc_b[local.n] ] = 1
+	local.e = NULL
+	local.ics = 0
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		if( level.ea_sp_grp[local.i] != level.ea_sc_b[local.n] ){ continue }
+		local.c = level.ea_spEnt[local.i]
+		if( local.c != NIL && local.c != NULL && isalive local.c ){
+			//a spawn point made for the scene (ICS in its name) first, else the last live one
+			if( local.e == NULL || local.ics != 1 ){ local.e = local.c }
+			if( level.ea_sp_ics[local.i] == 1 ){ local.ics = 1; local.e = local.c }
+		}
+	}
+	if( local.e == NULL ){
+		println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " skipped: no live actor of " + level.ea_sc_b[local.n] )
+		level.ea_scBusy[local.n] = 0
+		level.ea_scAct[ level.ea_sc_b[local.n] ] = 0
+		end
+	}
+	local.d = local.e.origin - level.ea_sc_pos[local.n]
+	local.d[2] = 0
+	if( vector_length local.d > 96 ){
+		local.e runto level.ea_sc_pos[local.n]
+		local.t0 = level.time
+		while( isalive local.e && level.time - local.t0 < 4 ){
+			local.d = local.e.origin - level.ea_sc_pos[local.n]
+			local.d[2] = 0
+			if( vector_length local.d <= 96 ){ break }
+			wait 0.25
+		}
+		//the original plays its actor at the scene point itself: one who has not walked there in 4 s is put on it
+		if( isalive local.e && vector_length local.d > 96 ){
+			println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " actor put on the point from " + int( vector_length local.d ) + "u" )
+			local.e.origin = level.ea_sc_pos[local.n]
+			local.e.angles = ( 0 level.ea_sc_yaw[local.n] 0 )
+			local.d = ( 0 0 0 )
+		}
+	}
+	if( !( isalive local.e ) ){
+		level.ea_scBusy[local.n] = 0
+		level.ea_scAct[ level.ea_sc_b[local.n] ] = 0
+		end
+	}
+	local.bp = NULL
+	local.bd = 99999
+	local.pn = waitthread ea_pn
+	for( local.i = 1; local.i <= local.pn; local.i++ ){
+		local.p = waitthread ea_pl local.i
+		if( local.p == NULL ){ continue }
+		if( vector_length( local.p.origin - local.e.origin ) < local.bd ){
+			local.bd = vector_length( local.p.origin - local.e.origin )
+			local.bp = local.p
+		}
+	}
+	if( local.bp != NULL ){
+		local.e turnto local.bp
+		local.e lookat local.bp
+	}
+	println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " (" + level.ea_sc_rig[local.n] + ") plays: actor at " + local.e.origin + " point " + level.ea_sc_pos[local.n] + " " + int( vector_length local.d ) + "u" )
+	local.t0 = level.time
+	local.fin = 0
+	for( local.k = 1; local.k <= level.ea_sc_cn[local.n]; local.k++ ){
+		local.key = local.n + "_" + local.k
+		local.w = level.ea_sc_t[local.key] - ( level.time - local.t0 )
+		if( local.w > 0 ){ wait local.w }
+		if( !( isalive local.e ) ){ break }
+		local.cue = level.ea_sc_cue[local.key]
+		println( "^~^~^ EASCENE line " + local.cue + " at " + ( level.time - local.t0 ) )
+		thread ea_say local.cue local.e
+		local.fin = level.ea_sc_t[local.key] + 2
+		if( level.ea_voice_len[local.cue] != NIL ){ local.fin = level.ea_sc_t[local.key] + level.ea_voice_len[local.cue] }
+	}
+	local.w = local.fin - ( level.time - local.t0 )
+	if( local.w > 0 ){ wait local.w }
+	if( isalive local.e ){ local.e lookat NULL }
+	println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " done after " + ( level.time - local.t0 ) )
+	level.ea_scBusy[local.n] = 0
+	level.ea_scAct[ level.ea_sc_b[local.n] ] = 0
+}end
+
+ea_say local.cue local.src:{
 	local.t = level.ea_say[local.cue]
 	if( local.t == NIL ){ end }
 	println( "^~^~^ EASAY " + local.cue )
@@ -514,9 +941,22 @@ ea_say local.cue:{
 	//every player, the subtitle stays; the gag waits for the line like the original's PlaySound
 	local.a = level.ea_voice[local.cue]
 	if( local.a != NIL ){
-		for( local.n = 1; local.n <= $player.size; local.n++ ){
-			local.p = $player[local.n]
-			if( local.p != NULL ){ local.p playsound local.a }
+		local.pa = 0
+		if( level.ea_pa_n != NIL && level.ea_pa_n > 0 && level.ea_pa_cue != NIL ){
+			if( level.ea_pa_cue[local.cue] == 1 ){ local.pa = 1 }
+		}
+		if( local.pa == 1 ){
+			waitthread ea_pa_play local.a local.cue
+		}else if( local.src != NIL && local.src != NULL ){
+			//a scene line: spoken by the character himself
+			local.src playsound local.a
+			println( "^~^~^ EAVOICEFROM " + local.cue + " actor at " + local.src.origin )
+		}else{
+			local.pn = waitthread ea_pn
+			for( local.n = 1; local.n <= local.pn; local.n++ ){
+				local.p = waitthread ea_pl local.n
+				if( local.p != NULL ){ local.p playsound local.a }
+			}
 		}
 		println( "^~^~^ EAVOICE " + local.cue )
 		local.w = level.ea_voice_len[local.cue]
@@ -559,6 +999,9 @@ ea_sp_run local.i local.atload:{
 				}
 				if( level.ea_spOff[local.i] == 1 ){ break }
 				println( "^~^~^ FLSPAWN " + level.ea_sp_team[local.i] + " " + local.i + " at " + level.ea_spAt[local.i] + " visible=" + local.seen + " waited=" + ( level.time - local.t0 ) )
+			}
+			else{
+				println( "^~^~^ FLSPAWN " + level.ea_sp_team[local.i] + " " + local.i + " at " + level.ea_sp_pos[local.i] + " atload=1" )
 			}
 			waitthread ea_mk_actor local.i
 		}
@@ -618,6 +1061,8 @@ ea_mk_actor local.i:{
 	}
 	local.e gun level.ea_sp_wpn[local.i]
 	local.e.flags["ea_sp"] = local.i
+	level.ea_spEnt[local.i] = local.e
+	if( level.ea_dev == 1 ){ println( "^~^~^ EAENT " + local.e.entnum + " sp " + local.i + " " + level.ea_sp_name[local.i] + " " + level.ea_sp_team[local.i] ) }
 	level.ea_spAlive[local.i]++
 	local.e thread ea_actor_death local.i
 	if( level.ea_sp_team[local.i] != "axis" ){
@@ -682,9 +1127,30 @@ ea_go_t local.k:{
 	if( vector_length( local.p - self.origin ) < 96 ){ end }
 	local.a = randomint 360
 	local.r = randomint 64
-	local.p = local.p + ( ( angles_toforward ( 0 local.a 0 ) ) * local.r )
+	local.q = local.p + ( ( angles_toforward ( 0 local.a 0 ) ) * local.r )
+	//the scatter must not put the goal inside a pillar or a prop ("couldn't find end node"): a man-sized box has
+	//to fit there, else the squad point itself is the goal
+	if( sighttrace ( local.q + ( 0 0 24 ) ) ( local.q + ( 0 0 40 ) ) 1 ( -16 -16 0 ) ( 16 16 48 ) ){ local.p = local.q }
 	self runto local.p
 	self.leash = 384
+	//the engine thinks an actor only for 60 s after a client last had it in a snapshot (Actor::RequireThink): a
+	//squad ordered while out of every player's view stood still. The order keeps him active until he arrives
+	self forceactivate
+	self.flags["ea_goK"] = local.k
+	local.re = 0
+	for( local.n = 1; local.n <= 30; local.n++ ){
+		local.o = self.origin
+		wait 3
+		if( self == NULL ){ end }
+		if( !( isalive self ) ){ end }
+		if( self.flags["ea_goK"] != local.k || self.flags["ea_mgGo"] == 1 || self.flags["ea_mg"] == 1 ){ end }
+		if( vector_length( local.p - self.origin ) < 96 ){ end }
+		self forceactivate
+		if( vector_length( self.origin - local.o ) > 16 || self.thinkstate != "idle" || local.re >= 3 ){ continue }
+		local.re++
+		if( level.ea_dev == 1 ){ println( "^~^~^ EAGO " + self.entnum + " not moving at " + self.origin + " to " + local.p + " try " + local.re ) }
+		self runto local.p
+	}
 }end
 
 ea_actor_death local.i:{
@@ -701,12 +1167,13 @@ ea_actor_death local.i:{
 
 //the Russian squad: holds and fights at its placement, follows when a player comes by (friendly.scr Barney,
 //the Frontline polish recipe)
-ea_ally_squad:{
+ea_ally_squad local.now:{
 	local.e = self
-	while( local.e != NULL && ( isalive local.e ) ){
+	while( local.now != 1 && local.e != NULL && ( isalive local.e ) ){
 		local.near = 0
-		for( local.n = 1; local.n <= $player.size; local.n++ ){
-			local.p = $player[local.n]
+		local.pn = waitthread ea_pn
+		for( local.n = 1; local.n <= local.pn; local.n++ ){
+			local.p = waitthread ea_pl local.n
 			if( ( waitthread ea_live local.p ) == 1 ){
 				if( vector_length( local.p.origin - local.e.origin ) < 700 ){ local.near = 1 }
 			}
@@ -717,21 +1184,64 @@ ea_ally_squad:{
 	if( local.e == NULL || !( isalive local.e ) ){ end }
 	local.e.friendtype = 1
 	local.e.distance = 180 + ( randomint 140 )
-	if( level.gametype == 0 ){
-		local.e.olddestination = $player
-		local.e.destination = $player
+	if( level.ea_ghost != NIL ){
+		local.e.olddestination = level.ea_ghost
+		local.e.destination = level.ea_ghost
 	}else{
-		local.e exec coop_mod/main.scr::destination
+		if( level.gametype == 0 ){
+			local.e.olddestination = $player
+			local.e.destination = $player
+		}else{
+			local.e exec coop_mod/main.scr::destination
+		}
 	}
 	local.e thread global/friendly.scr::friendlythink
 	println( "^~^~^ FLSQUAD joined " + local.e.entnum + " at " + local.e.origin )
 }end
 
+//[dbfix] the player's own squad. The original has no spawn record for it (European Assault's squadmates are a game
+//system, they stand beside the player when the level opens): three Russians at the start, following at once.
+//The playtest opened with nobody in sight - the only Russians were the partisans far down the road.
+ea_start_squad:{
+	if( level.ea_start == NIL ){ end }
+	local.p = NULL
+	while( local.p == NULL ){
+		wait 1
+		local.p = waitthread ea_anyplayer
+	}
+	local.fw = angles_toforward ( 0 level.ea_start_yaw 0 )
+	local.sd = angles_toforward ( 0 ( level.ea_start_yaw + 90 ) 0 )
+	local.eye = level.ea_start + ( 0 0 48 )
+	for( local.k = 1; local.k <= 3; local.k++ ){
+		local.at = level.ea_start + ( local.fw * 130 ) + ( local.sd * ( ( local.k - 2 ) * 76 ) )
+		if( ( sighttrace local.eye ( local.at + ( 0 0 48 ) ) 1 ) != 1 ){ local.at = level.ea_start + ( local.fw * 64 ) + ( local.sd * ( ( local.k - 2 ) * 44 ) ) }
+		local.e = spawn ( "models/human/soviet_infantry" + local.k + ".tik" )
+		if( local.e == NULL ){ continue }
+		local.e.origin = local.at + ( 0 0 8 )
+		local.e.angles = ( 0 level.ea_start_yaw 0 )
+		local.e droptofloor
+		local.e american
+		local.e.team = "american"
+		local.e dontdropweapons
+		local.e rendereffects "+coopboss"
+		local.e gun "ppsh"
+		local.e.leash = 768
+		local.e thread ea_ally_squad 1
+		waitthread coop_mod/aiaudit.scr::add local.e
+		if( level.ea_actN == NIL ){ level.ea_actN = 0 }
+		level.ea_actN++
+		level.ea_actE[level.ea_actN] = local.e
+		level.ea_actSq[level.ea_actN] = ""
+		println( "^~^~^ FLSQUAD start " + local.k + " at " + local.e.origin )
+	}
+}end
+
 //1 when a living player has local.org inside his view cone with a clear line to it (Frontline polish recipe)
 ea_seen local.org:{
 	local.c = local.org + ( 0 0 40 )
-	for( local.i = 1; local.i <= $player.size; local.i++ ){
-		local.p = $player[local.i]
+	local.pn = waitthread ea_pn
+	for( local.i = 1; local.i <= local.pn; local.i++ ){
+		local.p = waitthread ea_pl local.i
 		if( ( waitthread ea_live local.p ) != 1 ){ continue }
 		local.eye = local.p.origin + ( 0 0 82 )
 		local.d = local.c - local.eye
@@ -753,16 +1263,18 @@ ea_live local.p:{
 }end 1
 
 ea_anyplayer:{
-	for( local.i = 1; local.i <= $player.size; local.i++ ){
-		local.p = $player[local.i]
+	local.pn = waitthread ea_pn
+	for( local.i = 1; local.i <= local.pn; local.i++ ){
+		local.p = waitthread ea_pl local.i
 		if( ( waitthread ea_live local.p ) == 1 ){ end local.p }
 	}
 }end NULL
 
 ea_near local.org local.r:{
 	while( 1 ){
-		for( local.i = 1; local.i <= $player.size; local.i++ ){
-			local.p = $player[local.i]
+		local.pn = waitthread ea_pn
+		for( local.i = 1; local.i <= local.pn; local.i++ ){
+			local.p = waitthread ea_pl local.i
 			if( ( waitthread ea_live local.p ) == 1 ){
 				if( vector_length( local.p.origin - local.org ) < local.r ){ end local.p }
 			}
@@ -778,7 +1290,7 @@ ea_near local.org local.r:{
 ea_fx_play local.i:{
 	local.n = level.ea_fx_name[local.i]
 	//test switch: ea_nofog 1 leaves the two ground fog packages out, for on/off stills from one camera
-	if( getcvar( "ea_nofog" ) == "1" && ( local.n == "RUS1_Fog_01" || local.n == "RUS1_Fog_02" ) ){ end }
+	if( level.ea_dev == 1 && getcvar( "ea_nofog" ) == "1" && ( local.n == "RUS1_Fog_01" || local.n == "RUS1_Fog_02" ) ){ end }
 	local.org = level.ea_fx_pos[local.i]
 	local.m = ""
 	local.snd = ""
@@ -882,6 +1394,78 @@ ea_pu_spawn local.i:{
 	if( local.m == "" ){ end }
 	local.e = spawn local.m origin ( level.ea_pu_pos[local.i] + ( 0 0 8 ) )
 	if( local.e != NULL ){ local.e.flags["coop_itemRespawnTime"] = -1 }
+	println( "^~^~^ EAPU " + local.it + " " + local.i + " at " + level.ea_pu_pos[local.i] + " group '" + level.ea_pu_grp[local.i] + "' t=" + level.time )
+}end
+
+//=========================================================================
+// [dbfix] ambience: the disc's own loops (converter 0.7.6 eapack.ambience). Each AmbienceTrigger volume names
+// one; the loop of the volume a player walked into last plays levelwide (the original's zones come in pairs
+// across a doorway or gate: which one you cross last decides). coop_ambience 0 / coop_ambienceVol apply.
+//=========================================================================
+ea_am_in local.k local.p:{
+	local.d = local.p.origin - level.ea_am_pos[local.k]
+	local.dz = local.d[2]
+	if( local.dz < 0 ){ local.dz = 0 - local.dz }
+	if( local.dz > 480 ){ end 0 }
+	if( level.ea_am_shape[local.k] == 1 ){
+		local.d[2] = 0
+		if( ( vector_length local.d ) < level.ea_am_r[local.k] ){ end 1 }
+		end 0
+	}
+	local.cs = cos level.ea_am_yaw[local.k]
+	local.sn = sin level.ea_am_yaw[local.k]
+	local.lx = local.d[0] * local.cs + local.d[1] * local.sn
+	local.ly = local.d[1] * local.cs - local.d[0] * local.sn
+	if( local.lx < 0 ){ local.lx = 0 - local.lx }
+	if( local.ly < 0 ){ local.ly = 0 - local.ly }
+	if( local.lx < level.ea_am_hx[local.k] && local.ly < level.ea_am_hy[local.k] ){ end 1 }
+}end 0
+
+ea_ambience:{
+	if( level.ea_am_n == NIL || level.ea_am_n < 1 ){ end }
+	local.ent = spawn script_model
+	local.ent model "fx/dummy.tik"
+	local.ent notsolid
+	if( level.ea_start != NIL ){ local.ent.origin = level.ea_start }
+	//the zone nearest the start plays first
+	local.zone = 1
+	local.bd = 0
+	for( local.k = 1; local.k <= level.ea_am_n; local.k++ ){
+		local.was[local.k] = 0
+		if( level.ea_start == NIL ){ continue }
+		local.d = vector_length( level.ea_am_pos[local.k] - level.ea_start )
+		if( local.k == 1 || local.d < local.bd ){
+			local.zone = local.k
+			local.bd = local.d
+		}
+	}
+	local.cur = ""
+	local.curVol = 0
+	while( 1 ){
+		local.p = waitthread ea_anyplayer
+		if( local.p != NULL ){
+			for( local.k = 1; local.k <= level.ea_am_n; local.k++ ){
+				local.in = waitthread ea_am_in local.k local.p
+				if( local.in == 1 && local.was[local.k] != 1 ){ local.zone = local.k }
+				local.was[local.k] = local.in
+			}
+			local.ent.origin = local.p.origin
+		}
+		local.want = level.ea_am_alias[local.zone]
+		local.vol = 0.5
+		local.on = getcvar "coop_ambience"
+		if( local.on != "" && int( local.on ) != 1 ){ local.vol = 0 }
+		local.cv = getcvar "coop_ambienceVol"
+		if( local.vol > 0 && local.cv != "" ){ local.vol = float( local.cv ) }
+		if( local.want != local.cur || local.vol != local.curVol ){
+			local.ent stoploopsound
+			if( local.vol > 0 ){ local.ent loopsound local.want local.vol "levelwide" }
+			println( "^~^~^ EAAMB " + level.ea_am_name[local.zone] + " " + local.want + " vol " + local.vol )
+			local.cur = local.want
+			local.curVol = local.vol
+		}
+		wait 1
+	}
 }end
 
 ea_props:{
@@ -930,11 +1514,23 @@ ea_blockers:{
 		if( level.ea_pr_sob[local.i] != "InvisibleCollision3x3x0" ){ continue }
 		local.b = spawn script_object origin level.ea_pr_pos[local.i]
 		local.b.angles = ( 0 level.ea_pr_yaw[local.i] 0 )
-		local.b setsize ( -72 -72 0 ) ( 72 72 160 )
-		local.b solid
+		//[dbfix] a thin slab across the doorway (the record is a 3 m plane, not a cube: the cube filled the cellar
+		//stairs), and OFF until the original sends it Activate (the leader's speech) - it stood solid from map
+		//load, so nobody could go in to start the speech that removes it
+		local.b setsize ( -8 -72 0 ) ( 8 72 144 )
+		local.b notsolid
 		local.b hide
 		level.ea_prBlock[local.i] = local.b
-		println( "^~^~^ EABLOCK on " + level.ea_pr_name[local.i] + " at " + local.b.origin )
+		println( "^~^~^ EABLOCK ready " + level.ea_pr_name[local.i] + " at " + local.b.origin )
+	}
+}end
+
+//a blocker the original forgets to lift (a speech that never ends) cannot seal a room for good
+ea_block_failsafe local.i:{
+	wait 90
+	if( level.ea_prBlock[local.i] != NIL && level.ea_prBlock[local.i] != NULL ){
+		level.ea_prBlock[local.i] notsolid
+		println( "^~^~^ EABLOCK off (time) " + level.ea_pr_name[local.i] )
 	}
 }end
 
@@ -984,39 +1580,155 @@ ea_pr_hit local.i:{
 	}
 }end
 
+//dev log: where the gunner stands 10 s after he took the gun
+ea_mg_chk local.k local.e:{
+	wait 10
+	if( local.e == NULL || !( isalive local.e ) ){
+		println( "^~^~^ EASET mg " + local.k + " gunner dead within 10 s" )
+		end
+	}
+	println( "^~^~^ EASET mg " + local.k + " gunner " + int( vector_length( local.e.origin - self.origin ) ) + "u from the gun at " + local.e.origin + " gun " + self.origin )
+}end
+
 ea_mgs:{
 	for( local.i = 1; local.i <= level.ea_mg_n; local.i++ ){
 		local.tn = "ea_mg" + local.i
 		local.gun = spawn "models/statweapons/mg42_gun.tik" targetname local.tn
 		if( local.gun == NULL ){ continue }
-		local.p = trace ( level.ea_mg_pos[local.i] + ( 0 0 24 ) ) ( level.ea_mg_pos[local.i] - ( 0 0 200 ) ) 1
-		local.gun.origin = local.p + ( 0 0 34 )
+		//the floor under the original's MMG point; a trace that ran its whole length found none (the point sits in
+		//or over geometry): the gun then stays at the original point itself
+		local.mp = level.ea_mg_pos[local.i]
+		local.fl = NIL
+		local.p = trace ( local.mp + ( 0 0 24 ) ) ( local.mp - ( 0 0 120 ) ) 1
+		if( local.p[2] > local.mp[2] - 118 && local.p[2] < local.mp[2] + 20 ){ local.fl = local.p }
 		local.y = level.ea_mg_yaw[local.i]
+		//the gunner's floor spot: where the engine's own gunner placement puts him (62u behind the gun)
+		local.sp = local.mp - ( ( angles_toforward ( 0 local.y 0 ) ) * 62 )
+		local.q = trace ( local.sp + ( 0 0 40 ) ) ( local.sp - ( 0 0 140 ) ) 1
+		local.gun.ea_spot = local.q
+		local.gun.ea_spotOk = 1
+		if( local.q[2] < local.sp[2] - 138 || local.q[2] > local.sp[2] + 38 ){ local.gun.ea_spotOk = 0 }
+		//height: the original's point is the mount's foot (a sandbag top or the floor). The gun sits at the highest
+		//of point + 10, the gunner's floor + 58 (the stock nest height) and 6 over the solid top at the point
+		local.gz = local.mp[2] + 10
+		if( local.gun.ea_spotOk == 1 && local.q[2] + 58 > local.gz ){ local.gz = local.q[2] + 58 }
+		local.dz = "none"
+		if( local.fl != NIL ){
+			local.dz = int( local.mp[2] - local.fl[2] )
+			if( local.fl[2] + 6 > local.gz ){ local.gz = local.fl[2] + 6 }
+		}
+		local.gun.origin = ( local.mp[0] local.mp[1] local.gz )
 		local.gun.angles = ( 0 local.y 0 )
 		local.neg = 0 - 45
 		local.gun pitchCaps ( local.neg 45 0 )
 		local.gun startyaw local.y
 		level.ea_mgGun[local.i] = local.gun
+		println( "^~^~^ EASET mg " + local.i + " gun at " + local.gun.origin + " point " + local.mp + " floor dz " + local.dz + " spot " + local.q + " ok " + local.gun.ea_spotOk )
 	}
-	//a German who comes within 200u of a free gun takes it (the original's squads use their MMG points)
 	while( 1 ){
 		for( local.k = 1; local.k <= level.ea_mg_n; local.k++ ){
 			local.g = level.ea_mgGun[local.k]
 			if( local.g == NIL || local.g == NULL || local.g.flags["ea_manned"] == 1 ){ continue }
-			local.arr = level.coop_actorArray["german"]
-			if( local.arr == NIL ){ continue }
-			for( local.j = 1; local.j <= local.arr.size; local.j++ ){
-				local.e = local.arr[local.j]
-				if( local.e == NULL || local.e == NIL || !( isalive local.e ) ){ continue }
-				if( local.e.flags["ea_mg"] == 1 ){ continue }
-				if( vector_length( local.g.origin - local.e.origin ) > 220 ){ continue }
+			//[0.7.20] any of the level's own actors (the mod's registry), not only Germans: the record orders an allied
+			//squad onto the church gun
+			if( level.ea_actN == NIL ){ continue }
+			local.c = local.g.ea_caller
+			if( local.c != NIL && local.c != NULL && !( isalive local.c ) ){ local.c = NULL }
+			if( local.c == NIL ){ local.c = NULL }
+			if( local.c == NULL ){
+				//who takes this gun: the nearest free man of the gun's own squad (level.ea_mg_sq: the squad whose first
+				//objective the level places at this MMG point). A gun with no such squad stays unmanned, as placed
+				local.bd = 4000
+				local.be = NULL
+				if( level.ea_mg_sq == NIL ){ continue }
+				local.gs = level.ea_mg_sq[local.k]
+				if( local.gs == NIL || local.gs == "" ){ continue }
+				//[0.7.20] the record orders the squad onto the gun from a given objective on (level.ea_mg_obj)
+				if( level.ea_mg_obj != NIL && level.ea_mg_obj[local.k] > 1 ){
+					local.on = level.ea_soOn[local.gs]
+					if( local.on == NIL ){ continue }
+					if( level.ea_so_num[local.on] < level.ea_mg_obj[local.k] ){ continue }
+				}
+				for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+					local.e = level.ea_actE[local.j]
+					if( local.e == NULL || local.e == NIL || !( isalive local.e ) ){ continue }
+					if( local.e.flags["ea_mg"] == 1 || local.e.flags["ea_mgGo"] == 1 ){ continue }
+					if( local.e.flags["ea_mgNo"] == local.k && level.time < local.e.flags["ea_mgNoT"] ){ continue }
+					local.si = local.e.flags["ea_sp"]
+					if( local.si == NIL || level.ea_sp_sq[local.si] != local.gs ){ continue }
+					local.d = vector_length( local.g.origin - local.e.origin )
+					if( local.d < local.bd ){
+						local.bd = local.d
+						local.be = local.e
+					}
+				}
+				//no floor behind the gun (a window gun): only a man already beside it takes it
+				if( local.g.ea_spotOk != 1 && local.bd > 64 ){ local.be = NULL }
+				if( local.be == NULL ){ continue }
+				local.be.flags["ea_mgGo"] = 1
+				local.g.ea_caller = local.be
+				local.g.ea_callT = level.time
+				local.g.ea_callD = 99999
+				local.c = local.be
+				if( local.g.ea_spotOk == 1 ){
+					local.be runto local.g.ea_spot
+					local.be.leash = 96
+				}
+				local.who = "?"
+				if( local.be.flags["ea_sp"] != NIL ){ local.who = level.ea_sp_name[local.be.flags["ea_sp"]] }
+				println( "^~^~^ EASET mg " + local.k + " calls " + local.who + " from " + int( local.bd ) + "u to " + local.g.ea_spot )
+			}
+			local.e = local.c
+				local.e forceactivate
+			local.d = local.e.origin - local.g.ea_spot
+			local.dz = local.d[2]
+			if( local.dz < 0 ){ local.dz = 0 - local.dz }
+			local.d[2] = 0
+			if( local.g.ea_spotOk != 1 || ( vector_length local.d < 72 && local.dz < 60 ) ){
+				//seated: the stock gunner recipe (global/mg42_active.scr); the engine holds him behind the gun
+				if( local.g.ea_spotOk == 1 ){
+					local.e.origin = local.g.ea_spot
+					local.e.angles = ( 0 level.ea_mg_yaw[local.k] 0 )
+				}
 				local.g.flags["ea_manned"] = 1
 				local.e.flags["ea_mg"] = 1
 				local.e targetname ( "ea_mg" + local.k + "_gunner" )
 				local.e gun "MG42"
 				local.g thread global/mg42_active.scr::mg42
-				println( "^~^~^ EASET mg " + local.k + " manned" )
-				break
+				local.who = "?"
+				if( local.e.flags["ea_sp"] != NIL ){ local.who = level.ea_sp_name[local.e.flags["ea_sp"]] }
+				println( "^~^~^ EASET mg " + local.k + " manned by " + local.who + " at " + local.e.origin )
+				if( level.ea_dev == 1 ){ local.g thread ea_mg_chk local.k local.e }
+				continue
+			}
+			//progress: each 40u nearer restarts his 12 s
+			if( vector_length local.d < local.g.ea_callD - 40 ){
+				local.g.ea_callD = vector_length local.d
+				local.g.ea_callT = level.time
+			}
+			if( level.time - local.g.ea_callT > 12 ){
+				//[0.7.20] stalled short of the gun (stock pathing stops at the nest): a man who got within 320u and whom no
+				//player can see takes his place at the gun. Otherwise he goes back to his squad and may be called again
+				//after 20 s (was: never again)
+				local.seen = 0
+				local.pn = waitthread ea_pn
+				for( local.n = 1; local.n <= local.pn; local.n++ ){
+					local.p = waitthread ea_pl local.n
+					if( local.p == NULL ){ continue }
+					if( local.p cansee local.e 360 6000 ){ local.seen = 1 }
+				}
+				if( vector_length local.d < 320 && local.seen == 0 ){
+					println( "^~^~^ EASET mg " + local.k + " caller placed at the gun unseen from " + int( vector_length local.d ) + "u" )
+					local.e.origin = local.g.ea_spot
+					local.g.ea_callT = level.time
+				}else{
+					local.e.flags["ea_mgGo"] = 0
+					local.e.flags["ea_mgNo"] = local.k
+					local.e.flags["ea_mgNoT"] = level.time + 20
+					local.e.leash = 384
+					local.g.ea_caller = NULL
+					println( "^~^~^ EASET mg " + local.k + " release: caller still " + int( vector_length local.d ) + "u from the spot at " + local.e.origin + " seen " + local.seen )
+				}
 			}
 		}
 		wait 2
@@ -1031,24 +1743,56 @@ ea_tanks:{
 	for( local.i = 1; local.i <= level.ea_tk_n; local.i++ ){
 		local.t = spawn models/vehicles/PanzerIV_w_base.tik
 		if( local.t == NULL ){ continue }
-		local.t.origin = level.ea_tk_pos[local.i]
+		//the engine re-seats a tank on its tracks in its second frame and its origin ends 75u ahead of where it was
+		//set (measured on all three: the first build's tanks sat 75u off the record point, one in a rubble wall).
+		//Set it 75u back so it settles ON the original's point.
+		local.t.origin = level.ea_tk_pos[local.i] - ( ( angles_toforward ( 0 level.ea_tk_yaw[local.i] 0 ) ) * 75 )
 		local.t.angles = ( 0 level.ea_tk_yaw[local.i] 0 )
+		if( level.ea_tmode == "13" ){ println( "^~^~^ EATP " + local.i + " set " + local.t.origin ) }
 		local.t droptofloor		//seated on the ground under it (a still showed one hovering)
+		if( level.ea_tmode == "13" ){ println( "^~^~^ EATP " + local.i + " dropped " + local.t.origin ); local.t thread ea_tankwatch local.i }
 		level.ea_tk[local.i] = local.t
+		local.t thread ea_tankseat local.i
 		local.t thread ea_tank_life local.i
 	}
+}end
+
+//once the engine has re-seated the tank, put it on the record point again: set a second time it stays there and
+//fits the ground under that point (tank 2 came down off the ruin wall it first seated on: z -422 to -448, record -442)
+ea_tankseat local.i:{
+	wait 0.2
+	if( self ){ self.origin = level.ea_tk_pos[local.i] }
+}end
+
+ea_tankwatch local.i:{
+	waitframe
+	println( "^~^~^ EATP " + local.i + " frame1 " + self.origin + " ang " + self.angles )
+	waitframe
+	println( "^~^~^ EATP " + local.i + " frame2 " + self.origin )
+	wait 0.5
+	println( "^~^~^ EATP " + local.i + " half " + self.origin )
+	wait 3
+	println( "^~^~^ EATP " + local.i + " 3s " + self.origin + " ang " + self.angles )
+	println( "^~^~^ EATP " + local.i + " reset2f " + self.origin + " ang " + self.angles )
+	wait 2
+	println( "^~^~^ EATP " + local.i + " reset2s " + self.origin + " ang " + self.angles )
 }end
 
 ea_tank_life local.i:{
 	waitframe
 	//idle until a player comes within reach (the original's Panzers sit at their placements until met)
-	if( getcvar "coop_eanotanks" == "1" ){ end }
-	local.p = waitthread ea_near self.origin 3000
+	if( level.ea_dev == 1 && getcvar "coop_eanotanks" == "1" ){ end }
+	if( level.ea_tmode != "14" ){ local.p = waitthread ea_near self.origin 3000 }
 	println( "^~^~^ EASET tank " + local.i + " wakes" )
 	//our own wreck swap below: the stock TankExplodeOnDeath reads a collision brush a script-spawned tank has
 	//not got and names every turret "_damaged_turret" (Script Errors with three tanks)
 	self.death_thread = local
-	self.health = 1200
+	//the disc's own figures: RUS1 Panzer IV behaviour sheet in the level file, hitPointThreshold 700, and the
+	//M1 Bazooka's projectile sheet, Damage 550: two rockets destroy a Panzer. The stock rocket lands 200 a hit,
+	//so 700 is carried in that scale (700 * 200 / 550 = 255): the same two rockets. (The stock thinker would
+	//roll 400/800/1200 when health_set is not set.)
+	self.health = 255
+	self.health_set = 1
 	self thread global/vehicles_thinkers.scr::enemy_tank_think 0 panzer_winter
 	//its first leg if the original gives it one with no trigger of its own
 	for( local.k = 1; local.k <= level.ea_so_n; local.k++ ){
@@ -1075,11 +1819,43 @@ ea_tank_life local.i:{
 		local.m = level.ea_tk_msg[local.i]
 		thread ea_send local.g local.m
 	}
-	//the Panzer objective's own text for the first kills ("x of 3"); the objective completes through its counter
-	if( level.ea_tanksDead < level.ea_tk_n && level.ea_text["MO_TankNext"] != NIL ){
-		waitthread coop_mod/feed.scr::feed_all 1 ( "eatank" + local.i ) level.ea_text["MO_TankNext"]
+	//the Panzer objective's own counter text on every kill, the last one included ("Tank 3 of 3 Destroyed")
+	//the original shows its "Tank x of y Destroyed" template here (seen in play: "Tank 1 of 3 Destroyed")
+	if( level.ea_tanksDead <= level.ea_tk_n ){
+		local.tx = level.ea_text["MO_Tank_1of3_Destroyed"]
+		if( local.tx != NIL ){
+			local.tx = waitthread ea_fmt local.tx level.ea_tanksDead level.ea_tk_n
+		}else if( level.ea_tanksDead < level.ea_tk_n ){
+			local.tx = level.ea_text["MO_TankNext"]
+		}
+		if( local.tx != NIL ){
+			println( "^~^~^ EATANKTXT " + local.tx )
+			waitthread coop_mod/feed.scr::feed_all 1 ( "eatank" + local.i ) local.tx
+		}
 	}
 }end
+
+//fills a disc text template: the first number goes where the template has its 1 marker, the second at its 2
+ea_fmt local.t local.a local.b:{
+	local.o = ""
+	local.n = local.t.size
+	local.j = 0
+	while( local.j < local.n ){
+		local.c = local.t[local.j]
+		local.d = ""
+		if( local.j + 1 < local.n ){ local.d = local.t[ ( local.j + 1 ) ] }
+		if( local.c == "%" && local.d == "1" ){
+			local.o = local.o + local.a
+			local.j = local.j + 2
+		}else if( local.c == "%" && local.d == "2" ){
+			local.o = local.o + local.b
+			local.j = local.j + 2
+		}else{
+			local.o = local.o + local.c
+			local.j++
+		}
+	}
+}end local.o
 
 //the winter Panzer's own destroyed models (vehicles_thinkers' panzer_winter pair) where the tank died
 ea_tank_wreck local.org local.ang:{
@@ -1107,14 +1883,17 @@ ea_tank_drive local.i local.num:{
 	local.path = $(local.tn)
 	if( local.path == NULL || local.path == NIL ){ end }
 	println( "^~^~^ EATANK " + local.i + " drives leg " + local.num )
-	local.t.driving = 1
+	local.t.ea_legBusy = 1
 	waitthread ea_tank_pivot local.t local.path
 	if( local.t == NULL || !( isalive local.t ) ){ end }
+	//driving is set only once the drive is on: the stock stun code calls modifydrive on a tank marked driving
+	local.t.driving = 1
 	local.t drive local.path 160 40 200 256
 	local.t waittill drive
 	if( local.t != NULL && ( isalive local.t ) ){
 		local.t stop
 		local.t.driving = 0
+		local.t.ea_legBusy = 0
 		println( "^~^~^ EATANK " + local.i + " reached leg " + local.num + " at " + local.t.origin )
 		level.ea_tkLeg[local.i] = local.num
 		//the drive event of this leg must not end the next one: a breath before it starts
@@ -1288,6 +2067,12 @@ ea_boom local.org local.big:{
 	if( local.big == 1 ){ local.m = "models/fx/fx_tank_explosion.tik" }
 	local.fx = spawn script_model model local.m origin ( local.org + ( 0 0 32 ) )
 	local.fx anim start
+	//[dbfix] the blast is heard (it was silent)
+	if( local.big == 1 ){
+		local.fx playsound ( "explode_building_large" + ( ( randomint 2 ) + 1 ) )
+	}else{
+		local.fx playsound ( "explode_building_small" + ( ( randomint 2 ) + 1 ) )
+	}
 	local.dmg = 150
 	if( level.ea_selftest == 1 ){ local.dmg = 1 }
 	radiusdamage ( local.org + ( 0 0 32 ) ) local.dmg 256
@@ -1330,13 +2115,23 @@ ea_selftest:{
 	println( "^~^~^ EATEST start" )
 	local.need = int( getcvar "coop_eatestPlayers" )
 	if( local.need < 1 ){ local.need = 1 }
-	while( $player.size < local.need ){ wait 1 }
+	while( level.ea_ghost == NIL && $player.size < local.need ){ wait 1 }
+	local.step = 8
+	if( level.ea_ghost != NIL ){ local.step = 4 }
 	wait 10
 	local.t0 = level.time
-	while( level.ea_ended != 1 && level.time - local.t0 < 1500 ){
+	local.drain = 0
+	local.tmax = 1500
+	if( level.ea_ghost != NIL && getcvar "coop_eatestDrain" == "1" ){
+		local.drain = 1
+		local.tmax = 3000
+	}
+	while( ( level.ea_ended != 1 || local.drain == 1 ) && level.time - local.t0 < local.tmax ){
 		//the test team cannot die (an SP death ends the walk at the mission-failed card)
-		for( local.n = 1; local.n <= $player.size; local.n++ ){
-			if( $player[local.n] != NULL ){ $player[local.n] nodamage }
+		local.pn = waitthread ea_pn
+		for( local.n = 1; local.n <= local.pn; local.n++ ){
+			local.q = waitthread ea_pl local.n
+			if( level.ea_ghost == NIL && local.q != NULL ){ local.q nodamage }
 		}
 		local.p = waitthread ea_anyplayer
 		if( local.p == NULL ){
@@ -1344,7 +2139,7 @@ ea_selftest:{
 			continue
 		}
 		local.best = 0
-		local.bd = 0
+		local.bd = 0; local.br = 0
 		for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
 			if( level.ea_loDone[local.i] == 1 || level.ea_trig_pos[local.i] == NIL ){ continue }
 			local.ok = 0
@@ -1364,9 +2159,27 @@ ea_selftest:{
 			}
 			if( level.ea_noFloor[local.i] == 1 ){ continue }
 			local.d = vector_length( level.ea_trig_pos[local.i] - local.p.origin )
-			if( local.best == 0 || local.d < local.bd ){
+			local.reach = 0
+			if( level.ea_lo_fire[local.i] == "enter" ){
+				local.reach = level.ea_lo_hx[local.i]
+				if( level.ea_lo_hy[local.i] > local.reach ){ local.reach = level.ea_lo_hy[local.i] }
+				if( level.ea_lo_shape[local.i] == 1 ){ local.reach = level.ea_lo_r[local.i] }
+				local.d = local.d - local.reach
+				if( local.d < 0 ){ local.d = 0 }
+			}
+			if( local.best == 0 || local.d < local.bd || ( local.d == local.bd && local.reach > local.br ) ){
 				local.best = local.i
 				local.bd = local.d
+				local.br = local.reach
+			}
+		}
+		//coop_eatestF1..F3: triggers the stand-in visits first
+		for( local.k = 1; local.k <= 3; local.k++ ){
+			local.f = int( getcvar ( "coop_eatestF" + local.k ) )
+			if( local.f > 0 && local.f <= level.ea_lo_n && level.ea_loDone[local.f] != 1 && level.ea_loFirst[local.f] != 1 ){
+				level.ea_loFirst[local.f] = 1
+				local.best = local.f
+				break
 			}
 		}
 		for( local.k = 1; local.k <= level.ea_tk_n; local.k++ ){
@@ -1383,11 +2196,13 @@ ea_selftest:{
 			//the original waits for kills here (counter-attack waves, reinforcements): the test team fights -
 			//every German within 2500u of the players is killed, as a player would
 			println( "^~^~^ EATEST no armed trigger left; fighting" )
+			if( local.drain == 1 && level.ea_ended == 1 ){ break }
 			//stand where the latest scene plays (the church defence), so the walk's camera sees the fight
-			if( level.ea_lastGagPos != NIL && level.ea_testAtGag != level.ea_lastGagPos ){
+			if( level.ea_ghost == NIL && level.ea_lastGagPos != NIL && level.ea_testAtGag != level.ea_lastGagPos ){
 				level.ea_testAtGag = level.ea_lastGagPos
-				for( local.n = 1; local.n <= $player.size; local.n++ ){
-					local.q = $player[local.n]
+				local.pn = waitthread ea_pn
+				for( local.n = 1; local.n <= local.pn; local.n++ ){
+					local.q = waitthread ea_pl local.n
 					if( ( waitthread ea_live local.q ) == 1 ){ local.q.origin = level.ea_lastGagPos + ( ( local.n * 40 ) 0 40 ) }
 				}
 			}
@@ -1406,15 +2221,135 @@ ea_selftest:{
 			wait 5
 			continue
 		}
+		if( level.ea_ghost != NIL && getcvar "coop_eatestDrain" == "1" ){ waitthread ea_drain 150 }
 		println( "^~^~^ EATEST go " + local.best + " " + level.ea_lo_name[local.best] )
-		for( local.n = 1; local.n <= $player.size; local.n++ ){
-			local.q = $player[local.n]
+		local.pn = waitthread ea_pn
+		for( local.n = 1; local.n <= local.pn; local.n++ ){
+			local.q = waitthread ea_pl local.n
 			if( ( waitthread ea_live local.q ) == 1 ){ local.q.origin = level.ea_trig_pos[local.best] + ( ( local.n * 32 ) 0 40 ) }
 		}
-		wait 8
+		wait local.step
 	}
+	if( level.ea_ghost != NIL ){ waitthread ea_census }
 	println( "^~^~^ EATEST end objDone=" + level.ea_objDone + " ended=" + level.ea_ended )
 	println( "^~^~^ FLTEST end (ea)" )
+}end
+
+//[dbfix] coop_eatest 10 (dedicated server, no client): the squad at the start, the cellar both ways, then the walk
+ea_watch:{
+	while( 1 ){
+		wait 1
+		local.arr = level.coop_actorArray["german"]
+		if( local.arr == NIL ){ continue }
+		for( local.j = 1; local.j <= local.arr.size; local.j++ ){
+			local.e = local.arr[local.j]
+			if( local.e == NULL || local.e == NIL || !( isalive local.e ) ){ continue }
+			local.en = "none"
+			local.eo = "-"
+			if( local.e.enemy != NIL && local.e.enemy != NULL ){
+				local.en = local.e.enemy.entnum
+				local.eo = local.e.enemy.origin
+			}
+			local.src = local.e.flags["coop_ee0src"]
+			if( local.src == NIL ){ local.src = "-" }
+			local.ws = local.e.flags["coop_waveSrc"]
+			if( local.ws == NIL ){ local.ws = "-" }
+			println( "^~^~^ EAW " + local.e.entnum + " at " + local.e.origin + " think " + local.e.thinkstate + " mdr " + local.e.movedoneradius + " leash " + local.e.leash + " ee " + local.e.enableEnemy + " src " + local.src + " wave " + local.ws + " enemy " + local.en + " " + local.eo )
+		}
+	}
+}end
+
+ea_ghosttest:{
+	println( "^~^~^ EAGHOST start at " + level.ea_ghost.origin )
+	wait 12
+	local.c = 0
+	if( level.ea_actN != NIL ){
+		for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+			local.e = level.ea_actE[local.j]
+			if( local.e == NULL || local.e == NIL ){ continue }
+			if( local.e.team == "german" ){ continue }
+			if( vector_length( local.e.origin - level.ea_ghost.origin ) < 600 ){ local.c++ }
+		}
+	}
+	println( "^~^~^ EAGHOST Russians within 600u of the start: " + local.c )
+	//the cellar (mode 11 only): the men placed in it are ordered out to the road, then back in to the leader's
+	//place (an opening sealed from one side only shows as one of the two failing)
+	local.in = NIL
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		if( level.ea_sp_chr[local.i] == "PartisanLeader" ){ local.in = level.ea_sp_pos[local.i] }
+	}
+	local.out = ( -4130 -300 -480 )		//the road outside the cellar house
+	if( local.in != NIL && level.ea_tmode == "11" ){
+		local.n = 0
+		for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+			local.e = level.ea_actE[local.j]
+			if( local.e == NULL || local.e == NIL ){ continue }
+			if( vector_length( local.e.origin - local.in ) > 500 ){ continue }
+			local.n++
+			local.m[local.n] = local.e
+			local.e nodamage
+			local.e thread ea_ghostrun local.out ( "out" + local.j ) 0
+		}
+		wait 40
+		//back in: the stand-in player goes down into the cellar, the men (who joined him on the road) must follow
+		level.ea_ghost.origin = local.in + ( 0 0 8 )
+		for( local.j = 1; local.j <= local.n; local.j++ ){
+			if( local.m[local.j] != NULL && isalive local.m[local.j] ){ local.m[local.j] thread ea_ally_squad 1 }
+		}
+		wait 40
+		for( local.j = 1; local.j <= local.n; local.j++ ){
+			if( local.m[local.j] != NULL && isalive local.m[local.j] ){
+				local.d = vector_length( local.m[local.j].origin - local.in )
+				local.r = "FAILED"
+				if( local.d < 400 ){ local.r = "arrived" }
+				println( "^~^~^ EACELLAR in" + local.j + " " + local.r + " at " + local.m[local.j].origin + " dist " + local.d )
+			}
+		}
+	}
+	if( level.ea_tmode == "11" ){ end }
+	thread ea_selftest
+}end
+
+ea_ghostrun local.to local.tag local.rm:{
+	self.leash = 100000
+	self notify friendlythink_stop
+	self.friendtype = -1
+	if( level.ea_dev == 1 && getcvar "coop_eaprobe" == "1" && local.rm != 1 ){
+		local.g[1] = ( -3500 -500 -656 )
+		local.g[2] = ( -3500 -340 -656 )
+		local.g[3] = ( -3600 -400 -656 )
+		local.g[4] = ( -3700 -380 -650 )
+		local.g[5] = ( -3740 -380 -610 )
+		local.g[6] = ( -3820 -380 -530 )
+		local.g[7] = ( -3920 -400 -507 )
+		local.g[8] = ( -4130 -300 -512 )
+		for( local.i = 1; local.i <= 8; local.i++ ){
+			self runto local.g[local.i]
+			wait 7
+			println( "^~^~^ EAPROBE " + local.i + " goal " + local.g[local.i] + " at " + self.origin )
+		}
+		end
+	}
+	self runto local.to
+	local.d0 = vector_length( self.origin - local.to )
+	println( "^~^~^ EACELLAR " + local.tag + " from " + self.origin + " to " + local.to + " dist " + local.d0 )
+	local.best = local.d0
+	for( local.t = 0; local.t < 58; local.t += 2 ){
+		wait 2
+		if( self == NULL ){ end }
+		local.d = vector_length( self.origin - local.to )
+		if( local.d < local.best ){ local.best = local.d }
+		if( local.d < 150 ){ break }
+		if( local.t % 10 == 0 ){
+			println( "^~^~^ EACELLAR " + local.tag + " t=" + local.t + " at " + self.origin + " dist " + local.d )
+			self runto local.to
+		}
+	}
+	local.r = "FAILED"
+	if( local.best < 150 ){ local.r = "arrived" }
+	if( local.best >= 150 && local.best < local.d0 * 0.4 ){ local.r = "under way (time up)" }
+	println( "^~^~^ EACELLAR " + local.tag + " " + local.r + " closest " + local.best + " of " + local.d0 )
+	if( local.rm == 1 ){ self remove }
 }end
 
 //AI audit face-off (coop_eatest 8): one German and one Russian group spawned in view of each other, players parked
@@ -1492,7 +2427,7 @@ ea_tanktest:{
 	println( "^~^~^ EATANKTEST start" )
 	//the mission chains Panzer 3's legs itself (the original gives legs 2-4 no trigger): start leg 1 if the mission
 	//has not, then follow the tank until it has reached its last leg; a leg that does not end in 90 s is STUCK
-	if( local.t.driving != 1 && level.ea_tkLeg[local.k] == NIL ){ thread ea_tank_drive local.k 1 }
+	if( local.t.ea_legBusy != 1 && level.ea_tkLeg[local.k] == NIL ){ thread ea_tank_drive local.k 1 }
 	wait 1
 	local.t0 = level.time
 	local.legT = level.time
@@ -1505,7 +2440,7 @@ ea_tanktest:{
 			local.legT = level.time
 		}
 		//a leg the original starts from a trigger (leg 2): the test plays that trigger once the tank stands idle
-		if( local.t.driving != 1 && level.time - local.legT > 4 && local.leg < 4 && local.kick != local.leg ){
+		if( local.t.ea_legBusy != 1 && level.time - local.legT > 4 && local.leg < 4 && local.kick != local.leg ){
 			local.kick = local.leg
 			println( "^~^~^ EATANKTEST starts leg " + ( local.leg + 1 ) )
 			thread ea_tank_drive local.k ( local.leg + 1 )
@@ -1570,3 +2505,245 @@ ea_trigmarks:{
 	println( "^~^~^ EATRIGMARK end" )
 }end
 
+//1 when some object, scene, spawn point or tank sends group local.g a message that arms (anything but Deactivate)
+ea_grp_armable local.g:{
+	for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
+		if( level.ea_lo_send[local.i] == "Deactivate" ){ continue }
+		for( local.k = 1; local.k <= level.ea_lo_tn[local.i]; local.k++ ){
+			if( level.ea_lo_t[ ( local.i + "_" + local.k ) ] == local.g ){ end 1 }
+		}
+	}
+	if( ( waitthread ea_gag_sends local.g ) == 1 ){ end 1 }
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		for( local.k = 1; local.k <= level.ea_sp_dn[local.i]; local.k++ ){
+			if( level.ea_sp_d[ ( local.i + "_" + local.k ) ] == local.g ){ end 1 }
+		}
+	}
+	for( local.i = 1; local.i <= level.ea_tk_n; local.i++ ){
+		for( local.k = 1; local.k <= level.ea_tk_tn[local.i]; local.k++ ){
+			if( level.ea_tk_t[ ( local.i + "_" + local.k ) ] == local.g ){ end 1 }
+		}
+	}
+}end 0
+
+//=========================================================================
+// SPAWN CENSUS (dev only, end of the dedicated walk): the stand-in goes back to the start (out of sight of every
+// point), every man of both sides is killed as he appears until each running point has made its whole count, then
+// one line per point
+//=========================================================================
+ea_census:{
+	println( "^~^~^ EACENSUS start" )
+	level.ea_ghost.origin = level.ea_start
+	local.left = waitthread ea_drain 300
+	wait 40
+	local.left = waitthread ea_drain 120
+	local.made = 0
+	local.tot = 0
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		local.made = local.made + level.ea_spMade[local.i]
+		local.tot = local.tot + level.ea_sp_cnt[local.i]
+		println( "^~^~^ EACENSUS " + local.i + " " + level.ea_sp_name[local.i] + " grp=" + level.ea_sp_grp[local.i] + " team=" + level.ea_sp_team[local.i] + " made=" + level.ea_spMade[local.i] + " cnt=" + level.ea_sp_cnt[local.i] + " cap=" + level.ea_sp_alive[local.i] + " state=" + level.ea_spState[local.i] + " off=" + level.ea_spOff[local.i] )
+	}
+	println( "^~^~^ EACENSUS end made=" + local.made + " of=" + local.tot + " left=" + local.left )
+}end
+
+//=========================================================================
+// BAZOOKA TEST (dev only, coop_eatest 12, needs a client): the player is stood in sight of each Panzer in turn with a
+// bazooka and fires it himself (the client's own attack button); the tank's health is logged after every round
+//=========================================================================
+//coop_eatest 13 (coop_dev only): does damage reach a script-spawned Panzer, and do traces meet its hull
+ea_tankprobe:{
+	wait 6
+	local.t = level.ea_tk[1]
+	local.o = local.t.origin
+	println( "^~^~^ EATP raw health " + local.t.health + " at " + local.o )
+	local.h = trace ( local.o + ( 600 0 60 ) ) ( local.o + ( -600 0 60 ) ) 0
+	println( "^~^~^ EATP raw trace x hit " + local.h )
+	local.h = trace ( local.o + ( 0 600 60 ) ) ( local.o + ( 0 -600 60 ) ) 0
+	println( "^~^~^ EATP raw trace y hit " + local.h )
+	local.t.health = 1200
+	local.t damage $world 280 $world local.o ( 0 0 0 ) ( 0 0 0 ) 0 0 16 0
+	waitframe
+	println( "^~^~^ EATP raw after rocket 280 health " + local.t.health )
+	local.t damage $world 100 $world local.o ( 0 0 0 ) ( 0 0 0 ) 0 0 9 0
+	waitframe
+	println( "^~^~^ EATP raw after explosion 100 health " + local.t.health )
+	local.t.death_thread = local
+	local.t.health = 1200
+	local.t thread global/vehicles_thinkers.scr::enemy_tank_think 1 panzer_winter
+	wait 1
+	println( "^~^~^ EATP think health " + local.t.health )
+	local.t damage $world 280 $world local.o ( 0 0 0 ) ( 0 0 0 ) 0 0 16 0
+	waitframe
+	println( "^~^~^ EATP think after rocket 280 health " + local.t.health )
+	local.h = trace ( local.o + ( 600 0 60 ) ) ( local.o + ( -600 0 60 ) ) 0
+	println( "^~^~^ EATP think trace x hit " + local.h )
+	local.t immune bash
+	local.t damage $world 280 $world local.o ( 0 0 0 ) ( 0 0 0 ) 0 0 16 0
+	waitframe
+	println( "^~^~^ EATP immune-bash after rocket 280 health " + local.t.health )
+}end
+
+ea_bazookatest:{
+	waitthread coop_mod/replace.scr::waitForPlayer
+	wait 8
+	local.p = waitthread ea_anyplayer
+	//the client may still be on the spawn screen: wait up to 3 minutes for a live player
+	for( local.w = 0; local.w < 180 && local.p == NULL; local.w++ ){
+		wait 1
+		local.p = waitthread ea_anyplayer
+	}
+	if( local.p == NULL ){
+		println( "^~^~^ EABAZ end tanksDead=none (no live player)" )
+		end
+	}
+	local.p nodamage
+	println( "^~^~^ EABAZ start tanks=" + level.ea_tk_n )
+	for( local.k = 1; local.k <= level.ea_tk_n; local.k++ ){
+		local.t = level.ea_tk[local.k]
+		if( local.t == NIL || local.t == NULL ){ continue }
+		if( !( isalive local.t ) ){ continue }
+		local.shots = 0
+		local.dead = 0
+		local.a0 = 0
+		while( local.shots < 14 && local.dead == 0 ){
+			//a place 600u from the tank with a clear line to it (the tank may have driven on since the last round)
+			local.ok = 0
+			//the round leaves below and beside the eye: the lane must be clear for a 40u box, not a line
+			for( local.r = 0; local.r < 3 && local.ok != 1; local.r++ ){
+				local.dist = 360 + ( local.r * 220 )
+				for( local.a = 0; local.a < 360; local.a += 20 ){
+					local.at = local.t.origin + ( ( angles_toforward ( 0 ( local.a + local.a0 ) 0 ) ) * local.dist )
+					local.g = trace ( local.at + ( 0 0 200 ) ) ( local.at - ( 0 0 400 ) ) 1
+					if( ( sighttrace ( local.g + ( 0 0 70 ) ) ( local.t.origin + ( 0 0 70 ) ) 1 ( -20 -20 -20 ) ( 20 20 20 ) ) == 1 ){
+						local.ok = 1
+						break
+					}
+				}
+			}
+			if( local.ok != 1 ){
+				println( "^~^~^ EABAZ tank " + local.k + " no clear place to fire from" )
+				break
+			}
+			if( vector_length( local.p.origin - local.g ) > 200 ){ local.p.origin = local.g + ( 0 0 8 ) }
+			if( local.shots == 0 ){
+				wait 5
+				//the level's own pickup, dropped at his feet (ea_pu_spawn's recipe): "give" left him with the SMG in hand
+				local.e = spawn models/weapons/bazooka.tik origin ( local.p.origin + ( 0 0 8 ) )
+				wait 2
+				local.p ammo heavy 20
+				local.p use weapons/bazooka.tik
+				local.p stufftext "useweaponclass heavy"
+				wait 3
+				println( "^~^~^ EABAZ tank " + local.k + " health " + local.t.health + " before the first round" )
+			}
+			local.hp0 = local.t.health
+			if( local.shots > 0 ){ local.p ammo heavy 4 }
+			local.ang = vector_toangles ( ( local.t.origin + ( 0 0 70 ) ) - ( local.p.origin + ( 0 0 82 ) ) )
+			local.p.viewangles = local.ang
+			wait 0.4
+			local.p stufftext "+attackprimary"
+			wait 0.3
+			local.p stufftext "-attackprimary"
+			local.shots++
+			wait 3.6
+			if( local.t == NULL || !( isalive local.t ) ){
+				local.dead = 1
+				println( "^~^~^ EABAZ tank " + local.k + " destroyed by round " + local.shots )
+			}else{
+				println( "^~^~^ EABAZ tank " + local.k + " round " + local.shots + " health " + local.t.health + " from " + local.p.origin + " tank " + local.t.origin )
+				//a round that took nothing off: the next one is fired from another side
+				if( local.t.health == local.hp0 ){ local.a0 += 100 }
+			}
+		}
+		//dev test only: a tank the fired rounds did not finish is finished with the same rocket damage from script, so
+		//the kill text and the objective are still exercised (the log says which kills were the test's own)
+		if( local.dead == 0 && local.t != NULL && ( isalive local.t ) ){
+			println( "^~^~^ EABAZ tank " + local.k + " finished by the test from health " + local.t.health + " (fired rounds stopped landing)" )
+			for( local.f = 0; local.f < 8 && local.t != NULL && ( isalive local.t ); local.f++ ){
+				local.t damage local.p 200 local.p local.t.origin ( 0 0 0 ) ( 0 0 0 ) 0 0 16 0
+				wait 1
+			}
+		}
+		wait 3
+	}
+	wait 4
+	for( local.i = 1; local.i <= level.ea_ob_n; local.i++ ){
+		println( "^~^~^ EABAZ objective " + level.ea_ob_name[local.i] + " state " + level.ea_obState[local.i] )
+	}
+	println( "^~^~^ EABAZ end tanksDead=" + level.ea_tanksDead )
+}end
+
+//coop_eatest 14 (coop_dev only, no client needed): each Panzer in turn takes rocket damage from script until it is
+//destroyed, to exercise the kill text and the objective without relying on aimed rounds
+ea_tankkilltest:{
+	wait 20
+	for( local.k = 1; local.k <= level.ea_tk_n; local.k++ ){
+		local.t = level.ea_tk[local.k]
+		if( local.t == NIL || local.t == NULL ){ continue }
+		println( "^~^~^ EAKILL tank " + local.k + " health " + local.t.health )
+		for( local.f = 0; local.f < 10 && local.t != NULL && ( isalive local.t ); local.f++ ){
+			local.t damage $world 200 $world local.t.origin ( 0 0 0 ) ( 0 0 0 ) 0 0 16 0
+			wait 1
+		}
+		println( "^~^~^ EAKILL tank " + local.k + " hits " + local.f + " tanksDead=" + level.ea_tanksDead )
+		wait 4
+	}
+	for( local.i = 1; local.i <= level.ea_ob_n; local.i++ ){
+		println( "^~^~^ EAKILL objective " + level.ea_ob_name[local.i] + " state " + level.ea_obState[local.i] )
+	}
+	println( "^~^~^ EAKILL end tanksDead=" + level.ea_tanksDead )
+}end
+
+//every man of both sides is killed as he appears until no running spawn point has men left to make (or local.max s)
+ea_drain local.max:{
+	local.t0 = level.time
+	local.left = 1
+	while( local.left > 0 && level.time - local.t0 < local.max ){
+		local.left = 0
+		for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+			if( level.ea_spState[local.i] == 1 && level.ea_spOff[local.i] != 1 && level.ea_sp_team[local.i] != "allies" ){
+				local.left = local.left + level.ea_sp_cnt[local.i] - level.ea_spMade[local.i]
+			}
+		}
+		if( local.left <= 0 ){ break }
+		if( level.ea_actN != NIL ){
+			for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+				local.e = level.ea_actE[local.j]
+				if( local.e == NULL || local.e == NIL ){ continue }
+				if( !( isalive local.e ) ){ continue }
+				if( local.e.team != "german" ){ continue }
+				local.e takedamage
+				local.e damage $world 50000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 0 0 0
+			}
+		}
+		wait 3
+	}
+	if( local.left > 0 ){ println( "^~^~^ EADRAIN gave up with " + local.left + " left after " + local.max ) }
+}end local.left
+
+//dev probe: what every German thinks and whom he is after (finding who orders an unreachable run)
+ea_pathprobe:{
+	wait 80
+	while( 1 ){
+		if( level.ea_actN != NIL ){
+			for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+				local.e = level.ea_actE[local.j]
+				if( local.e == NULL || local.e == NIL ){ continue }
+				if( !( isalive local.e ) ){ continue }
+				if( local.e.team != "german" ){ continue }
+				local.en = "none"
+				if( local.e.enemy != NULL && local.e.enemy != NIL ){ local.en = local.e.enemy.entnum + "@" + local.e.enemy.origin }
+				local.x = ""
+				if( local.e.flags["coop_role"] != NIL ){ local.x = local.x + " role=" + local.e.flags["coop_role"] }
+				if( local.e.flags["coop_ee0src"] != NIL ){ local.x = local.x + " src=" + local.e.flags["coop_ee0src"] }
+				if( local.e.flags["coop_waveSrc"] != NIL ){ local.x = local.x + " ws=" + local.e.flags["coop_waveSrc"] }
+				if( local.e.coop_lastKnown != NIL ){ local.x = local.x + " lk=" + local.e.coop_lastKnown }
+				if( local.e.flags["coop_assault"] != NIL ){ local.x = local.x + " assault" }
+				if( local.e.flags["coop_reinfSquad"] != NIL ){ local.x = local.x + " rsq" }
+				println( "^~^~^ EAPP " + local.e.entnum + " sp=" + local.e.flags["ea_sp"] + " at " + local.e.origin + " think=" + local.e.thinkstate + " enemy=" + local.en + local.x )
+			}
+		}
+		wait 5
+	}
+}end
