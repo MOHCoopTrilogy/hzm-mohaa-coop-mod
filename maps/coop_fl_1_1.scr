@@ -11,6 +11,9 @@
 main:{
 	level.coop_aaMap = 1
 	waitthread maps/coop_fl_1_1_data.scr::init		//converter output, single frame, no waits
+	//[flfix2 user 2026-11-12] "Keep officer off for now": no coop officer / enemy-wave system on this mission (the
+	//existing per-map opt-out, as m6l2a and coop_ea_1_11 use)
+	level.coop_noOfficerWaves = 1
 	waitthread coop_mod/main.scr::main		//coop framework (reads level.fl_start via spawnlocations::coop_fl_1_1)
 	//[flfix2 bug-11060] no weather theme: the original has no rain here (trace: no change of fog, sky or light
 	//anywhere on the level). Was: level.coop_weatherTheme = "rain"
@@ -269,6 +272,9 @@ fl_spawn_axis local.i:{
 	if( local.e == NULL ){ end }
 	level.fl_axisEnt[local.i] = local.e
 	if( level.fl_axis_ambush[local.i] == 1 ){ local.e thread fl_playdead local.i }
+	if( level.fl_axis_cls[local.i] == "TransHangout_SoldierTalker1" || level.fl_axis_cls[local.i] == "TransHangout_SoldierListener1" ){
+		if( level.fl_axis_state[local.i] == "idle" ){ local.e thread fl_talker local.i }
+	}
 	local.bark = waitthread fl_bark_key level.fl_axis_cls[local.i]
 	if( local.bark != "" ){ local.e thread fl_bark local.bark }
 	if( level.fl_axis_path[local.i] != NIL ){ local.e thread fl_pathbeat level.fl_axis_path[local.i] }
@@ -288,6 +294,27 @@ fl_spawn_axis local.i:{
 //[flpolish] Frontline's shouters (classes Soldier_Say*): one German line each, shouted a moment after he appears.
 //The lines are unsubtitled samples of the level's script bank (the converter's "bark_*" cues); no subtitle, as on
 //the disc.
+//[flfix2 bug-11094] TRACE_germans.md (trigger 266): the talker and the listener only play idle animations - their "talk"
+//has no sound - and notice the player 155 ticks after they appear (then combat). Their own idle; AI off until then
+//(the fl_playdead recipe). A shot at either wakes him at once.
+fl_talker local.i:{
+	self exec global/disable_ai.scr		//their own idle plays (no stock talking clip on the German model)
+	local.t0 = level.time
+	local.hp = self.health
+	println( "^~^~^ FLTALK " + level.fl_axis_cls[local.i] + " axis " + local.i + " talking at " + self.origin )
+	while( self != NULL && ( isalive self ) ){
+		if( self.health < local.hp ){ break }
+		if( level.time - local.t0 >= 2.583 ){
+			local.p = waitthread fl_near_player self.origin
+			if( local.p != NULL && ( vector_length ( local.p.origin - self.origin ) ) < 2500 && ( sighttrace ( self.origin + ( 0 0 64 ) ) ( local.p.origin + ( 0 0 64 ) ) 1 ) ){ break }
+		}
+		wait 0.1
+	}
+	if( self == NULL || !( isalive self ) ){ end }
+	self exec global/enable_ai.scr
+	println( "^~^~^ FLTALK axis " + local.i + " notices at +" + ( level.time - local.t0 ) )
+}end
+
 fl_bark_key local.cls:{
 	local.k = ""
 	if( local.cls == "Soldier_SayPlanesAbove" ){ local.k = "bark_planes" }
@@ -489,7 +516,7 @@ fl_grp_start local.g local.t:{
 	}
 	println( "^~^~^ FLSET area " + local.g + " active count=" + local.cnt + " trigger=" + local.t )		//[flfix2]
 	if( level.fl_obj_grp != NIL && local.g == level.fl_obj_grp["JeepBody_1_1"] ){ thread fl_jeep_run }
-	if( level.fl_tank_grp != NIL && local.g == level.fl_tank_grp ){ thread fl_tank_drive }
+	if( level.fl_tank_grp != NIL && local.g == level.fl_tank_grp ){ thread fl_tank_trace }
 	if( level.fl_door_grp != NIL && local.g == level.fl_door_grp ){ thread fl_door_open }
 }end
 
@@ -1550,7 +1577,17 @@ fl_door_open:{
 fl_tank_hit:{
 	if( level.fl_tank == NIL || level.fl_tank == NULL || level.fl_tankDead == 1 ){ end }
 	level.fl_tankDead = 1
-	level.fl_tank model "models/vehicles/Panzer_destroyed_lowpoly_base.tik"
+	if( level.fl_tank.classname == "VehicleTank" ){
+		//[bug-11094] the trace tank is a VehicleTank: put the wreck in its place
+		local.wr = spawn script_model model "models/vehicles/Panzer_destroyed_lowpoly_base.tik" origin level.fl_tank.origin
+		local.wr.angles = level.fl_tank.angles
+		local.wr solid
+		local.old = level.fl_tank
+		level.fl_tank = local.wr
+		if( level.fl_tankGun != NIL && level.fl_tankGun != NULL ){ level.fl_tankGun remove }
+		local.old remove
+	}
+	else{ level.fl_tank model "models/vehicles/Panzer_destroyed_lowpoly_base.tik" }
 	local.fx = spawn script_model model "models/fx/fx_tank_explosion.tik" origin ( level.fl_tank.origin + ( 0 0 48 ) )
 	local.fx anim start
 	level.fl_tank playsound explo_large
@@ -1558,6 +1595,144 @@ fl_tank_hit:{
 	level.fl_blastO = level.fl_tank.origin
 	radiusdamage ( level.fl_tank.origin + ( 0 0 48 ) ) 300 400
 	println( "^~^~^ FLSET tank destroyed" )
+}end
+
+//=========================================================================
+// [flfix2 bug-11094] THE PANZER, built to the emulator trace (TRACE_panzer.md, triggers 251 / 256, 60 ticks = 1 s):
+// the trigger creates the tank about 40 m up the road at disc (1372,466) = ours (1330,686); +5 it drives a short arc
+// (1372,466) -> (1431,490) -> (1547,435), about 3.9 m, and halts at +239; the turret tracks from +173; the cannon
+// fires at +216 (still rolling), +251 and +407; from +449 the hull MG fires bursts every 12-18 ticks while a player
+// is in range. No line from the tank or its triggers. Stock pieces: the VehicleTank models/vehicles/panzer_tank_europe
+// (cannon = turret slot 0, aimed with setAimTarget and fired with "anim fire": global/autotank.scr's recipe) and a
+// hidden MG42 turret on the hull (the fl_jeep_gens recipe). Out of view on creation (spawn rule).
+//=========================================================================
+fl_tank_trace:{
+	if( level.fl_tank != NIL ){ end }
+	local.p0 = ( 1330 686 -143 )
+	local.p1 = ( 1389 710 -143 )
+	local.p2 = ( 1505 655 -143 )
+	local.w = 0
+	local.seen = waitthread fl_seen local.p0
+	while( local.seen == 1 && local.w < 90 ){
+		wait 0.5
+		local.w = local.w + 0.5
+		local.seen = waitthread fl_seen local.p0
+	}
+	local.t = spawn "models/vehicles/panzer_tank_europe.tik" targetname "fl_panzer"
+	if( local.t == NULL ){ println( "^~^~^ FLPZ tank did not spawn" ); end }
+	local.t.origin = waitthread fl_ground local.p0
+	local.a0 = vector_toangles ( local.p1 - local.p0 )
+	local.t.angles = ( 0 local.a0[1] 0 )
+	local.t immune bullet
+	local.t immune fast_bullet
+	local.t immune bash
+	level.fl_tank = local.t
+	local.gun = local.t QueryTurretSlotEntity 0
+	level.fl_tankGun = local.gun
+	local.t0 = level.time
+	println( "^~^~^ FLPZ tank created at " + local.t.origin + " (waited " + local.w + " s out of view) gun=" + ( local.gun != NULL ) )
+	local.t thread fl_tank_fire local.t0 local.gun
+	//+5 .. +239: the arc at an even pace (192u in 3.9 s)
+	while( level.time < local.t0 + 0.083 ){ waitframe }
+	local.t loopsound coop_fltank_move
+	local.l1 = vector_length ( local.p1 - local.p0 )
+	local.l2 = vector_length ( local.p2 - local.p1 )
+	local.T = 3.9
+	while( level.fl_tankDead != 1 && local.t != NULL ){
+		local.f = ( level.time - local.t0 - 0.083 ) / local.T
+		if( local.f > 1 ){ local.f = 1 }
+		local.s = local.f * ( local.l1 + local.l2 )
+		if( local.s < local.l1 ){
+			local.q = local.p0 + ( vector_scale ( local.p1 - local.p0 ) ( local.s / local.l1 ) )
+			local.y = ( vector_toangles ( local.p1 - local.p0 ) )[1]
+		}
+		else{
+			local.q = local.p1 + ( vector_scale ( local.p2 - local.p1 ) ( ( local.s - local.l1 ) / local.l2 ) )
+			local.y = ( vector_toangles ( local.p2 - local.p1 ) )[1]
+		}
+		local.t.origin = waitthread fl_ground local.q
+		local.t.angles = ( 0 local.y 0 )
+		if( local.f >= 1 ){ break }
+		waitframe
+	}
+	if( local.t != NULL ){ local.t stoploopsound }
+	println( "^~^~^ FLPZ tank halts at +" + ( level.time - local.t0 ) + " at " + local.t.origin + " after " + ( local.l1 + local.l2 ) + "u" )
+}end
+
+fl_ground local.q:{
+	local.g = trace ( local.q + ( 0 0 60 ) ) ( local.q - ( 0 0 200 ) ) 1
+	if( local.g[2] > local.q[2] - 60 && local.g[2] < local.q[2] + 60 ){ local.q = ( local.q[0] local.q[1] local.g[2] ) }
+}end local.q
+
+//the nearest living player (NULL when none)
+fl_near_player local.org:{
+	local.best = NULL
+	local.bd = 99999
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( ( waitthread fl_live local.p ) != 1 ){ continue }
+		local.d = vector_length ( local.p.origin - local.org )
+		if( local.d < local.bd ){
+			local.best = local.p
+			local.bd = local.d
+		}
+	}
+}end local.best
+
+fl_tank_fire local.t0 local.gun:{
+	local.t = self
+	//+173: the turret starts tracking
+	while( level.time < local.t0 + 2.883 ){ waitframe }
+	if( local.t == NULL || level.fl_tankDead == 1 ){ end }
+	local.tg = waitthread fl_near_player local.t.origin
+	if( local.gun != NULL && local.tg != NULL ){ local.gun setAimTarget local.tg }
+	println( "^~^~^ FLPZ turret tracks at +" + ( level.time - local.t0 ) )
+	local.shot[1] = 3.6
+	local.shot[2] = 4.183
+	local.shot[3] = 6.783
+	for( local.k = 1; local.k <= 3; local.k++ ){
+		while( level.time < local.t0 + local.shot[local.k] ){
+			if( local.gun != NULL ){
+				local.tg2 = waitthread fl_near_player local.t.origin
+				if( local.tg2 != NULL && local.tg2 != local.tg ){
+					local.tg = local.tg2
+					local.gun setAimTarget local.tg
+				}
+			}
+			waitframe
+		}
+		if( local.t == NULL || level.fl_tankDead == 1 ){ end }
+		if( local.gun != NULL ){ local.gun anim fire }
+		println( "^~^~^ FLPZ cannon " + local.k + " at +" + ( level.time - local.t0 ) )
+	}
+	//+449: the hull MG, bursts every 12-18 ticks while a player is in range
+	while( level.time < local.t0 + 7.483 ){ waitframe }
+	if( local.t == NULL || level.fl_tankDead == 1 ){ end }
+	local.mg = spawn "models/statweapons/mg42_gun.tik"
+	local.mg notsolid
+	local.mg hide
+	local.neg = 0 - 45
+	local.mg pitchCaps ( local.neg 45 0 )
+	local.mg maxyawoffset 60
+	local.mg firedelay 0.1
+	local.n = 0
+	while( local.t != NULL && level.fl_tankDead != 1 ){
+		local.fw = angles_toforward local.t.angles
+		local.mg.origin = local.t.origin + ( vector_scale local.fw 96 ) + ( 0 0 62 )
+		local.mg.angles = local.t.angles
+		local.mg startyaw local.t.angles[1]
+		local.tg = waitthread fl_near_player local.t.origin
+		if( local.tg != NULL && vector_length ( local.tg.origin - local.t.origin ) < 2160 && ( sighttrace local.mg.origin ( local.tg.origin + ( 0 0 48 ) ) 1 ) ){
+			local.mg setaimtarget local.tg
+			local.mg startfiring
+			wait 0.12
+			local.mg stopfiring
+			local.n++
+			if( local.n == 1 ){ println( "^~^~^ FLPZ hull MG first burst at +" + ( level.time - local.t0 ) ) }
+		}
+		wait ( 0.2 + ( randomfloat 0.1 ) )
+	}
+	if( local.mg != NULL ){ local.mg remove }
 }end
 
 //[flpolish] Frontline's TankVehicle drives its named path (StartOnPath; .bpd section 0) when its group wakes:
@@ -1716,7 +1891,8 @@ fl_mgs:{
 		println( "^~^~^ FLSET mg " + local.i + " at " + local.gun.origin + " yaw " + local.y )
 	}
 	thread fl_mg_man
-	thread fl_mg_runners
+	//[flfix2 bug-11094] TRACE_mg_ambush_end.md: nobody ran to guns 2 and 5 in 24 s with the player in their trigger;
+	//the runners (fl_mg_runners, bug-11024) were a reading of the class logic, not seen in the original
 }end
 
 //[flfix2 bug-11024] "guns 2, 4, 5, 6 never manned". The disc has nest gunners (SoldierA_MachineGunNest) at gun 1 only;
@@ -1788,6 +1964,26 @@ fl_mg_runner local.k local.pt:{
 	}
 }end
 
+//[bug-11094] the nest gunner walks to the waypoint nearest his gun (MMGPoint), at most 4 s, before he takes it
+fl_mg_walk local.e local.g:{
+	if( level.fl_mmg == NIL ){ end }
+	local.pt = NIL
+	local.bd = 150
+	for( local.p = 1; local.p <= level.fl_list_n["MMGPoint"]; local.p++ ){
+		local.d = level.fl_mmg[local.p] - local.g.origin
+		local.d = vector_length ( local.d[0] local.d[1] 0 )
+		if( local.d < local.bd ){
+			local.pt = level.fl_mmg[local.p]
+			local.bd = local.d
+		}
+	}
+	if( local.pt == NIL ){ end }
+	local.t0 = level.time
+	local.e walkto local.pt
+	while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 4 && ( vector_length ( local.e.origin - local.pt ) ) > 24 ){ wait 0.1 }
+	if( local.e != NULL ){ println( "^~^~^ FLSET mg nest gunner at the waypoint after " + ( level.time - local.t0 ) + " s, " + ( vector_length ( local.e.origin - local.pt ) ) + "u off" ) }
+}end
+
 //a German nest gunner (SoldierA_MachineGunNest) takes the nearest free gun within 200u once he exists
 fl_mg_man:{
 	local.left = 1
@@ -1798,12 +1994,22 @@ fl_mg_man:{
 			local.e = level.fl_axisEnt[local.i]
 			if( local.e == NIL ){ local.left = 1; continue }
 			if( local.e == NULL || !( isalive local.e ) ){ level.fl_axisMg[local.i] = 1; continue }
+			//[flfix2 bug-11094] TRACE_mg_ambush_end.md: of the nest team (recs 33 gunner, 34 feeder, 35 lead) only the
+			//gunner moves: he walks to the gun's waypoint (MMGPoint 415) within about 4 s; the other two hold their marks
+			if( level.fl_axis_rec != NIL && level.fl_axis_rec[local.i] != NIL && level.fl_axis_rec[local.i] != 33 ){
+				level.fl_axisMg[local.i] = 1
+				local.e.leash = 32
+				local.e.fixedleash = 1
+				println( "^~^~^ FLSET mg nest rec " + level.fl_axis_rec[local.i] + " holds his mark" )
+				continue
+			}
 			for( local.k = 1; local.k <= level.fl_mg_n; local.k++ ){
 				local.g = level.fl_mgGun[local.k]
 				if( local.g == NIL || local.g == NULL || local.g.flags["fl_manned"] == 1 ){ continue }
 				if( vector_length( local.g.origin - local.e.origin ) > 200 ){ continue }
 				local.g.flags["fl_manned"] = 1
 				level.fl_axisMg[local.i] = 1
+				waitthread fl_mg_walk local.e local.g
 				local.e targetname ( "fl_mg" + local.k + "_gunner" )
 				local.e gun "MG42"
 				local.g thread global/mg42_active.scr::mg42
@@ -1817,8 +2023,11 @@ fl_mg_man:{
 }end
 
 //Panzer IV parked in the town (Frontline: StartHierObjByID TankVehicle; the P-47s rocket it)
+//[flfix2 bug-11094] TRACE_panzer.md: the original creates the tank when its trigger fires (fl_tank_trace); this
+//parked one stays only for a conversion without the tank's group
 fl_tank:{
 	if( level.fl_pos["TankVehicle"] == NIL ){ end }
+	if( level.fl_tank_grp != NIL ){ end }
 	level.fl_tank = spawn script_model model "models/static/vehicle_panzer_iv_europe.tik" origin level.fl_pos["TankVehicle"]
 	if( level.fl_tank_yaw != NIL ){ level.fl_tank.angles = ( 0 level.fl_tank_yaw 0 ) }
 	waitthread fl_seat level.fl_tank
@@ -2146,14 +2355,14 @@ fl_jeep_blast local.j local.mi local.drv local.pas local.gun:{
 			//stays with the body to its track end. The disc animations have no asset mapping: stock thrown poses.
 			local.drv thread fl_jeep_thrown "driver" 1.1 1 local.j "death_mortar_high"
 			local.pas thread fl_jeep_thrown "passenger" 1.9 ( 0 - 1 ) local.j "death_mortar_twist"
-			if( local.gun != NIL && local.gun != NULL ){
-				//[flfix2 bug-11077] he goes down into the tub on the blast tick (trace: 6505 at the blast, still on the
-				//body); before, he stayed upright at the gun through the tumble
+				if( local.gun != NIL && local.gun != NULL ){
+				//[flfix2 user 2026-11-12, approved deviation] the gunner is thrown off on the blast too and goes down
+				//(the coop DBNO drop, coop_dbno_collapse); he lies beside the wreck once it comes to rest (fl_jeep_wounded)
 				local.gun waitthread global/loopanim.scr::LoopAnimStop
-				local.gun.flags["fl_seat"] = level.fl_gunDown
-				local.gun thread global/loopanim.scr::LoopAnim level.fl_gunAnim
+				local.gun anim coop_dbno_collapse
+				local.gun thread fl_jeep_thrown_out ( 0 - 1 )
 			}
-			println( "^~^~^ FLJEEP crew: driver and passenger thrown out, gunner hit and slumped in the wreck" )
+			println( "^~^~^ FLJEEP crew: all three thrown out, the gunner downed (DBNO pose)" )
 		}
 		local.gun thread fl_jeep_wounded local.j
 		thread fl_jeep_30cal
@@ -2358,30 +2567,29 @@ fl_jeep_cover:{
 	self thread global/loopanim.scr::LoopAnim A_22_driver_coveridle
 }end
 
-//the gunner: thrown about with the jeep, then down behind it; stock wounded recipe (e3l1 JeepStuck.scr woundedguy:
-//disable_ai, nodamage, LoopAnim 23A825_InjuredCycle). His line is Frontline's own stream, from the player's disc.
+//[flfix2 user 2026-11-12, approved deviation, replaces the round-14 rear-deck / stand-up stand-in] The user: the
+//gunner is thrown off when the jeep explodes and lies wounded on the ground; his Frontline line plays when a player
+//comes up to the wrecked jeep (the gun record's 6.2 m), then he dies; the .30 cal is the player's from then on.
+//Pose = the coop DBNO downed cycle (coop_dbno_idle, re-issued every 3 s: the allysquad.scr ally_down_anim recipe).
+//He lies behind the wreck's tail, away from the gun's mount side (the player stands west of the gun to use it), and
+//is not solid, so he never blocks the way to the gun.
 fl_jeep_wounded local.j:{
 	if( self == NIL || self == NULL ){ end }
 	while( level.fl_jeepDone != 1 ){ waitframe }
 	waitframe
 	if( self == NULL ){ end }
+	self.flags["fl_off"] = 1
 	self waitthread global/loopanim.scr::LoopAnimStop
-	//[flfix2 bug-11088] TRACE_jeep_wreck.md: from +428 ticks he lies FACE-DOWN over the rear of the wreck, on the back
-	//deck beside the spare tyre, and never moves: disc (6658,-3561,-133.5) = ours (6616,-3341). Animation 6506 has no
-	//asset mapping: the stock face-down dead pose (dead_poses.tik dead_pose2, the fl_playdead recipe), held.
-	//Dev: coop_fljwz = the pose's base height, coop_fljwy = its yaw against the jeep's.
 	local.ja = local.j.angles
-	local.z = 0 - 142
-	if( getcvar "coop_fljwz" != "" ){ local.z = float( getcvar "coop_fljwz" ) }
-	local.yo = 0
-	if( getcvar "coop_fljwy" != "" ){ local.yo = float( getcvar "coop_fljwy" ) }
-	local.rest = ( 6616 ( 0 - 3341 ) local.z )
-	self.origin = local.rest
-	self.angles = ( 0 ( local.ja[1] + local.yo ) 0 )
-	self thread global/loopanim.scr::LoopAnim dead_pose2
-	println( "^~^~^ FLJEEP gunner wounded at " + self.origin + " face-down on the rear deck, yaw " + self.angles[1] )
-	//decoded step 15: a player within the gun record's range (rec 302, 6.2 m): the gun's hint text (274), the gunner's
-	//line (sound 82) and last animation (6507, no asset mapping), then FADEOUT 6.0 s and destroyed at 400 ticks
+	local.o1 = local.j.origin - ( vector_scale ( angles_toforward local.ja ) 150 ) - ( vector_scale ( angles_toleft local.ja ) 24 )
+	self.origin = trace ( local.o1 + ( 0 0 60 ) ) ( local.o1 - ( 0 0 400 ) ) 1
+	self.angles = ( 0 ( local.ja[1] + 150 ) 0 )
+	self notsolid
+	self.flags["fl_down"] = 1
+	self thread fl_jeep_gunner_cycle
+	local.gm = 0
+	if( level.fl_jeep30 != NIL && level.fl_jeep30 != NULL ){ local.gm = vector_length ( self.origin - level.fl_jeep30.origin ) }
+	println( "^~^~^ FLJEEP gunner downed on the ground at " + self.origin + " (" + local.gm + "u from the gun)" )
 	local.gp = self.origin
 	local.gr = 298
 	if( level.fl_mark["jeepgun"] != NIL ){
@@ -2391,39 +2599,24 @@ fl_jeep_wounded local.j:{
 	local.p = waitthread fl_near2d local.gp local.gr
 	if( self == NULL ){ end }
 	println( "^~^~^ FLJEEP player within " + local.gr + " of the gun at " + level.time + ": hint, gunner line" )
-		if( level.fl_text["hint_gun"] != NIL ){ waitthread coop_mod/feed.scr::feed_hint_all "flgun" level.fl_text["hint_gun"] }
+	if( level.fl_text["hint_gun"] != NIL ){ waitthread coop_mod/feed.scr::feed_hint_all "flgun" level.fl_text["hint_gun"] }
 	thread fl_say "mg_hurt" self.origin
-	//[bug-11088] animation 6507: he pushes up off the deck and ends upright at the front of the jeep; his helmet stays
-	//on the rear deck beside the spare tyre, a netted helmet (trace frames wa1, wa2, w8). Stock clips: rifle_pronetocrouch, then the standing idle.
-	self surface us_helmet "+nodraw"
-	local.h = spawn script_model model "models/static/static_us-helmet_private_net_cig.tik" origin ( ( local.rest[0] local.rest[1] ( local.j.origin[2] + 31 ) ) - ( vector_scale ( angles_toforward local.ja ) 24 ) )		//where his head lay, by the tyre; a static helmet (the worn one floats a head-height over its origin)
-	local.h notsolid
-	local.h.angles = ( 0 ( local.ja[1] + 70 ) 0 )
-	self waitthread global/loopanim.scr::LoopAnimStop
-	self anim_noclip rifle_pronetocrouch
-	wait 1.0
-	if( self == NULL ){ end }
-	//on the ground just ahead of the bumper: from behind the wreck only his head shows over the windscreen (trace
-	//frames wa1, wa2); standing in the tub would show his chest
-	local.fp = local.j.origin + ( vector_scale ( angles_toforward local.ja ) 68 ) + ( vector_scale ( angles_toleft local.ja ) 6 )
-	self.origin = trace ( local.fp + ( 0 0 40 ) ) ( local.fp - ( 0 0 120 ) ) 1
-	self.angles = ( 0 local.ja[1] 0 )
-	self thread global/loopanim.scr::LoopAnim idle
-	println( "^~^~^ FLJEEP gunner up at the front " + self.origin + ", helmet left at " + local.h.origin )
-	wait 2.8
-	//[flfix2 round 10] trace: FADEOUT 6.0 s starts 228 ticks (3.8 s) after his line, destroyed 402 ticks later
-	//(the 1.0 + 2.8 s above)
-	if( self == NULL ){ end }
-	println( "^~^~^ FLJEEP gunner fade starts 3.8 s after his line" )
-	local.t0 = level.time
-	while( self != NULL && ( level.time - local.t0 ) < 6.7 ){
-		local.al = 1 - ( ( level.time - local.t0 ) / 6 )
-		if( local.al < 0 ){ local.al = 0 }
-		self alpha local.al
-		wait 0.1
+	local.len = 3
+	if( level.fl_cue_len["mg_hurt"] != NIL ){ local.len = level.fl_cue_len["mg_hurt"] }
+	wait ( local.len + 1.0 )
+	if( self == NULL || !( isalive self ) ){ end }
+	self.flags["fl_down"] = 0
+	self takedamage
+	self.health = 1
+	self damage $world 15000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+	println( "^~^~^ FLJEEP gunner dies " + ( local.len + 1.0 ) + " s after his line began" )
+}end
+
+fl_jeep_gunner_cycle:{
+	while( self != NULL && self.flags["fl_down"] == 1 && ( isalive self ) ){
+		self anim coop_dbno_idle
+		wait 3
 	}
-	if( self != NULL ){ self remove }
-	println( "^~^~^ FLJEEP gunner removed " + ( level.time - local.t0 ) + " s after his line" )
 }end
 
 //the .30 cal is the player's once the jeep has come to rest (stock usable turret models/statweapons/30cal.tik, the
