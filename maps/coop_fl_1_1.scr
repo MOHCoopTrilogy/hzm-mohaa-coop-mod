@@ -172,6 +172,7 @@ fl_props:{
 	if( level.fl_pos["M1_1_ClipBoard"] != NIL ){
 		local.m = spawn script_model model "models/static/exp_crate1a.tik" origin level.fl_pos["M1_1_ClipBoard"]
 		waitthread fl_seat local.m
+		level.fl_clipEnt = local.m
 	}
 	level.fl_cratePos = level.fl_west + ( 40 0 0 )
 	if( level.fl_pos["M1_1_WallExplosion"] != NIL ){
@@ -218,6 +219,9 @@ fl_ai:{
 	//some trigger sends waits for that trigger (fl_trig_wait), the rest - and the interrogation pair - spawn here.
 	if( level.fl_trig_n != NIL ){
 		for( local.t = 1; local.t <= level.fl_trig_n; local.t++ ){
+			//[flfix2 bug-11097] only a START trigger (message 4) holds a group back; clean-up (42), disable (51) and enable
+			//(52) triggers name groups too, and counting them left groups waiting for a start that never comes
+			if( level.fl_trig_code[local.t] != NIL && level.fl_trig_code[local.t] != 4 ){ continue }
 			for( local.j = 1; local.j <= level.fl_trig_nsend[local.t]; local.j++ ){
 				level.fl_grpWait[ level.fl_trig_send[local.t][local.j] ] = 1
 			}
@@ -256,6 +260,7 @@ fl_ai:{
 		local.now++
 		if( local.i % 6 == 0 ){ waitframe }
 	}
+	thread fl_tank_trig256
 	println( "^~^~^ FLAI axis=" + level.fl_axis_n + " allies=" + level.fl_ally_n + " spawned=" + local.now + " waiting=" + local.later )
 	println( "^~^~^ FLSET area 0 active count=" + local.now + " trigger=levelstart" )
 	if( level.fl_trig_n != NIL ){
@@ -446,11 +451,10 @@ fl_spawn_ally local.i:{
 		level.fl_castro = local.e
 		end
 	}
-	if( level.fl_ally_grp[local.i] == 65540 && level.fl_ally_state[local.i] == "idle" ){
-		//[flfix2 bug-11088] rec 103, StartIdle: he stands west of the wreck, rifle up, and stays there (trace: within 50u)
-		local.e.leash = 48
-		local.e.fixedleash = 1
-		println( "^~^~^ FLSQUAD rifleman holds at " + local.e.origin )
+	if( level.fl_ally_grp[local.i] == 65540 ){
+		//[flfix2 bug-11098] TRACE_allies.md replaces the round-14 leash on rec 103: the jeep's squad (recs 64, 65, 103)
+		//fights from its spawn, pushes when the square's Germans are down, then trails the player (fl_ally_trail)
+		local.e thread fl_ally_trail local.i
 		end
 	}
 	local.e thread fl_ally_squad
@@ -463,9 +467,60 @@ fl_trig_wait local.t:{
 	local.p = waitthread fl_near2d level.fl_trig[local.t] local.r
 	println( "^~^~^ FLTRIG " + local.t + " fired by " + local.p.origin + " r=" + local.r )
 	println( "^~^~^ FLSET trig " + local.t + " fired at " + level.time )
+	//[flfix2 bug-11097] the trigger's message decides what it does to its groups (TRIGGERS_fl_1_1.md): 4 start, 42
+	//clean-up (the group is removed at once, no fade), 51 disable spawner, 52 enable. Every trigger used to START its
+	//groups, so the clean-up at disc trigger 66 brought the jeep's squad and the gun wave in instead of removing them
+	local.code = level.fl_trig_code[local.t]
+	if( local.code == NIL ){ local.code = 4 }
 	for( local.j = 1; local.j <= level.fl_trig_nsend[local.t]; local.j++ ){
-		thread fl_grp_start level.fl_trig_send[local.t][local.j] local.t
+		local.g = level.fl_trig_send[local.t][local.j]
+		if( local.code == 4 ){ thread fl_grp_start local.g local.t }
+		if( local.code == 42 ){ thread fl_grp_cleanup local.g local.t }
+		if( local.code == 51 ){ thread fl_grp_disable local.g local.t }
+		if( local.code == 52 ){
+			level.fl_grpOff[local.g] = 0
+			println( "^~^~^ FLGRP enable " + local.g + " by trigger " + local.t )
+		}
 	}
+}end
+
+fl_grp_disable local.g local.t:{
+	if( local.g == 65555 && level.fl_path_jeep_n != NIL ){
+		//[bug-11095] the gun wave: rec 420 (ours 59) ends it once the gun exists; rec 87 (ours 20, 63 m) holds the gun area
+		//in the traced runs that still got the wave, so it is not applied
+		if( local.t == 59 && level.fl_jeep30 != NIL && level.fl_gunWave != 1 ){
+			level.fl_gunWaveOff = 1		//[user 2026-11-13] fl_jeep_wave starts the wave now instead of dropping it
+			println( "^~^~^ FLGRP 65555 trigger 59 (rec 420) passed without the gun: the wave comes now (user rule)" )
+		}
+		else{ println( "^~^~^ FLGRP 65555 disable from trigger " + local.t + " not applied (gun wave)" ) }
+		end
+	}
+	if( level.fl_grpStarted[local.g] == 1 ){ end }
+	level.fl_grpOff[local.g] = 1
+	println( "^~^~^ FLGRP disable " + local.g + " by trigger " + local.t )
+}end
+
+//clean-up (message 42): every living member of the group is deleted on the spot, no fade (TRACE_allies.md, trigger 66)
+fl_grp_cleanup local.g local.t:{
+	level.fl_grpOff[local.g] = 1
+	local.n = 0
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		if( level.fl_axis_grp[local.i] != local.g ){ continue }
+		local.e = level.fl_axisEnt[local.i]
+		if( local.e != NIL && local.e != NULL && ( isalive local.e ) ){
+			local.e remove
+			local.n++
+		}
+	}
+	for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){
+		if( level.fl_ally_grp[local.i] != local.g ){ continue }
+		local.e = level.fl_allyE[local.i]
+		if( local.e != NIL && local.e != NULL && ( isalive local.e ) ){
+			local.e remove
+			local.n++
+		}
+	}
+	println( "^~^~^ FLGRP clean-up " + local.g + " by trigger " + local.t + ": " + local.n + " removed" )
 }end
 
 //a living player in the game (coop: on a team, not spectating; .dmteam is a Script Error in single player)
@@ -494,15 +549,13 @@ fl_grp_start local.g local.t:{
 	//[flfix2 bug-11088] TRACE_jeep_wreck.md: group 65555 (id 19, the Allies of recs 104-106 and the Germans with them)
 	//comes 2 s after a player mounts the jeep's .30 cal (fl_jeep_wave). The two big msg-51 triggers that also hold id
 	//19 near the square (ours 20 and 59, recs 87 and 420) did not fire it in any traced run, so they wait for the gun
-	if( local.g == 65555 && level.fl_path_jeep_n != NIL && level.fl_gunWave != 1 && ( local.t == 20 || local.t == 59 ) ){
-		//[bug-11095] both send "disable spawner" (51) to the wave (TRIGGERS_fl_1_1.md recs 87 / 420). Rec 87 is 63 m wide
-		//and the player is inside it at the gun in the traced runs that still got the wave, so only 420 (22 m, out in
-		//the square: walking on past the gun) ends it here; the gun's own leave slot is fl_jeep_wave's walk-away test
-		if( local.t == 59 && level.fl_jeep30 != NIL ){
-			level.fl_gunWaveOff = 1
-			println( "^~^~^ FLGRP 65555 disabled by trigger 59 (rec 420): the wave comes only from the gun" )
-		}
-		else{ println( "^~^~^ FLGRP 65555 from trigger " + local.t + " held for the gun" ) }
+	if( level.fl_grpOff[local.g] == 1 ){
+		println( "^~^~^ FLGRP start " + local.g + " by trigger " + local.t + " refused: disabled or cleaned up" )
+		end
+	}
+	if( local.g == 65555 && level.fl_path_jeep_n != NIL && level.fl_gunWave != 1 ){
+		//[bug-11095] the wave comes only from the gun (fl_jeep_wave)
+		println( "^~^~^ FLGRP 65555 from trigger " + local.t + " held for the gun" )
 		end
 	}
 	level.fl_grpStarted[local.g] = 1
@@ -528,11 +581,34 @@ fl_grp_start local.g local.t:{
 }end
 
 //[flfix2 bug-11084] records 69 and 70: 267 ticks (4.45 s) on the bomber's clock, then out of view (user rule)
+//[flfix2 bug-11099] TRACE_allies.md: the two are StartByIdDeathAmbush spawners started by the DEATH of the shouter
+//Soldier_SayGetOutOfTheOpen (rec 215), whom bomb A kills (fl_bombA_kill); on the trace clock that is +267
 fl_amb_late local.i:{
-	while( level.fl_sp_t0["sp_p47bomb_building1_1"] == NIL ){ wait 0.1 }
-	while( level.time < level.fl_sp_t0["sp_p47bomb_building1_1"] + 4.45 ){ waitframe }
-	println( "^~^~^ FLAMB rec " + level.fl_axis_rec[local.i] + " axis " + local.i + " due at +" + ( level.time - level.fl_sp_t0["sp_p47bomb_building1_1"] ) )
+	local.s = NIL
+	for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+		if( level.fl_axis_rec[local.k] == 215 ){ local.s = local.k }
+	}
+	if( local.s == NIL ){ end }
+	while( level.fl_axisEnt[local.s] == NIL ){ wait 0.25 }
+	local.e = level.fl_axisEnt[local.s]
+	if( local.e != NULL && ( isalive local.e ) ){ local.e waittill death }
+	local.c = 0
+	if( level.fl_sp_t0["sp_p47bomb_building1_1"] != NIL ){ local.c = level.time - level.fl_sp_t0["sp_p47bomb_building1_1"] }
+	println( "^~^~^ FLAMB rec " + level.fl_axis_rec[local.i] + " axis " + local.i + " on the death of rec 215 at bomber +" + local.c )
 	thread fl_spawn_hidden "axis" local.i
+}end
+
+//[bug-11099] bomb A kills the shouter of rec 215 (TRACE_allies.md: he dies on the bomb's tick)
+fl_bombA_kill local.o:{
+	for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+		if( level.fl_axis_rec[local.k] != 215 ){ continue }
+		local.e = level.fl_axisEnt[local.k]
+		if( local.e == NIL || local.e == NULL || !( isalive local.e ) ){ continue }
+		if( vector_length ( local.e.origin - local.o ) > 600 ){ continue }
+		local.e takedamage
+		local.e damage $world 15000 $world local.o ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+		println( "^~^~^ FLAMB bomb A kills rec 215 at " + local.e.origin )
+	}
 }end
 
 //never pop in where a player can see it (user rule): wait until no living player has the spot in view
@@ -567,6 +643,48 @@ fl_seen local.org:{
 		if( ( sighttrace local.eye local.c 1 ) == 1 ){ end 1 }
 	}
 }end 0
+
+//[flfix2 bug-11098] TRACE_allies.md, the jeep's squad (group 65540): 1. they fight near their spawn and do not advance
+//while a German of their area lives; 2. when the last is down they run to where he fell (the trace: 1200u at once, at
+//run speed) and hold; 3. then they trail the player: idle until he is ~20 m (920u) past them, then run to a spot
+//~17 m (820u) behind him on his side, and stop - they never lead; 4. trigger 66 (clean-up) removes them, no fade.
+fl_ally_trail local.i:{
+	local.e = self
+	local.g = level.fl_ally_grp[local.i]
+	println( "^~^~^ FLSQUAD trail ally " + local.i + " holds at " + local.e.origin )
+	while( local.e != NULL && ( isalive local.e ) ){
+		local.alive = 0
+		for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+			if( level.fl_axis_grp[local.k] != local.g ){ continue }
+			local.a = level.fl_axisEnt[local.k]
+			if( local.a == NIL ){ local.alive = 1; continue }
+			if( local.a != NULL && ( isalive local.a ) ){ local.alive = 1 }
+		}
+		if( local.alive == 0 ){ break }
+		wait 0.5
+	}
+	if( local.e == NULL || !( isalive local.e ) ){ end }
+	local.pt = level.fl_grpLastDeath[local.g]
+	if( local.pt != NIL ){
+		println( "^~^~^ FLSQUAD trail ally " + local.i + " pushes to " + local.pt )
+		local.e runto local.pt
+		local.t0 = level.time
+		while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 12 && ( vector_length ( local.e.origin - local.pt ) ) > 80 ){ wait 0.25 }
+	}
+	while( local.e != NULL && ( isalive local.e ) ){
+		local.p = waitthread fl_near_player local.e.origin
+		if( local.p != NULL && ( vector_length ( local.p.origin - local.e.origin ) ) > 920 ){
+			local.dir = vector_normalize ( local.e.origin - local.p.origin )
+			local.q = local.p.origin + ( vector_scale local.dir 820 )
+			local.q = waitthread fl_ground local.q
+			println( "^~^~^ FLSQUAD trail ally " + local.i + " moves up to " + local.q + " (" + ( vector_length ( local.p.origin - local.q ) ) + "u behind the player)" )
+			local.e runto local.q
+			local.t0 = level.time
+			while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 8 && ( vector_length ( local.e.origin - local.q ) ) > 80 ){ wait 0.25 }
+		}
+		wait 1
+	}
+}end
 
 //[flpolish] Allied soldiers: Frontline's AlliedSoldier_A are cover-seeking roamers that fight where they stand
 //(StartAlert/Idle/Curious, no follow). In coop they hold and fight at their placement until a player comes by,
@@ -605,6 +723,7 @@ fl_deathlog local.side local.g local.cls:{
 	self waittill death
 	if( self == NULL ){ end }
 	local.o = self.origin
+	if( local.side == "axis" ){ level.fl_grpLastDeath[local.g] = local.o }		//[bug-11098] where the squad pushes to
 	local.d = 99999
 	local.see = 0
 	for( local.k = 1; local.k <= $player.size; local.k++ ){
@@ -878,6 +997,16 @@ fl_interrogation:{
 	}
 }end
 
+//[bug-11100] the interrogation lines start when the team gets close (1100u of the clipboard). The original starts them
+//at trigger 37 (3.2 m), but ours frees the prisoner when a player comes within 200u of his chair (the user's rescue
+//design, kept 2026-11-13) and trigger 37 is inside that: the lines would never play. Our distance stays, listed
+fl_interrog_start:{
+	local.p = waitthread fl_near level.fl_objPos[2] 1100
+	println( "^~^~^ FLINT lines start (1100u) by " + local.p.entnum + " at " + level.time )
+	thread fl_interrogation
+	level.fl_talkThread = parm.previousthread
+}end
+
 //cut the interrogation dialogue now (rescue / release / execution): stop the line and its thread
 fl_interrog_hush:{
 	if( level.fl_talkThread != NIL && level.fl_talkThread != NULL ){ level.fl_talkThread delete }
@@ -961,10 +1090,12 @@ fl_mission:{
 	waitthread fl_done 1 "done_drop"
 
 	//2 - fueling roster: the interrogation plays out when the team gets close, then the clipboard is taken
-	local.p = waitthread fl_near level.fl_objPos[2] 1100
-	thread fl_interrogation
-	level.fl_talkThread = parm.previousthread
-	local.p = waitthread fl_use level.fl_objPos[2]
+	//[flfix2 bug-11100] TRACE_interrogation.md: the clipboard (rec 282, r 2.3 m = 110u) is taken by walking into it, no
+	//use key, and it does not wait for the interrogation (the lines' start: fl_interrog_start)
+	thread fl_interrog_start
+	local.p = waitthread fl_near2d level.fl_objPos[2] 110
+	if( level.fl_clipEnt != NIL && level.fl_clipEnt != NULL ){ level.fl_clipEnt remove }		//taken (DESTROYOBJECT)
+	println( "^~^~^ FLINT clipboard taken by walking in at " + level.time )
 	waitthread fl_done 2 "done_roster"
 	if( level.fl_music_order == NIL ){
 		level.fl_musicStage = 1
@@ -1494,6 +1625,7 @@ fl_sp local.k:{
 		level.fl_blastT = level.time
 		level.fl_blastO = local.e.origin
 		radiusdamage local.e.origin 200 384
+		if( local.name == "sp_bomb_1_1_01" ){ thread fl_bombA_kill local.e.origin }
 		local.e delete
 		wait 6
 		if( local.b != NULL ){ local.b delete }
@@ -1664,6 +1796,16 @@ fl_tank_trace:{
 	}
 	if( local.t != NULL ){ local.t stoploopsound }
 	println( "^~^~^ FLPZ tank halts at +" + ( level.time - local.t0 ) + " at " + local.t.origin + " after " + ( local.l1 + local.l2 ) + "u" )
+}end
+
+//[flfix2 bug-11098] disc trigger 256 (2157,-1855), r 6.4 m: the Panzer's second trigger (TRACE_panzer: 251 or 256
+//spawns the same tank). Not in the converter's list (its message is enable + projectile generator on); the generator
+//(rec 473 at disc (1344,-781)) is not decoded: not built, listed
+fl_tank_trig256:{
+	if( level.fl_tank_grp == NIL ){ end }
+	local.p = waitthread fl_near2d ( 2115 ( 0 - 1635 ) 0 ) 307
+	println( "^~^~^ FLTRIG 256 (disc) fired by " + local.p.origin )
+	thread fl_grp_start level.fl_tank_grp "256"
 }end
 
 fl_ground local.q:{
@@ -2692,8 +2834,10 @@ fl_jeep_30cal:{
 //[flfix2 bug-11088] TRACE_jeep_wreck.md: pressing use at the gun makes its parent create six spawners 118-122 ticks
 //later (id 19): Allies recs 104-106 from the lane behind the player and Germans recs 21, 98, 469
 fl_jeep_wave:{
-	//[flfix2 bug-11095] emulator: the wave comes ONLY if a player uses the gun. Triggers 420 / 87 (ours 59 / 20) and the
-	//gun itself, when the player walks away from it unused, send "disable spawner" (51) to the wave group: off for good
+	//[flfix2 bug-11095] emulator: in the original the wave comes ONLY if a player uses the gun; trigger 420 (ours 59) and
+	//the gun itself, when the player walks away from it unused, switch it off. [user 2026-11-13, approved deviation]
+	//"If you walk past the 30 cal too far please trigger the enemies anyways": those switch-off points START the wave
+	//instead (at once, out of view); mounting the gun starts it 2 s later as in the original
 	local.u = NIL
 	local.near = 0
 	while( self != NULL && local.u == NIL && level.fl_gunWaveOff != 1 ){
@@ -2707,14 +2851,16 @@ fl_jeep_wave:{
 		if( local.n == 1 ){ local.near = 1 }
 		if( local.u == NIL && local.near == 1 && local.n == 0 ){
 			level.fl_gunWaveOff = 1
-			println( "^~^~^ FLJEEP gun left unused: the wave is off" )
+			println( "^~^~^ FLJEEP gun left unused: the wave comes now (user rule)" )
 		}
 		waitframe
 	}
-	if( self == NULL || local.u == NIL ){ end }
+	if( self == NULL ){ end }
 	local.t0 = level.time
-	println( "^~^~^ FLJEEP gun mounted at " + local.t0 + ": the wave in 2.0 s" )
-	while( level.time < local.t0 + 2.0 ){ waitframe }
+	if( local.u != NIL ){
+		println( "^~^~^ FLJEEP gun mounted at " + local.t0 + ": the wave in 2.0 s" )
+		while( level.time < local.t0 + 2.0 ){ waitframe }
+	}
 	level.fl_gunWave = 1
 	thread fl_grp_start 65555 "gun"
 	if( level.fl_axis_rec != NIL ){
