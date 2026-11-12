@@ -31,6 +31,12 @@ alive:{
 //=========================================================================
 init:{
 	level.coop_mpOps = 0
+	//a Liberation holdout cut short by a map change left the bots frozen (lib_freeze): undo it on the next MP map
+	if( getcvar( "coop_mpOpsLibFrozen" ) == "1" ){
+		setcvar "bot_manualmove" "0"
+		setcvar "coop_mpOpsLibFrozen" "0"
+		println( "^~^~^ LIB freeze left over - bot_manualmove 0" )
+	}
 	if( level.coop_mpRun != 1 ){ end }
 	if( getcvar( "ui_opsLive" ) != "1" ){ end }
 	if( getcvar( "ui_opsGoGt" ) != getcvar( "g_gametype" ) ){
@@ -602,13 +608,13 @@ lib_main:{
 	//the round start's respawn gives him back his damage: he stays untouchable until the curtain lifts
 	local.p nodamage
 
-	//4. the hunt positions
-	local.eye = ( local.p.origin + ( 0 0 80 ) )
-	waitthread lib_place local.eye
-	level.coop_mpOpsLibTotal = level.coop_mpOpsLibPlaced
+	//4. the opening: the Germans are taken out of play BEFORE the curtain lifts, the player gets his seconds alone, then
+	//they are placed against where he stands at THAT moment (lib_holdout, which also starts the brain)
+	waitthread lib_hold 1
 	wait 0.2
 	level.coop_mpOpsLibCurtain = 0
-	thread lib_grace local.p
+	println( "^~^~^ LIB curtain lift t=" + level.time )
+	thread lib_holdout local.p "start"
 
 	//5. the kit, the objective, the radio, the clock
 	if( local.p == NULL ){ end }
@@ -616,17 +622,109 @@ lib_main:{
 	if( local.p == NULL ){ end }
 	waitthread coop_mod/libbridge.scr::lib_objective local.p 2 "Liberate the area of Axis soldiers."
 	thread lib_radio local.p
-	thread lib_brain
 	waitthread lib_watch local.p
 }end
 
 
-//the opening: the player cannot be hurt for the first seconds after the curtain lifts (time to read the ground; the
-//Germans are out of sight but they are already moving)
-lib_grace local.p:{
-	wait 6
-	if( local.p == NULL ){ end }
-	local.p takedamage
+//=========================================================================
+// THE HOLDOUT [user 2026-11-12 "losing the liberation matches from spawn killing pretty quickly ... let the player spawn
+// in, wait 5 seconds and then spawn germans (ensuring they are out of player sight)"]. While it runs every German is out
+// of play: hidden (notsolid first, so the engine stops sending him to the client at all), not solid, not damageable, and
+// FROZEN (bot_manualmove 1 - the stock bot debug cvar: UpdateBotStates zeroes the bot's usercmd and returns before any
+// perception, so he neither moves, aims, fires nor builds an enemy picture); the player is notarget (the bot code drops
+// a notarget sentient from sight AND hearing). After level.coop_mpOpsLibHoldSecs (5) the Germans are placed by
+// lib_place against the player's eye NOW (grounded, >= minD, out of sight with the margin) and released in one frame.
+// No grace after that: once a German exists the player can be hurt (the old 6 s grace was stripped anyway - the spawn
+// protection failsafe of the round-start respawn called takedamage on him as the curtain lifted, live log 2026-11-12).
+// Run again from lib_onSpawn if the player ever spawns while the hunt is live (a round restart respawns everyone).
+//=========================================================================
+lib_holdout local.p local.why:{
+	if( level.coop_mpOpsLibHolding == 1 ){ end }
+	level.coop_mpOpsLibHolding = 1
+	local.secs = level.coop_mpOpsLibHoldSecs
+	if( local.secs == NIL ){ local.secs = 5 }
+	waitthread lib_hold 1
+	waitthread lib_freeze 1
+	if( local.p != NULL ){
+		local.p notarget 1
+		local.p nodamage
+	}
+	local.t0 = level.time
+	println( "^~^~^ LIB holdout start why=" + local.why + " t=" + level.time + " secs=" + local.secs )
+	//the hold is re-asserted every tick: the spawn protection failsafe gives takedamage back to every spawned player ~3 s
+	//after a spawn, and a respawn shows the model again
+	for( local.t = 0; local.t < ( local.secs * 4 ) && level.coop_mpOpsDecided != 1; local.t++ ){
+		wait 0.25
+		if( local.p == NULL ){ break }
+		waitthread lib_hold 1
+		local.p notarget 1
+	}
+	if( local.p == NULL || level.coop_mpOpsDecided == 1 ){
+		//the contract ended in the holdout (he left): give everything back and stop
+		waitthread lib_hold 0
+		waitthread lib_freeze 0
+		level.coop_mpOpsLibHolding = 0
+		println( "^~^~^ LIB holdout aborted t=" + level.time )
+		end
+	}
+	local.eye = ( local.p.origin + ( 0 0 80 ) )
+	println( "^~^~^ LIB holdout place t=" + level.time + " held=" + ( level.time - local.t0 ) + " eye=(" + local.eye[0] + " " + local.eye[1] + " " + local.eye[2] + ")" )
+	waitthread lib_place local.eye
+	//anyone lib_place did not reach (a German who joined in the last tick) is never left hidden
+	waitthread lib_hold 0
+	waitthread lib_freeze 0
+	if( local.p != NULL ){
+		local.p notarget 0
+		local.p takedamage
+	}
+	if( level.coop_mpOpsLibLive != 1 ){ level.coop_mpOpsLibTotal = level.coop_mpOpsLibPlaced }
+	level.coop_mpOpsLibLive = 1
+	level.coop_mpOpsLibHolding = 0
+	println( "^~^~^ LIB release t=" + level.time + " why=" + local.why + " placed=" + level.coop_mpOpsLibPlaced + " benched=" + level.coop_mpOpsLibBenched )
+	thread lib_brain
+}end
+
+
+//every living German in (1) or out of (0) the holdout. Out = shown, solid, damageable - the same three lib_place gives a
+//placed German, so this is a no-op for those and a safety net for the rest.
+lib_hold local.on:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.b = $player[local.i]
+		if( local.b == NULL ){ continue }
+		if( isBot( local.b ) != 1 ){ continue }
+		if( local.b.dmteam != "axis" || local.b.health <= 0 || local.b.isSpectator ){ continue }
+		if( local.on == 1 ){
+			local.b nodamage
+			local.b notsolid
+			local.b hide
+			local.b.flags["coop_libHeld"] = 1
+		}
+		else if( local.b.flags["coop_libHeld"] == 1 ){
+			local.b show
+			local.b solid
+			local.b takedamage
+			local.b.flags["coop_libHeld"] = 0
+		}
+	}
+}end
+
+
+//the bot freeze. bot_manualmove is GLOBAL and survives a map change, so the value found is kept and put back, and the
+//marker cvar coop_mpOpsLibFrozen lets mp_ops.scr::init undo a freeze a map change cut short
+lib_freeze local.on:{
+	if( local.on == 1 ){
+		if( level.coop_mpOpsLibFreezeWas == NIL ){
+			level.coop_mpOpsLibFreezeWas = getcvar( "bot_manualmove" )
+			if( level.coop_mpOpsLibFreezeWas == "" ){ level.coop_mpOpsLibFreezeWas = "0" }
+		}
+		setcvar "coop_mpOpsLibFrozen" "1"
+		setcvar "bot_manualmove" "1"
+		end
+	}
+	if( level.coop_mpOpsLibFreezeWas == NIL ){ end }
+	setcvar "bot_manualmove" level.coop_mpOpsLibFreezeWas
+	level.coop_mpOpsLibFreezeWas = NIL
+	setcvar "coop_mpOpsLibFrozen" "0"
 }end
 
 
@@ -666,6 +764,9 @@ lib_giveKit local.p:{
 //spawn edge seam (mp.scr::mp_onSpawn): the body and helmet stay the MP Allied ones (mp_cosmetics), the kit is co-op
 lib_onSpawn local.p:{
 	if( local.p == NULL ){ end }
+	//a spawn while the hunt is live (Liberation is one life, so only a round restart can do it): the same opening again -
+	//the Germans out of play for the holdout, then placed against where he now stands
+	if( level.coop_mpOpsLibLive == 1 && level.coop_mpOpsDecided != 1 && level.coop_mpOpsLibHolding != 1 ){ thread lib_holdout local.p "respawn" }
 	thread coop_mod/mp_cosmetics.scr::apply local.p
 	wait 0.6
 	waitthread lib_giveKit local.p
@@ -765,6 +866,7 @@ lib_place local.eye:{
 	if( local.minD == NIL ){ local.minD = 1024 }
 	local.start = randomint( local.k )
 	local.placed = 0
+	local.benched = 0
 	for( local.i = 1; local.i <= $player.size; local.i++ ){
 		local.b = $player[local.i]
 		if( local.b == NULL ){ continue }
@@ -772,21 +874,17 @@ lib_place local.eye:{
 		if( local.b.dmteam != "axis" || local.b.health <= 0 || local.b.isSpectator ){ continue }
 		local.best = 0
 		local.try = 0
-		//passes 1-3: spots hidden with the margin; 4-6: the same again with the spots hidden only from where he stands; 7: double up
-		for( local.pass = 1; local.pass <= 7 && local.best == 0; local.pass++ ){
+		//passes 1-3: spots hidden with the margin; 4-6: the same again with the spots hidden only from where he stands;
+		//7-8: double up (margin spots first). [user 2026-11-12] minD is NEVER relaxed (it was 0.6 x minD in passes 3/6 and
+		//0 in the double-up): a German with no far unseen spot is benched below, never put close or in view.
+		for( local.pass = 1; local.pass <= 8 && local.best == 0; local.pass++ ){
 			local.needD = local.minD
 			local.spread = 200
 			local.maxVis = 0
-			if( local.pass >= 4 ){ local.maxVis = 2 }
+			if( local.pass >= 4 && local.pass != 7 ){ local.maxVis = 2 }
 			if( local.pass == 2 || local.pass == 5 ){ local.spread = 96 }
-			if( local.pass == 3 || local.pass == 6 ){
-				local.spread = 64
-				local.needD = ( local.minD * 0.6 )
-			}
-			if( local.pass == 7 ){
-				local.spread = 0
-				local.needD = 0
-			}
+			if( local.pass == 3 || local.pass == 6 ){ local.spread = 64 }
+			if( local.pass >= 7 ){ local.spread = 0 }
 			for( local.c = 0; local.c < local.k && local.best == 0; local.c++ ){
 				local.j = ( ( ( local.start + local.c * 7 ) % local.k ) + 1 )
 				local.try++
@@ -805,16 +903,31 @@ lib_place local.eye:{
 		}
 		local.start = ( local.start + 3 )
 		if( local.best == 0 ){
-			//no unseen spot at all: leave him at his round spawn if THAT is unseen
+			//no unseen spot >= minD at all: he may stay where he is only if THAT is unseen (chest and head) and far
 			local.v = 0
 			if( ( sighttrace local.eye ( local.b.origin + ( 0 0 48 ) ) ) == 1 ){ local.v = 1 }
+			if( ( sighttrace local.eye ( local.b.origin + ( 0 0 64 ) ) ) == 1 ){ local.v = 1 }
 			local.dk = vector_length( local.b.origin - local.eye )
 			local.dk = int( local.dk )
-			println( "^~^~^ LIB place e" + local.b.entnum + " kept at (" + local.b.origin[0] + " " + local.b.origin[1] + " " + local.b.origin[2] + ") d=" + local.dk + " vis=" + local.v + " ground=1 try=" + local.try )
-			local.placed++
-			local.at[local.placed] = local.b.origin
-			local.b.flags["coop_libHome"] = local.b.origin
+			if( local.v == 0 && local.dk >= local.minD ){
+				println( "^~^~^ LIB place e" + local.b.entnum + " kept at (" + local.b.origin[0] + " " + local.b.origin[1] + " " + local.b.origin[2] + ") d=" + local.dk + " vis=0 ground=1 try=" + local.try )
+				local.placed++
+				local.at[local.placed] = local.b.origin
+				local.b.flags["coop_libHome"] = local.b.origin
+				if( local.b.flags["coop_libHeld"] == 1 ){
+					local.b show
+					local.b solid
+					local.b.flags["coop_libHeld"] = 0
+				}
+				local.b takedamage
+				continue
+			}
+			//[user 2026-11-12] "keep fewer Germans hidden rather than placing one in view": he is taken out of the contract
+			//while still hidden and not solid (he never appears; the count drops with him)
+			println( "^~^~^ LIB bench e" + local.b.entnum + " no unseen spot >= " + local.minD + " (stood d=" + local.dk + " vis=" + local.v + ") - out of the contract" )
+			local.benched++
 			local.b takedamage
+			local.b damage $world 15000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
 			continue
 		}
 		local.used[local.best] = 1
@@ -824,15 +937,21 @@ lib_place local.eye:{
 		local.yaw = randomint( 360 )
 		local.b.angles = ( 0 local.yaw 0 )
 		local.b.flags["coop_libHome"] = local.sp[local.best]
+		if( local.b.flags["coop_libHeld"] == 1 ){
+			local.b show
+			local.b solid
+			local.b.flags["coop_libHeld"] = 0
+		}
 		local.b takedamage
 		local.placed++
 		local.at[local.placed] = local.sp[local.best]
 		println( "^~^~^ LIB place e" + local.b.entnum + " at (" + local.sp[local.best][0] + " " + local.sp[local.best][1] + " " + local.sp[local.best][2] + ") d=" + int( local.dd[local.best] ) + " vis=0 ground=1 try=" + local.try + " margin=" + local.mg )
 	}
 	level.coop_mpOpsLibPlaced = local.placed
+	level.coop_mpOpsLibBenched = local.benched
 	level.coop_mpOpsLibSpots = local.sp
 	level.coop_mpOpsLibSpotN = local.k
-	println( "^~^~^ LIB placed n=" + local.placed + " spots=" + local.k + " map=" + local.m )
+	println( "^~^~^ LIB placed n=" + local.placed + " benched=" + local.benched + " minD=" + local.minD + " spots=" + local.k + " map=" + local.m )
 }end
 
 
@@ -846,7 +965,44 @@ lib_testPlace:{
 	}
 	local.eye = ( local.ap + ( 0 0 80 ) )
 	println( "^~^~^ LIB testeye (" + local.eye[0] + " " + local.eye[1] + " " + local.eye[2] + ")" )
+	//the holdout as lib_holdout runs it (no player here): every German out of play and frozen for the hold, then placed
+	waitthread lib_hold 1
+	waitthread lib_freeze 1
+	local.t0 = level.time
+	println( "^~^~^ LIB testhold start t=" + level.time + " manualmove=" + getcvar( "bot_manualmove" ) )
+	//the first second lets a German who was running when the freeze came stop (carried velocity); the last 4 s must be still
+	for( local.t = 0; local.t < 20; local.t++ ){
+		wait 0.25
+		waitthread lib_hold 1
+		if( local.t == 3 ){
+			for( local.i = 1; local.i <= $player.size; local.i++ ){
+				local.b = $player[local.i]
+				if( local.b == NULL ){ continue }
+				if( isBot( local.b ) == 1 ){ local.b.flags["coop_libT0"] = local.b.origin }
+			}
+		}
+	}
+	local.held = 0
+	local.moved = 0
+	local.maxd = 0
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.b = $player[local.i]
+		if( local.b == NULL ){ continue }
+		if( isBot( local.b ) != 1 || local.b.flags["coop_libT0"] == NIL ){ continue }
+		if( local.b.flags["coop_libHeld"] == 1 ){ local.held++ }
+		local.d = vector_length( local.b.origin - local.b.flags["coop_libT0"] )
+		if( local.d > 16 ){
+			local.moved++
+			local.dv = ( local.b.origin - local.b.flags["coop_libT0"] )
+			println( "^~^~^ LIB testmove e" + local.b.entnum + " d=" + int( local.d ) + " dz=" + int( local.dv[2] ) + " at=(" + local.b.origin[0] + " " + local.b.origin[1] + " " + local.b.origin[2] + ") vel=" + local.b.velocity )
+		}
+		if( local.d > local.maxd ){ local.maxd = local.d }
+	}
+	println( "^~^~^ LIB testhold end t=" + level.time + " held=" + local.held + " moved=" + local.moved + " maxd=" + int( local.maxd ) + " secs=" + ( level.time - local.t0 ) )
 	waitthread lib_place local.eye
+	waitthread lib_hold 0
+	waitthread lib_freeze 0
+	println( "^~^~^ LIB testhold release t=" + level.time + " manualmove=" + getcvar( "bot_manualmove" ) + " placed=" + level.coop_mpOpsLibPlaced + " benched=" + level.coop_mpOpsLibBenched )
 	level.coop_mpOpsLibTotal = level.coop_mpOpsLibPlaced
 	thread lib_brain
 	//movement: where each German is every 5 s, against his spot
