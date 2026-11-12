@@ -345,6 +345,41 @@ ea_send local.g local.msg:{
 	}
 	for( local.i = 1; local.i <= level.ea_pu_n; local.i++ ){
 		if( level.ea_pu_grp[local.i] == local.g && local.msg == "Activate" ){ thread ea_pu_spawn local.i }
+		if( level.ea_pu_grp[local.i] == local.g && local.msg == "Vanish" ){
+			local.e = level.ea_puEnt[local.i]
+			level.ea_puMade[local.i] = 1
+			if( local.e != NIL && local.e != NULL ){
+				println( "^~^~^ EAPU " + local.i + " vanishes" )
+				local.e remove
+			}
+		}
+	}
+	//[0.7.22] the original's Disable / Vanish to an MMG point (by its own group, ea_mg_grp): disabled, the gun is
+	//not manned again (a railgun gunner's death disables his gun); vanished, the gun is taken away (the railgun's
+	//destruction vanishes the two guns that stood on it)
+	if( level.ea_mg_grp != NIL && ( local.msg == "Disable" || local.msg == "Vanish" ) ){
+		for( local.i = 1; local.i <= level.ea_mg_n; local.i++ ){
+			if( level.ea_mg_grp[local.i] != local.g ){ continue }
+			local.gun = level.ea_mgGun[local.i]
+			if( local.gun == NIL || local.gun == NULL ){ continue }
+			local.gun.ea_off = 1
+			println( "^~^~^ EASET mg " + local.i + " " + local.msg )
+			if( local.msg == "Vanish" ){
+				//the stock gunner threads run on the gun (fire loop, gunner death watch): the fire loop is stopped (m4l2 /
+				//m6l1c's recipe) and the gun is hidden, not removed (a removed gun leaves the death watch erroring on a
+				//NULL self). Its gunner goes back to plain combat (mg42_gunner_death's own spotter recipe)
+				local.gun waitthread global/mg42_active.scr::disable
+				local.gun setplayerusable 0
+				local.gun hide
+				local.gun notsolid
+				local.gn = local.gun.gunner
+				if( local.gn != NIL && local.gn != NULL && isalive local.gn ){
+					local.gn type_idle idle
+					local.gn type_attack cover
+					local.gn exec global/enable_ai.scr
+				}
+			}
+		}
 	}
 	if( level.ea_fx_n != NIL && local.msg == "Activate" ){
 		for( local.i = 1; local.i <= level.ea_fx_n; local.i++ ){
@@ -395,9 +430,9 @@ ea_send local.g local.msg:{
 ea_lo_recv local.i local.msg:{
 	local.c = level.ea_lo_cls[local.i]
 	if( local.c == "Counter" ){
-		//the original's counters count one message (its id is not a name we know: h a9d0350f, sent by a death,
-		//a charge or a dispatcher), not every message that passes their group
-		if( local.msg != "ha9d0350f" ){ end }
+		//the original's counters count one message (IncrementCounter, sent by a death, a charge or a dispatcher;
+		//converter 0.7.21 and older wrote it as its id, h a9d0350f), not every message that passes their group
+		if( local.msg != "IncrementCounter" && local.msg != "ha9d0350f" ){ end }
 		level.ea_loCount[local.i]++
 		println( "^~^~^ EAVM counter " + level.ea_lo_name[local.i] + " " + level.ea_loCount[local.i] + "/" + level.ea_lo_cnt[local.i] )
 		if( level.ea_loCount[local.i] == level.ea_lo_cnt[local.i] ){ waitthread ea_lo_fire local.i }
@@ -414,8 +449,9 @@ ea_lo_recv local.i local.msg:{
 			level.ea_loOff[local.i] = 1
 			end
 		}
-		//h86d0ef17 is the original's timer-start message: the final squad's two timers get nothing else
-		if( local.msg != "Activate" && local.msg != "h86d0ef17" ){ end }
+		//StartTimer (h 86d0ef17 before converter 0.7.22) is the original's timer-start message: the final squad's two
+		//timers get nothing else
+		if( local.msg != "Activate" && local.msg != "StartTimer" && local.msg != "h86d0ef17" ){ end }
 		if( level.ea_loRun[local.i] == 1 ){ end }
 		level.ea_loRun[local.i] = 1
 		level.ea_loOff[local.i] = 0
@@ -626,6 +662,13 @@ ea_gag local.gg:{
 				local.g = level.ea_ga_t[ ( local.key + "_" + local.j ) ]
 				thread ea_send local.g local.m
 				if( local.m2 != NIL && local.m2 != local.m ){ thread ea_send local.g local.m2 }
+				//[0.7.22] the action's other messages (the railgun destroy sends its MMG points four)
+				if( level.ea_ga_mn[local.key] != NIL ){
+					for( local.q = 1; local.q <= level.ea_ga_mn[local.key]; local.q++ ){
+						local.mq = level.ea_ga_m[ ( local.key + "_" + local.q ) ]
+						if( local.mq != local.m && local.mq != local.m2 ){ thread ea_send local.g local.mq }
+					}
+				}
 			}
 		}else if( local.a == "WaitForMessage" ){
 			local.t0 = level.time
@@ -840,12 +883,13 @@ ea_scene local.n:{
 
 ea_scene_play local.n:{
 	if( level.ea_scBusy[local.n] == 1 ){ end }
-	//one actor plays one scene at a time: a Play that arrives while he is in another scene waits up to 6 s for
-	//him (so a short scene cannot swallow the next one), then is dropped
+	//one actor plays one scene at a time: a Play that arrives while he is in another scene waits for him (up to
+	//30 s, longer than this level's longest scene, ExplainsPlan 22.25 s), then is dropped. Queueing is inferred: a
+	//player who walks on during the leader's speech still gets his SaysGoFight line after it
 	level.ea_scBusy[local.n] = 1
 	local.w = 0
 	while( level.ea_scAct[ level.ea_sc_b[local.n] ] == 1 ){
-		if( local.w >= 6 ){
+		if( local.w >= 30 ){
 			println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " dropped: its actor is in another scene" )
 			level.ea_scBusy[local.n] = 0
 			end
@@ -857,7 +901,10 @@ ea_scene_play local.n:{
 	local.e = NULL
 	local.ics = 0
 	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
-		if( level.ea_sp_grp[local.i] != level.ea_sc_b[local.n] ){ continue }
+		//[0.7.22] a scene whose point names no actor plays the spawn point standing on it (ea_sc_sp, its index)
+		if( level.ea_sc_sp != NIL && level.ea_sc_sp[local.n] != NIL ){
+			if( level.ea_sc_sp[local.n] != local.i ){ continue }
+		}else if( level.ea_sp_grp[local.i] != level.ea_sc_b[local.n] ){ continue }
 		local.c = level.ea_spEnt[local.i]
 		if( local.c != NIL && local.c != NULL && isalive local.c ){
 			//a spawn point made for the scene (ICS in its name) first, else the last live one
@@ -1394,6 +1441,7 @@ ea_pu_spawn local.i:{
 	if( local.m == "" ){ end }
 	local.e = spawn local.m origin ( level.ea_pu_pos[local.i] + ( 0 0 8 ) )
 	if( local.e != NULL ){ local.e.flags["coop_itemRespawnTime"] = -1 }
+	level.ea_puEnt[local.i] = local.e
 	println( "^~^~^ EAPU " + local.it + " " + local.i + " at " + level.ea_pu_pos[local.i] + " group '" + level.ea_pu_grp[local.i] + "' t=" + level.time )
 }end
 
@@ -1628,7 +1676,7 @@ ea_mgs:{
 	while( 1 ){
 		for( local.k = 1; local.k <= level.ea_mg_n; local.k++ ){
 			local.g = level.ea_mgGun[local.k]
-			if( local.g == NIL || local.g == NULL || local.g.flags["ea_manned"] == 1 ){ continue }
+			if( local.g == NIL || local.g == NULL || local.g.flags["ea_manned"] == 1 || local.g.ea_off == 1 ){ continue }
 			//[0.7.20] any of the level's own actors (the mod's registry), not only Germans: the record orders an allied
 			//squad onto the church gun
 			if( level.ea_actN == NIL ){ continue }
