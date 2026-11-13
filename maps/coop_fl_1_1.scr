@@ -18,7 +18,17 @@ main:{
 	//quiet (the flag the DB fixer built, coop_mod/aivoice.scr, flchatter.scr, reinf.scr). Sealed Orders' disc combat
 	//barks (11VocBnk) are not mapped to situations yet: soldiers are silent except death cries and the scripted lines
 	level.coop_discBarksOnly = 1
+	//[flfix2 user 2026-11-13] "still hear that one german line constantly": the shared per-line cooldown (aivoice.scr,
+	//8ec71705) - the same line at most once per 25 s across all soldiers, each play logged (^~^~^ AIVOICE)
+	level.coop_avLineCd = 25
+	//[flfix2 user 2026-11-13, approved: "I think its okay to balance the allies on the frontline missions so far"] allies
+	//support, the player does the killing: the disc-mission ally kit (coop_mod/discallies.scr, per soldier in fl_mk_ally)
+	//and half damage from AI against AI of the other side (coop_mod/aihandler.scr handlePain). coop_discAllyTune 0 = off
+	if( getcvar "coop_discAllyTune" != "0" ){ level.coop_aiVsAiDmg = 0.5 }
 	waitthread coop_mod/main.scr::main		//coop framework (reads level.fl_start via spawnlocations::coop_fl_1_1)
+	//[flfix2 round 17] the original's own ambience beds play (fl_ambience): the mod's country bed and its artillery
+	//sweeteners stay off on this mission (fidelity; an older pak without beds falls back to silence plus music)
+	if( level.fl_amb_n != NIL ){ level.coop_ambienceBed = "none" }
 	//[flfix2 bug-11060] no weather theme: the original has no rain here (trace: no change of fog, sky or light
 	//anywhere on the level). Was: level.coop_weatherTheme = "rain"
 	level.fl_objDone = 0
@@ -132,14 +142,57 @@ fl_use local.org local.hint:{
 	local.t solid
 	println( "^~^~^ FLUSE armed at " + local.org )					//the use-trace only hits a SOLID trigger_use (coop_mod/objective_drop.scr recipe)
 	local.t setsize ( -64 -64 -32 ) ( 64 64 96 )
+	//[flfix2 user 2026-11-13] "its not obvious that you need to interact with the barrel": the mod's own USE icon
+	//(coop_mod/actprompt.scr, the crosshair action prompt) shows while a player looks at a disc interactable in use range
+	if( level.fl_actN == NIL ){ level.fl_actN = 0 }
+	level.fl_actN++
+	local.key = "flact" + level.fl_actN
+	level.fl_actOn[local.key] = 1
+	thread fl_actwatch local.org local.key
 	while( 1 ){
 		local.t waittill trigger
 		local.p = parm.other
 		println( "^~^~^ FLUSE trigger at " + local.org + " by " + local.p )
 		if( local.p != NULL ){
 			local.t remove
+			level.fl_actOn[local.key] = 0
 			end local.p
 		}
+	}
+}end
+
+//the USE icon for one interactable: shown to a living player within 110u who faces it (the trigger_use box is 64u
+//either side, the use trace about 64u from the eye), dropped when he turns away, leaves or it is used
+fl_actwatch local.org local.key:{
+	local.c = local.org + ( 0 0 24 )
+	while( level.fl_actOn[local.key] == 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			local.on = 0
+			if( ( waitthread fl_live local.p ) == 1 ){
+				local.eye = local.p.origin + ( 0 0 82 )
+				local.d = local.c - local.eye
+				local.d2 = ( local.d[0] local.d[1] 0 )
+				if( ( vector_length local.d2 ) < 110 ){
+					local.f = angles_toforward local.p.viewangles
+					local.dn = vector_normalize local.d
+					if( local.f[0] * local.dn[0] + local.f[1] * local.dn[1] + local.f[2] * local.dn[2] > 0.6 ){ local.on = 1 }
+				}
+			}
+			if( local.on == 1 ){
+				if( local.p.flags[local.key] != 1 ){ println( "^~^~^ FLUSE icon shown to " + local.p.entnum + " at " + local.org ) }
+				local.p.flags[local.key] = 1
+				waitthread coop_mod/actprompt.scr::show local.p local.key "hand"
+			}else{
+				local.p.flags[local.key] = 0
+				waitthread coop_mod/actprompt.scr::hide local.p local.key
+			}
+		}
+		wait 0.1
+	}
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		if( $player[local.i] != NULL ){ waitthread coop_mod/actprompt.scr::hide $player[local.i] local.key }
 	}
 }end
 
@@ -797,6 +850,10 @@ fl_seen local.org:{
 fl_ally_trail local.i:{
 	local.e = self
 	local.g = level.fl_ally_grp[local.i]
+	if( level.fl_crumbOn != 1 ){
+		level.fl_crumbOn = 1
+		thread fl_crumbs
+	}
 	println( "^~^~^ FLSQUAD trail ally " + local.i + " holds at " + local.e.origin )
 	while( local.e != NULL && ( isalive local.e ) ){
 		local.alive = 0
@@ -807,28 +864,154 @@ fl_ally_trail local.i:{
 			if( local.a != NULL && ( isalive local.a ) ){ local.alive = 1 }
 		}
 		if( local.alive == 0 ){ break }
+		//[flfix2 user 2026-11-13] "the allies are also getting kinda stuck": a German of the area that is still alive
+		//far off (out of the fight, or stuck where he spawned) no longer holds the squad for good - once a player is
+		//920u past the ally he trails anyway (rule 3)
+		local.p = waitthread fl_near_player local.e.origin
+		if( local.p != NULL && ( vector_length ( local.p.origin - local.e.origin ) ) > 920 && ( waitthread fl_ally_passed local.e.origin ) == 1 ){
+			println( "^~^~^ FLSQUAD trail ally " + local.i + " area " + local.g + " not clear, but the player is past him: trails" )
+			break
+		}
 		wait 0.5
 	}
 	if( local.e == NULL || !( isalive local.e ) ){ end }
 	local.pt = level.fl_grpLastDeath[local.g]
 	if( local.pt != NIL ){
-		println( "^~^~^ FLSQUAD trail ally " + local.i + " pushes to " + local.pt )
-		local.e runto local.pt
-		local.t0 = level.time
-		while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 12 && ( vector_length ( local.e.origin - local.pt ) ) > 80 ){ wait 0.25 }
+		//[flfix2 user 2026-11-13] "these mgers were already dead by the time i got out here": the push never takes
+		//an ally further along than the player (TRACE_allies: they never lead)
+		local.p = waitthread fl_near_player local.pt
+		if( local.p != NULL && ( vector_length ( local.p.origin - local.pt ) ) > ( vector_length ( local.p.origin - local.e.origin ) ) + 200 ){
+			println( "^~^~^ FLSQUAD trail ally " + local.i + " push to " + local.pt + " skipped: it lies ahead of the player" )
+		}else{
+			println( "^~^~^ FLSQUAD trail ally " + local.i + " pushes to " + local.pt )
+			local.e runto local.pt
+			local.t0 = level.time
+			while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 12 && ( vector_length ( local.e.origin - local.pt ) ) > 80 ){ wait 0.25 }
+		}
 	}
+	local.e.fl_stuck = 0
 	while( local.e != NULL && ( isalive local.e ) ){
 		local.p = waitthread fl_near_player local.e.origin
 		if( local.p != NULL && ( vector_length ( local.p.origin - local.e.origin ) ) > 920 ){
-			local.dir = vector_normalize ( local.e.origin - local.p.origin )
-			local.q = local.p.origin + ( vector_scale local.dir 820 )
-			local.q = waitthread fl_ground local.q
-			println( "^~^~^ FLSQUAD trail ally " + local.i + " moves up to " + local.q + " (" + ( vector_length ( local.p.origin - local.q ) ) + "u behind the player)" )
-			local.e runto local.q
-			local.t0 = level.time
-			while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 8 && ( vector_length ( local.e.origin - local.q ) ) > 80 ){ wait 0.25 }
+			waitthread fl_ally_moveup local.e local.p local.i
 		}
 		wait 1
+	}
+}end
+
+//1 when a player has walked within 400u of local.org (his trail of positions passes it): an ally standing there has
+//been passed, so he is behind the player
+fl_ally_passed local.org:{
+	if( level.fl_crumbN == NIL ){ end 0 }
+	local.n = level.fl_crumbN
+	if( local.n > level.fl_crumbMax ){ local.n = level.fl_crumbMax }
+	for( local.k = 1; local.k <= local.n; local.k++ ){
+		if( ( vector_length ( level.fl_crumb[local.k] - local.org ) ) < 400 ){ end 1 }
+	}
+}end 0
+
+//[flfix2 user 2026-11-13, bug-11098 follow-up] where the players have walked (every 128u, on the ground): the trail
+//goal is one of these spots, not a point on a straight line (the user's log: 56 'couldn't find end node' - the
+//straight-line goals fell off the path graph and the allies stood still for good)
+fl_crumbs:{
+	level.fl_crumbMax = 160
+	level.fl_crumbN = 0
+	while( 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( ( waitthread fl_live local.p ) != 1 ){ continue }
+			if( local.p.turret != NIL && local.p.turret != NULL ){ continue }
+			local.o = local.p.origin
+			local.gr = trace ( local.o + ( 0 0 8 ) ) ( local.o - ( 0 0 40 ) ) 1
+			if( local.gr[2] < local.o[2] - 24 ){ continue }		//in the air (jumping, falling, on a ladder)
+			local.last = level.fl_crumbLast[local.p.entnum]
+			if( local.last != NIL ){
+				if( ( vector_length ( local.last - local.o ) ) < 128 ){ continue }
+			}
+			level.fl_crumbLast[local.p.entnum] = local.o
+			level.fl_crumbN++
+			local.k = ( ( level.fl_crumbN - 1 ) % level.fl_crumbMax ) + 1
+			level.fl_crumb[local.k] = local.o
+			level.fl_crumbT[local.k] = level.time
+		}
+		wait 0.5
+	}
+}end
+
+//one move up behind the player: the crumb nearest 820u behind him that is closer to him than the ally is; a goal the
+//ally cannot reach (no motion in 2.5 s: no path) is dropped and the next one tried; after repeated failures an ally
+//nobody can see is put on a crumb behind the player that nobody can see either (never left behind for good)
+fl_ally_moveup local.e local.p local.i:{
+	local.dEP = vector_length ( local.p.origin - local.e.origin )
+	local.tried = 0
+	local.n = 0
+	if( level.fl_crumbN != NIL ){ local.n = level.fl_crumbN }
+	local.bad[0] = 0
+	if( local.n > 0 && level.fl_crumbMax != NIL ){
+		if( local.n > level.fl_crumbMax ){ local.n = level.fl_crumbMax }
+	}
+	while( local.tried < 3 ){
+		local.best = 0
+		local.bs = 99999
+		for( local.k = 1; local.k <= local.n; local.k++ ){
+			if( local.bad[local.k] == 1 ){ continue }
+			local.q = level.fl_crumb[local.k]
+			local.dq = vector_length ( local.p.origin - local.q )
+			if( local.dq < 500 || local.dq > local.dEP - 150 ){ continue }
+			//on HIS side of the player: between the ally and the player, never past the player (a crumb the player
+			//left on the far side would send the ally back the way he came)
+			if( ( vector_length ( local.q - local.e.origin ) ) > local.dEP ){ continue }
+			local.sc = abs ( local.dq - 820 )
+			if( local.sc < local.bs ){
+				local.bs = local.sc
+				local.best = local.k
+			}
+		}
+		if( local.best == 0 ){
+			if( local.tried == 0 ){
+				//no spot of the player's trail lies between them (he teleported, or walked round): not stuck, just
+				//nothing to move to yet - only an ally left far behind counts as stranded
+				if( local.dEP < 1600 ){ end }
+			}
+			break
+		}
+		local.bad[local.best] = 1
+		local.q = level.fl_crumb[local.best]
+		local.tried++
+		println( "^~^~^ FLSQUAD trail ally " + local.i + " moves up to " + local.q + " (" + ( vector_length ( local.p.origin - local.q ) ) + "u behind the player, try " + local.tried + ")" )
+		local.from = local.e.origin
+		local.e runto local.q
+		local.t0 = level.time
+		local.ok = 1
+		while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 10 && ( vector_length ( local.e.origin - local.q ) ) > 150 ){
+			wait 0.25
+			if( local.e == NULL ){ end }
+			if( level.time - local.t0 > 2.5 && ( vector_length ( local.e.origin - local.from ) ) < 40 ){
+				local.ok = 0
+				break
+			}
+		}
+		if( local.e == NULL || !( isalive local.e ) ){ end }
+		if( local.ok == 1 ){
+			local.e.fl_stuck = 0
+			end
+		}
+		println( "^~^~^ FLSQUAD trail ally " + local.i + " cannot reach " + local.q + " (no motion in 2.5 s)" )
+	}
+	local.e.fl_stuck++
+	if( local.e.fl_stuck < 2 ){ end }
+	//last resort, out of every player's sight: an unreachable or stranded ally is placed on a crumb behind the player
+	if( ( waitthread fl_seen local.e.origin ) == 1 ){ end }
+	for( local.k = 1; local.k <= local.n; local.k++ ){
+		local.q = level.fl_crumb[local.k]
+		local.dq = vector_length ( local.p.origin - local.q )
+		if( local.dq < 700 || local.dq > 1100 || local.dq > local.dEP - 300 ){ continue }
+		if( ( vector_length ( local.q - local.e.origin ) ) > local.dEP ){ continue }
+		if( ( waitthread fl_seen local.q ) == 1 ){ continue }
+		println( "^~^~^ FLSQUAD trail ally " + local.i + " stranded at " + local.e.origin + ": placed unseen at " + local.q + " (" + local.dq + "u behind the player)" )
+		local.e.origin = local.q
+		local.e.fl_stuck = 0
+		end
 	}
 }end
 
@@ -880,8 +1063,17 @@ fl_deathlog local.side local.g local.cls:{
 		if( ( sighttrace ( local.p.origin + ( 0 0 82 ) ) ( local.o + ( 0 0 40 ) ) 1 ) == 1 ){ local.see = 1 }
 	}
 	local.cause = "fight"
+	//[flfix2] who killed him (the coop pain handler's record: Germans only - allies run without it)
+	local.kb = "unknown"
+	if( self.fact ){
+		if( self.fact.attacker ){
+			local.kb = self.fact.attacker.classname
+			if( local.kb == "Actor" ){ local.kb = "ai_" + self.fact.attacker.team }
+			if( local.kb == "Player" ){ local.kb = "player" }
+		}
+	}
 	if( level.fl_blastT != NIL && ( level.time - level.fl_blastT ) < 0.5 && ( vector_length ( level.fl_blastO - local.o ) ) < 450 ){ local.cause = "blast" }
-	println( "^~^~^ FLSET death " + local.side + " area=" + local.g + " cls=" + local.cls + " at " + local.o + " cause=" + local.cause + " player_dist=" + ( int local.d ) + " player_sees=" + local.see + " t=" + level.time )
+	println( "^~^~^ FLSET death " + local.side + " area=" + local.g + " cls=" + local.cls + " at " + local.o + " cause=" + local.cause + " player_dist=" + ( int local.d ) + " player_sees=" + local.see + " by=" + local.kb + " t=" + level.time )
 }end
 
 //[flfix2] nothing fights or dies off-screen (user, 2026-11-11: "It didn't make sense to have areas of the map where the
@@ -941,6 +1133,10 @@ fl_mk_ally local.org local.i:{
 	local.e droptofloor
 	local.e american
 	local.e.team = "american"
+	//[flfix2 user 2026-11-13, approved deviation] no BAR: its sustained fire cut the Germans down fastest; the tuned
+	//kit (coop_mod/discallies.scr) is Thompson / Garand. coop_discAllyTune 0 = the old paratrooper kit, for comparison
+	local.tuned = 1
+	if( getcvar "coop_discAllyTune" == "0" ){ local.tuned = 0 }
 	switch( local.i % 3 ){
 		case 0:
 			local.e gun "thompson"
@@ -949,12 +1145,13 @@ fl_mk_ally local.org local.i:{
 			local.e gun "m1 garand"
 			break
 		default:
-			local.e gun "bar"
+			if( local.tuned == 1 ){ local.e gun "m1 garand" }else{ local.e gun "bar" }
 			break
 	}
 	local.e.health = 300
 	local.e.accuracy = 60
 	local.e.noticescale = 50		//notices enemies twice as fast as the default (paradrop.scr [209])
+	local.e waitthread coop_mod/discallies.scr::tune		//[flfix2] allies support, the player does the killing
 	local.e.leash = 1024
 	local.e dontdropweapons
 	local.e rendereffects "+coopboss"	//the allied star over his head (cgame CG_ActorOverheadIcon), as on our paratroopers
@@ -979,6 +1176,42 @@ fl_testgo:{
 				local.p.velocity = ( 0 0 0 )
 				local.p face ( ( float( getcvar "coop_fltestGoPitch" ) ) local.yaw 0 )
 				println( "^~^~^ FLTEST go10 " + local.o + " yaw " + local.yaw + " client=" + local.p.entnum )
+			}
+		}
+		if( getcvar "coop_fltestAim" == "1" && $player[1] != NULL ){
+			//dev (balance proof): the first player looks at the nearest living German he can see within 2500u, chest
+			//high - the test client holds fire in bursts, so the player takes part in the fight like a human would
+			local.pp = $player[1]
+			local.eye = local.pp.origin + ( 0 0 82 )
+			local.tb = NULL
+			local.td = 2500
+			for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+				local.a = level.fl_axisEnt[local.k]
+				if( local.a == NIL || local.a == NULL ){ continue }
+				if( !( isalive local.a ) ){ continue }
+				local.d = vector_length ( local.a.origin - local.pp.origin )
+				if( local.d < local.td ){
+					if( ( sighttrace local.eye ( local.a.origin + ( 0 0 50 ) ) 1 ) == 1 ){
+						local.td = local.d
+						local.tb = local.a
+					}
+				}
+			}
+			if( local.tb != NULL ){
+				local.ang = vector_toangles ( ( local.tb.origin + ( 0 0 50 ) ) - local.eye )
+				local.pp face local.ang
+			}
+		}
+		if( getcvar "coop_fltestAllies" == "1" ){
+			//dev: where every living allied soldier stands, and how far from the first player (trail proof)
+			setcvar "coop_fltestAllies" "0"
+			for( local.k = 1; local.k <= level.fl_ally_n; local.k++ ){
+				local.a = level.fl_allyE[local.k]
+				if( local.a == NIL || local.a == NULL ){ continue }
+				if( !( isalive local.a ) ){ continue }
+				local.dp = 0 - 1
+				if( $player[1] != NULL ){ local.dp = int ( vector_length ( $player[1].origin - local.a.origin ) ) }
+				println( "^~^~^ FLTEST ally " + local.k + " at " + local.a.origin + " player_dist " + local.dp )
 			}
 		}
 		if( getcvar "coop_fltestWhere" == "1" ){
@@ -1086,22 +1319,64 @@ fl_cues:{
 			}
 		}
 	}
-	if( local.tower != NIL ){ thread fl_cue_at "conway_tower" local.tower 1300 }
-	if( local.nest != NIL ){ thread fl_cue_at "grenade_nest" local.nest 1500 }
+	if( local.tower != NIL ){ thread fl_cue_at "conway_tower" local.tower 1300 0 }
+	if( local.nest != NIL ){ thread fl_cue_at "grenade_nest" local.nest 1500 1 }
 	thread fl_cue_dock
 }end
 
-fl_cue_at local.key local.org local.r:{
+//local.ger 1 = a German line: it needs a living German there to say it, and comes from him (fl_cue_speaker)
+fl_cue_at local.key local.org local.r local.ger:{
 	local.p = waitthread fl_near local.org local.r
-	waitthread fl_say local.key local.org
+	if( local.ger != 1 ){
+		waitthread fl_say local.key local.org
+		end
+	}
+	local.spk = waitthread fl_cue_speaker local.org 900 0
+	if( local.spk == NULL ){
+		println( "^~^~^ FLCUE " + local.key + " skipped: no living German within 900u of " + local.org )
+		end
+	}
+	println( "^~^~^ FLCUE " + local.key + " speaker " + local.spk.entnum + " at " + local.spk.origin )
+	waitthread fl_say local.key local.spk.origin
 }end
 
+//[flfix2 user 2026-11-13] "the dialogue near the last mg42 kicks off after I have already killed the guys (its germans
+//talking)": a German conversation is said by living Germans who have not seen a fight yet. Speaker = the nearest
+//living German within local.r of local.org (local.calm 1: only one with no enemy, i.e. not alerted); NULL = nobody
+fl_cue_speaker local.org local.r local.calm:{
+	local.best = NULL
+	local.bd = local.r
+	for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+		local.a = level.fl_axisEnt[local.k]
+		if( local.a == NIL || local.a == NULL ){ continue }
+		if( !( isalive local.a ) ){ continue }
+		if( local.calm == 1 && local.a.enemy != NULL && local.a.enemy != NIL ){ continue }
+		local.d = vector_length ( local.a.origin - local.org )
+		if( local.d < local.bd ){
+			local.bd = local.d
+			local.best = local.a
+		}
+	}
+}end local.best
+
+//the dock conversation: only while its speakers are alive and unalerted - it starts when a player comes within 1500u
+//of the dock and there are calm Germans there to hold it, each line comes from a living speaker, and it stops for good
+//the moment none is left (dead, or alerted by the fight)
 fl_cue_dock:{
 	local.org = level.fl_dockPos
 	local.p = waitthread fl_near local.org 1500
-	waitthread fl_say "dock_1" local.org
-	waitthread fl_say "dock_2" local.org
-	waitthread fl_say "dock_3" local.org
+	local.k[1] = "dock_1"
+	local.k[2] = "dock_2"
+	local.k[3] = "dock_3"
+	for( local.i = 1; local.i <= 3; local.i++ ){
+		local.spk = waitthread fl_cue_speaker local.org 700 1
+		if( local.spk == NULL ){
+			println( "^~^~^ FLCUE dock conversation stops before " + local.k[local.i] + ": no calm living German within 700u of the dock" )
+			end
+		}
+		println( "^~^~^ FLCUE " + local.k[local.i] + " speaker " + local.spk.entnum + " at " + local.spk.origin )
+		waitthread fl_say local.k[local.i] local.spk.origin
+	}
 }end
 
 //=========================================================================
@@ -1128,14 +1403,23 @@ fl_interrogation:{
 		if( level.fl_interrogState != "live" ){ end }
 		waitthread fl_say local.k[local.i] local.org
 	}
-	//Frontline's bank order ends interrog_4, interrog_5 (a 7.7 s threat with pauses), interrog_6 (a short
-	//closing line); none of the cues carries a gunshot (no transient in any of them), so the shot is ours,
-	//between 5 and 6: he draws and aims through interrog_5 and fires as it ends. Killing him first = rescue.
+	//Frontline's bank order ends interrog_4, interrog_5, interrog_6 (a short closing line). [flfix2 user 2026-11-13]
+	//"I heard the audio of him killing castro but when I got in there he was still alive": interrog_5 OPENS with the
+	//shot - 0.5 s of full-scale bang decaying into its room tail, then his words (envelope of the converted wav; the
+	//earlier note "no transient in any cue" was wrong). We played it while he only aimed, and fired after it. Now the
+	//shot is atomic: he steps up and aims (fl_officer_aim, the proven fl_castro_execute order), holds the aim 5 s (the
+	//rescue window, about what the old 7.7 s line gave), then the line's bang, the prisoner's death and the state
+	//change happen in one frame (fl_castro_shoot plays interrog_5); kill him first and the line never plays.
 	if( level.fl_interrogState != "live" ){ end }
-	thread fl_officer_aim
-	waitthread fl_say "interrog_5" local.org
+	waitthread fl_officer_aim
+	wait 5.0
 	if( level.fl_interrogState != "live" ){ end }
 	waitthread fl_castro_shoot "dialogue"
+	if( level.fl_castroShotT != NIL ){
+		local.l5 = 7.66
+		if( level.fl_cue_len["interrog_5"] != NIL ){ local.l5 = level.fl_cue_len["interrog_5"] }
+		while( level.time < level.fl_castroShotT + local.l5 + 0.4 ){ waitframe }
+	}
 	if( level.fl_officer != NIL && level.fl_officer != NULL && ( isalive level.fl_officer ) ){
 		waitthread fl_say "interrog_6" local.org
 		level.fl_officer threatbias 1000
@@ -1147,10 +1431,31 @@ fl_interrogation:{
 //at trigger 37 (3.2 m), but ours frees the prisoner when a player comes within 200u of his chair (the user's rescue
 //design, kept 2026-11-13) and trigger 37 is inside that: the lines would never play. Our distance stays, listed
 fl_interrog_start:{
-	local.p = waitthread fl_near level.fl_objPos[3] 1100
-	println( "^~^~^ FLINT lines start (1100u) by " + local.p.entnum + " at " + level.time )
+	//[flfix2 user 2026-11-13] "the dialogue for interrogation kicks off before you get near it": 1100u was through
+	//walls and a street away. Now the lines start when a player can hear the room: within 350u of the officer, or
+	//within 750u with a clear line from his eyes to the officer's head (the doorway / the breach hole) - the original's
+	//trigger 37 sits 54u from the officer, still inside our 200u rescue radius, so it cannot be used as is
+	local.p = waitthread fl_interrog_hear
+	println( "^~^~^ FLINT lines start (hearing range) by " + local.p.entnum + " at " + level.time + " d=" + ( vector_length ( local.p.origin - level.fl_objPos[3] ) ) )
 	thread fl_interrogation
 	level.fl_talkThread = parm.previousthread
+}end
+
+fl_interrog_hear:{
+	while( 1 ){
+		local.c = level.fl_objPos[3] + ( 0 0 60 )
+		if( level.fl_officer != NIL && level.fl_officer != NULL ){ local.c = level.fl_officer.origin + ( 0 0 60 ) }
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( ( waitthread fl_live local.p ) != 1 ){ continue }
+			local.d = vector_length ( local.p.origin - local.c )
+			if( local.d < 350 ){ end local.p }
+			if( local.d < 750 ){
+				if( ( sighttrace ( local.p.origin + ( 0 0 82 ) ) local.c 1 ) == 1 ){ end local.p }
+			}
+		}
+		wait 0.25
+	}
 }end
 
 //cut the interrogation dialogue now (rescue / release / execution): stop the line and its thread
@@ -1234,6 +1539,7 @@ fl_mission:{
 	waitthread global/objectives.scr::current_objectives 1
 	level.fl_musicStage = 0
 	thread fl_music_open
+	thread fl_ambience		//[flfix2 round 17] the original's zone beds and fire loops (converter CONV_BUILD 8)
 
 	//1 - resistance drop at the insertion point
 	thread fl_hint_zone level.fl_objPos[1] 384 "fldrop" level.fl_text["hint_drop"] "drop"		//[bug-11103] rec 383, text 52
@@ -1695,6 +2001,18 @@ fl_sp local.k:{
 			local.p = waitthread fl_near2d level.fl_sp_at[local.k] level.fl_sp_r[local.k]
 		}
 	}
+	if( local.name == "sp_p47rocket_tank1_1" ){
+		//[flfix2 user 2026-11-13] the rocket pass kills the Panzer: it comes after the tank has fired twice in a
+		//player's view (fl_tank_fire), 45 s cap
+		local.tw = level.time
+		while( level.time - local.tw < 45 && level.fl_tankDead != 1 ){
+			if( level.fl_tankShots != NIL ){
+				if( level.fl_tankShots >= 2 ){ break }
+			}
+			wait 0.2
+		}
+		println( "^~^~^ FLSP rocket pass held " + ( level.time - local.tw ) + " s for the Panzer's shots (" + level.fl_tankShots + ")" )
+	}
 	if( level.fl_sp_delay[local.k] != NIL ){ wait level.fl_sp_delay[local.k] }
 	local.tstart = NIL
 	//[flfix2 bug-11110] the emulator's real-speed frames (dock_early_sheet.png, house_early_sheet.png): bomb A and the house
@@ -1741,6 +2059,7 @@ fl_sp local.k:{
 	local.src = level.fl_sp_model[local.k]
 	if( level.fl_sp_om[local.k] != NIL && local.e == $(level.fl_sp_om[local.k]) ){ local.src = "frontline mesh " + level.fl_sp_om[local.k] }
 	println( "^~^~^ FLSP start " + local.k + " " + local.name + " " + local.src )
+	if( local.name == "sp_house_1_1_01" ){ thread fl_house_dust }
 	println( "^~^~^ FLSET seq " + local.name + " start at " + level.time )
 	level.fl_sp_t0[local.name] = level.time
 	if( level.fl_sp_lead[local.name] != NIL ){ level.fl_sp_t0[local.name] = level.time - level.fl_sp_lead[local.name] }
@@ -2012,11 +2331,28 @@ fl_tank_fire local.t0 local.gun:{
 	local.tg = waitthread fl_near_player local.t.origin
 	if( local.gun != NULL && local.tg != NULL ){ local.gun setAimTarget local.tg }
 	println( "^~^~^ FLPZ turret tracks at +" + ( level.time - local.t0 ) )
+	//[flfix2 user 2026-11-13] "i didnt notice a panzer firing if it was by the bridge it blew up": the trigger can fire
+	//2400u from the tank, so its three shots went off unseen and the rocket pass killed it a minute later. The shots
+	//keep the trace's spacing (+216 / +251 / +407 ticks) but the first one waits until a player has the tank in view or
+	//is within 1500u of it (60 s cap), and the rocket pass waits for the second shot (fl_sp)
+	level.fl_tankShots = 0
+	local.tv = level.time
+	while( local.t != NULL && level.fl_tankDead != 1 && level.time - local.t0 < 60 ){
+		local.np = waitthread fl_near_player local.t.origin
+		if( local.np != NULL && ( vector_length ( local.np.origin - local.t.origin ) ) < 1500 ){ break }
+		if( ( waitthread fl_seen local.t.origin ) == 1 ){ break }
+		wait 0.2
+	}
+	if( local.t == NULL || level.fl_tankDead == 1 ){ end }
+	local.tv = level.time
+	local.base = local.t0
+	if( local.tv + 0.7 - 3.6 > local.base ){ local.base = local.tv + 0.7 - 3.6 }
+	println( "^~^~^ FLPZ tank in a player's view at +" + ( local.tv - local.t0 ) + ": shots from +" + ( local.base + 3.6 - local.t0 ) )
 	local.shot[1] = 3.6
 	local.shot[2] = 4.183
 	local.shot[3] = 6.783
 	for( local.k = 1; local.k <= 3; local.k++ ){
-		while( level.time < local.t0 + local.shot[local.k] ){
+		while( level.time < local.base + local.shot[local.k] ){
 			if( local.gun != NULL ){
 				local.tg2 = waitthread fl_near_player local.t.origin
 				if( local.tg2 != NULL && local.tg2 != local.tg ){
@@ -2028,6 +2364,7 @@ fl_tank_fire local.t0 local.gun:{
 		}
 		if( local.t == NULL || level.fl_tankDead == 1 ){ end }
 		if( local.gun != NULL ){ local.gun anim fire }
+		level.fl_tankShots = local.k
 		println( "^~^~^ FLPZ cannon " + local.k + " at +" + ( level.time - local.t0 ) )
 	}
 	//+449: the hull MG, bursts every 12-18 ticks while a player is in range
@@ -2950,18 +3287,36 @@ fl_jeep_wounded local.j:{
 	if( level.fl_cue_len["mg_hurt"] != NIL ){ local.len = level.fl_cue_len["mg_hurt"] }
 	wait ( local.len + 1.0 )
 	if( self == NULL || !( isalive self ) ){ end }
-	//a death from the floor: the stock death clips start standing (he popped up to die). The coop DBNO set's own
-	//floor death is not on the AI models; the stock prone death (death_prone, deaths/death_prone1), then he stays a
-	//corpse in its last frame (bedead, the fl_jeep_thrown_stay recipe)
+	//[flfix2 user 2026-11-13] "the allied that dies by the gun does not naturally go into a death position he kinda
+	//flips": death_prone starts from a prone-on-belly pose, the downed cycle (23A825_InjuredCycle) lies on his back.
+	//He now settles from the cycle into the stock on-the-back dead pose (dead_poses.tik dead_pose3, pose_c(back) - the
+	//family the playdead Germans here already use), blended slowly over 1.2 s so it reads as a last breath, then
+	//stays: a stub death handler keeps the engine's own death clip off him (the coop_mod/wounded.scr crawl-death
+	//recipe) and the pose is re-issued on the body (gags/t2l3_medic.scr keeps Webber's dead pose the same way).
+	//(23A826_DeadPose, Webber's own pose, was tried first: it is a half-sitting, fist-raised pose, base0 stills.)
 	self.flags["fl_down"] = 0
 	waitframe
-	self anim death_prone
-	println( "^~^~^ FLJEEP gunner dies " + ( local.len + 1.0 ) + " s after his line began" )
-	self waittill animdone
 	if( self == NULL ){ end }
-	self bedead
+	self.deathhandler = maps/coop_fl_1_1.scr::fl_gunner_deadstub
+	self.blendtime = 1.2
+	self anim_noclip dead_pose3
+	println( "^~^~^ FLJEEP gunner dies " + ( local.len + 1.0 ) + " s after his line began (settles into dead_pose3)" )
+	wait 1.4
+	if( self == NULL ){ end }
+	if( isalive self ){
+		self takedamage
+		self damage self 15000 self self.origin ( 0 0 1 ) ( 0 0 1 ) 0 0 7 0
+	}
 	println( "^~^~^ FLJEEP gunner dead on the floor at " + self.origin )
+	while( self != NULL ){
+		self anim_noclip dead_pose3
+		wait 2
+	}
 }end
+
+fl_gunner_deadstub:
+	self.position = "dead"
+end
 
 fl_jeep_gunner_cycle:{
 	while( self != NULL && self.flags["fl_down"] == 1 && ( isalive self ) ){
@@ -3007,6 +3362,20 @@ fl_jeep_30cal:{
 			local.mode = local.m
 			if( local.m == "1" ){ local.t hide; local.g show }else{ local.t show; local.g hide }
 			println( "^~^~^ FLJEEP 30cal vis " + local.m )
+		}
+		//[flfix2 user 2026-11-13] "30 cal is glitched its like two are inside of each other": a mounted player sees the
+		//turret's own first-person gun (the engine puts models/statweapons/30cal_viewmodel.tik on his eyes and hides
+		//the world turret from him, weapturret.cpp P_ThinkActive); the disc mesh is now hidden from him as well while
+		//he is on the gun - everybody else still sees the disc gun follow his aim
+		local.own = NIL
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			if( $player[local.k] != NULL && $player[local.k].turret == local.t ){ local.own = $player[local.k] }
+		}
+		if( local.own != local.ownWas ){
+			local.g svflags "-notsingleclient"
+			if( local.own != NIL ){ local.g svflags "+notsingleclient" local.own }
+			local.ownWas = local.own
+			if( local.own != NIL ){ println( "^~^~^ FLJEEP 30cal mounted by " + local.own.entnum + ": disc mesh hidden from him" ) }else{ println( "^~^~^ FLJEEP 30cal free: disc mesh shown to all" ) }
 		}
 		local.u = getcvar "coop_fltest30"
 		if( local.u != "" && local.u != "0" && $player[1] != NULL ){
@@ -3373,7 +3742,7 @@ fl_breach:{
 		local.s = spawn script_origin origin ( local.mo + ( 0 0 40 ) )
 		local.s playsound coop_flcrate
 		while( level.time < local.u + 1.0 && level.fl_breachShot != 1 ){ waitframe }
-		local.s loopsound coop_snd_fire_small
+		if( level.fl_fire_alias != NIL ){ local.s loopsound level.fl_fire_alias }else{ local.s loopsound coop_snd_fire_small }	//[round 17] the disc's crackle (sound set 716 = 446)
 		local.f = spawn script_model model "models/emitters/fireandsmoke.tik" origin ( local.mo + ( 0 0 44 ) )
 		local.f notsolid
 		local.f scale 0.25
@@ -3780,6 +4149,10 @@ fl_castro_shoot local.why:{
 	//headmodel/headskin combined in Actor::setModel, which a script_model never gets).
 	level.fl_castro nodamage
 	println( "^~^~^ FLSHOOT 2 fire" )
+	//the shot is the bang at the start of interrog_5 (above): sound, aim, blood and his slump start together
+	local.lsrc = level.fl_officer.origin
+	thread fl_say "interrog_5" local.lsrc
+	level.fl_castroShotT = level.time
 	level.fl_officer setaimtarget level.fl_headTarget 1
 	level.fl_officer upperanim pistol_shoot_down
 	thread fl_animcheck level.fl_officer "pistol_shoot_down"
@@ -3800,7 +4173,7 @@ fl_castro_shoot local.why:{
 	if( level.fl_rifle != NIL && level.fl_rifle != NULL ){ level.fl_rifle hide }	//nothing usable left behind
 	waitthread global/objectives.scr::add_objectives 7 1 level.fl_text_optRescue level.fl_castroSeat
 	waitthread coop_mod/feed.scr::feed_all 1 "flcastro" level.fl_text_executed
-	println( "^~^~^ FLSET prisoner executed (" + local.why + ")" )
+	println( "^~^~^ FLSET prisoner executed (" + local.why + ") - shot and interrog_5 at " + level.fl_castroShotT )
 	wait 3
 	if( local.b != NIL && local.b != NULL ){ local.b remove }
 	if( local.d != NIL && local.d != NULL ){ local.d remove }
@@ -3917,4 +4290,97 @@ fl_assist:{
 			wait 14
 		}
 	}
+}end
+
+//[flfix2 round 17] Frontline's ambience zones and fire loops (TRACE_ambience.md), from the converter's
+//level.fl_amb_* / fl_ambz_* / fl_fire_* (maps/coop_fl_1_1_data.scr, CONV_BUILD 8). One levelwide bed at a time,
+//switched when a living player ENTERS a zone (stepping in, not standing in); the bed keeps playing after he
+//leaves, until another zone switches it, as the original. The fire crackle loops at its three spots, heard from
+//the spot: started when a living player enters the spot's radius, stopped when nobody is inside any more where
+//the record sends the stop message (recs 99, 101), never stopped once started otherwise (rec 100).
+//Zone tests are 2D (the disc spheres sit at z 0, the streets lie ~170 below), like fl_near2d.
+//coop_flAmbVol (default 1) scales the beds, coop_flFireVol (default 1) the fire loops.
+fl_ambience:{
+	if( level.fl_amb_n == NIL || level.fl_amb_n < 1 || level.fl_ambz_n == NIL ){
+		println( "^~^~^ FLAMB off: no ambience in this pak (convert again)" )
+		end
+	}
+	local.bv = 1.0
+	if( getcvar "coop_flAmbVol" != "" ){ local.bv = float( getcvar "coop_flAmbVol" ) }
+	local.fv = 1.0
+	if( getcvar "coop_flFireVol" != "" ){ local.fv = float( getcvar "coop_flFireVol" ) }
+	level.fl_ambEnt = spawn script_model
+	level.fl_ambEnt model "fx/dummy.tik"
+	level.fl_ambEnt notsolid
+	level.fl_ambBed = 0
+	for( local.z = 1; local.z <= level.fl_ambz_n; local.z++ ){ local.zin[local.z] = 0 }
+	local.nf = 0
+	if( level.fl_fire_alias != NIL && level.fl_fire_n != NIL ){ local.nf = level.fl_fire_n }
+	for( local.f = 1; local.f <= local.nf; local.f++ ){
+		level.fl_fireEnt[local.f] = spawn script_origin origin level.fl_fire[local.f]
+		local.fon[local.f] = 0
+	}
+	println( "^~^~^ FLAMB start beds=" + level.fl_amb_n + " zones=" + level.fl_ambz_n + " fires=" + local.nf )
+	while( 1 ){
+		local.want = 0
+		for( local.z = 1; local.z <= level.fl_ambz_n; local.z++ ){
+			local.occ = waitthread fl_amb_occupied level.fl_ambz[local.z] level.fl_ambz_r[local.z]
+			if( local.occ == 1 && local.zin[local.z] != 1 ){ local.want = level.fl_ambz_bed[local.z] }
+			local.zin[local.z] = local.occ
+		}
+		if( local.want > 0 && local.want != level.fl_ambBed ){
+			level.fl_ambEnt stoploopsound
+			level.fl_ambEnt loopsound level.fl_amb_alias[local.want] local.bv "levelwide"
+			println( "^~^~^ FLAMB bed " + level.fl_ambBed + " -> " + local.want + " at " + level.time )
+			level.fl_ambBed = local.want
+		}
+		//keep the levelwide emitter on a player so the loop is never parked at the world origin (ambience.scr idiom)
+		if( $player != NULL && $player[1] != NULL ){ level.fl_ambEnt.origin = $player[1].origin }
+		for( local.f = 1; local.f <= local.nf; local.f++ ){
+			local.occ = waitthread fl_amb_occupied level.fl_fire[local.f] level.fl_fire_r[local.f]
+			if( local.occ == 1 && local.fon[local.f] != 1 ){
+				level.fl_fireEnt[local.f] loopsound level.fl_fire_alias local.fv
+				local.fon[local.f] = 1
+				println( "^~^~^ FLAMB fire " + local.f + " (rec " + level.fl_fire_rec[local.f] + ") on at " + level.time )
+			}
+			if( local.occ != 1 && local.fon[local.f] == 1 && level.fl_fire_stop[local.f] == 1 ){
+				level.fl_fireEnt[local.f] stoploopsound
+				local.fon[local.f] = 0
+				println( "^~^~^ FLAMB fire " + local.f + " (rec " + level.fl_fire_rec[local.f] + ") off at " + level.time )
+			}
+		}
+		wait 0.25
+	}
+}end
+
+//1 when any living player stands within local.r (2D) of local.org
+fl_amb_occupied local.org local.r:{
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( ( waitthread fl_live local.p ) == 1 ){
+			local.d = local.p.origin - local.org
+			local.d[2] = 0
+			if( ( vector_length local.d ) < local.r ){ end 1 }
+		}
+	}
+}end 0
+
+//[flfix2 user 2026-11-13] "I dont feel like I saw the two houses sections": the original's real-speed frames
+//(ref_xemu clips/house_early_sheet.png) fill the street with dust by +26 ticks and leave a black smoke column over the
+//bare rafters (+51 .. +147); ours had only the bomb's fireball. Stand-ins: a stock dust cloud at the house as its
+//parts start, then a long fire-smoke column over it (stock emitters; the disc's particle records are not decoded)
+fl_house_dust:{
+	local.o = ( 4248 ( 0 - 2318 ) ( 0 - 168 ) )
+	local.d1 = spawn "models/emitters/mortar_dirt_dustcloud.tik"
+	local.d2 = spawn "models/emitters/tehao_explosiondust.tik"
+	local.sm = spawn "models/emitters/tehao_firesmoke_long.tik"
+	if( local.d1 != NULL ){ local.d1.origin = local.o + ( 0 0 40 ); local.d1 notsolid; local.d1 anim start }
+	if( local.d2 != NULL ){ local.d2.origin = local.o + ( 0 0 120 ); local.d2 notsolid; local.d2 anim start }
+	if( local.sm != NULL ){ local.sm.origin = local.o + ( 0 0 160 ); local.sm notsolid; local.sm anim start }
+	println( "^~^~^ FLSP house dust and smoke at " + local.o )
+	wait 8
+	if( local.d1 != NULL ){ local.d1 remove }
+	if( local.d2 != NULL ){ local.d2 remove }
+	wait 90
+	if( local.sm != NULL ){ local.sm remove }
 }end
