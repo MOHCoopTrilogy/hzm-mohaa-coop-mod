@@ -1,0 +1,621 @@
+//=========================================================================
+// HZM coop - player-count enemy scaling for the converted disc missions (Sealed Orders coop_fl_1_1, Their
+// Dying Breath coop_ea_1_11). User-approved 2026-11-13 (SCALING_PLAN.md).
+//
+// 1 player = exactly the disc's fight: nothing here adds a man, the maps' own spawn code runs untouched.
+// 2+ players: extra men come only from the disc's own spawn points / records, on the same wave trigger, after the
+// disc's own men of that point have all been made, and only while no player sees the spot (user rule: every AI
+// spawns out of view, grounded, and paths to its goal). Each extra is built by the map's own actor function, so he
+// gets the original's squad, objective chain, start state and off-screen wake.
+// Extras carry flags["coop_discExtra"] = 1. Their deaths send no disc message, counter or objective count (the maps
+// skip their death sends for an extra), so every scripted step still fires on the disc's own men.
+// Never scaled: allies, scene / ICS / pose actors, the checkpoint guards, the PA speaker, the bridge planter,
+// Neumann and his officers, every officer, MG crews and gun waves, tank squads, play-dead / death-ambush men,
+// talkers, the interrogation officer, single-man points with a death channel feeding a scripted step.
+// No health scaling. The mod's accuracy scaling (aihandler.scr::calculateAccuracy) stays as on every map.
+// The generic cloner (aihandler.scr::coop_tryDuplicateActor) is off on both maps: level.coop_noReplicas = 1.
+//
+// Factor on a wave's disc total, by active players (main.scr::coop_activePlayerCount, read once the roster settles):
+//     1 -> 1.0    2 -> 1.5    3 -> 2.0    4+ -> 2.5        total = disc x factor, rounded to the nearest man
+// Caps: extras per wave (coop_discScaleWaveCap, 8); alive at once per EA point = disc alive x factor rounded up, at
+// most disc alive + 2; level-wide live Germans (coop_discScaleAliveMax: EA 32, FL 24); the mod's live-German
+// entity-budget hardcap (level.coop_aiScaleHardCap) and a free-entity floor (coop_discScaleEntFree, 160).
+// Cvars: coop_discScale 0 = disc counts at any player count; coop_discScaleF2 / F3 / F4 override the table;
+// coop_discScaleTest N = count N players (headless runs); coop_discScaleSelfTest 1 (coop_dev 1 only) = the headless
+// census walk below.
+// Log: ^~^~^ DSCALE lines (wave, extra with origin + visible/los at the moment of spawn, skip, census).
+//=========================================================================
+
+//-------------------------------------------------------------------------
+// shared: players, factor, totals, caps
+//-------------------------------------------------------------------------
+dsc_init:{
+	if( level.dsc_init == 1 ){ end }
+	level.dsc_init = 1
+	level.dsc_xN = 0
+	level.dsc_entT = 0 - 100
+	level.dsc_entUsed = 0
+	if( getcvar "coop_dev" == "1" && getcvar "coop_discScaleSelfTest" == "1" ){
+		if( level.ea_sp_n != NIL ){ thread dsc_selftest_ea }
+		else if( level.fl_axis_n != NIL ){ thread dsc_selftest_fl }
+	}
+}end
+
+//active players once the roster has settled (waits for the first player; once per level)
+dsc_players:{
+	local.t = getcvar "coop_discScaleTest"
+	if( local.t != "" && local.t != "0" ){
+		local.pc = int local.t
+		end local.pc
+	}
+	if( level.dsc_settled != 1 ){
+		local.pc = waitthread coop_mod/main.scr::coop_activePlayerCount
+		while( local.pc < 1 ){
+			wait 1
+			local.pc = waitthread coop_mod/main.scr::coop_activePlayerCount
+		}
+		local.settle = 0
+		local.stable = 0
+		while( local.settle < 16 && local.stable < 3 ){
+			wait 0.5
+			local.now = waitthread coop_mod/main.scr::coop_activePlayerCount
+			if( local.now == local.pc ){ local.stable++ }else{ local.stable = 0 }
+			local.pc = local.now
+			local.settle++
+		}
+		level.dsc_settled = 1
+	}
+	local.pc = waitthread coop_mod/main.scr::coop_activePlayerCount
+}end local.pc
+
+//the same count without waiting (0 before anyone is in)
+dsc_players_now:{
+	local.t = getcvar "coop_discScaleTest"
+	if( local.t != "" && local.t != "0" ){
+		local.pc = int local.t
+		end local.pc
+	}
+	local.pc = waitthread coop_mod/main.scr::coop_activePlayerCount
+}end local.pc
+
+dsc_factor local.pc:{
+	local.f = 1.0
+	if( getcvar "coop_discScale" == "0" ){ end local.f }
+	local.k = ""
+	if( local.pc >= 4 ){
+		local.f = 2.5
+		local.k = "coop_discScaleF4"
+	}else if( local.pc == 3 ){
+		local.f = 2.0
+		local.k = "coop_discScaleF3"
+	}else if( local.pc == 2 ){
+		local.f = 1.5
+		local.k = "coop_discScaleF2"
+	}
+	if( local.k != "" ){
+		local.c = getcvar local.k
+		if( local.c != "" ){ local.f = float local.c }
+	}
+	if( local.f < 1 ){ local.f = 1.0 }
+}end local.f
+
+//a wave's total: the disc's count times the factor, to the nearest man (never below the disc's)
+dsc_total local.base local.f:{
+	local.t = int( local.base * local.f + 0.5 )
+	if( local.t < local.base ){ local.t = local.base }
+}end local.t
+
+//alive at once: the disc's times the factor rounded up, at most the disc's + 2
+dsc_alive local.base local.f:{
+	local.x = local.base * local.f
+	local.a = int local.x
+	if( local.a < local.x ){ local.a++ }
+	if( local.a > local.base + 2 ){ local.a = local.base + 2 }
+	if( local.a < local.base ){ local.a = local.base }
+}end local.a
+
+dsc_waveCap:{
+	local.c = 8
+	local.s = getcvar "coop_discScaleWaveCap"
+	if( local.s != "" ){ local.c = int local.s }
+}end local.c
+
+//a count the map makes over and over (area-373 respawns): scaled by the factor of the players in now, never waits
+dsc_scale_n local.base:{
+	local.pc = waitthread dsc_players_now
+	local.f = waitthread dsc_factor local.pc
+	local.n = waitthread dsc_total local.base local.f
+}end local.n
+
+//living Germans on the map (the coop ledger every "are any enemies left" sweep counts)
+dsc_liveAxis:{
+	local.n = 0
+	local.arr = level.coop_actorArray["german"]
+	if( local.arr == NIL ){ end local.n }
+	local.i = 1
+	while( local.i <= local.arr.size ){
+		local.a = local.arr[local.i]
+		if( local.a != NULL && local.a != NIL ){
+			if( isalive local.a ){ local.n++ }
+		}
+		local.i++
+	}
+}end local.n
+
+//1 when one more extra fits under every cap
+dsc_room:{
+	local.cap = 24
+	if( level.ea_sp_n != NIL ){ local.cap = 32 }
+	local.s = getcvar "coop_discScaleAliveMax"
+	if( local.s != "" ){ local.cap = int local.s }
+	local.n = waitthread dsc_liveAxis
+	if( local.n >= local.cap ){ end 0 }
+	if( level.coop_aiScaleHardCap != NIL && local.n >= level.coop_aiScaleHardCap ){ end 0 }
+	//the engine's entity table: a full scan at most every 5 s
+	local.max = int( getcvar "maxentities" )
+	if( local.max < 256 ){ local.max = 1024 }
+	if( level.time - level.dsc_entT > 5 ){
+		local.u = 0
+		local.k = 0
+		while( local.k < local.max ){
+			local.e = getentbyentnum local.k
+			if( local.e != NULL && local.e != NIL ){ local.u++ }
+			local.k++
+		}
+		level.dsc_entUsed = local.u
+		level.dsc_entT = level.time
+	}
+	local.free = 160
+	local.s = getcvar "coop_discScaleEntFree"
+	if( local.s != "" ){ local.free = int local.s }
+	if( level.dsc_entUsed + local.free >= local.max ){ end 0 }
+}end 1
+
+//sight at a spot, independent of the maps' own test (for the log): vis = inside a living player's view cone with a
+//clear line (or within 400u, the maps' rule); los = any living player has a clear line to it at all
+dsc_sight local.org:{
+	local.vis = 0
+	local.los = 0
+	local.c = local.org + ( 0 0 40 )
+	local.i = 1
+	while( $player != NULL && $player != NIL && local.i <= $player.size ){
+		local.p = $player[local.i]
+		local.ok = 1
+		if( local.p == NULL || local.p == NIL ){ local.ok = 0 }
+		else if( local.p.health <= 0 ){ local.ok = 0 }
+		else if( local.p.dmteam == "spectator" ){ local.ok = 0 }
+		if( local.ok == 1 ){
+			local.eye = local.p.origin + ( 0 0 82 )
+			local.d = local.c - local.eye
+			local.len = vector_length local.d
+			if( local.len < 400 ){
+				local.vis = 1
+				local.los = 1
+			}else if( local.len < 8000 ){
+				if( ( sighttrace local.eye local.c 1 ) == 1 ){
+					local.los = 1
+					local.f = angles_toforward local.p.viewangles
+					local.dn = vector_normalize local.d
+					local.dot = local.f[0] * local.dn[0] + local.f[1] * local.dn[1] + local.f[2] * local.dn[2]
+					if( local.dot >= 0.45 && local.len < 5000 ){ local.vis = 1 }
+				}
+			}
+		}
+		local.i++
+	}
+	local.r = local.vis + " " + local.los
+}end local.r
+
+//one log line per extra: where he stands, how far above the floor, whether any player saw / had a line to him
+dsc_logExtra local.map local.pt local.e local.n local.of local.waited:{
+	if( local.e == NULL || local.e == NIL ){
+		println( "^~^~^ DSCALE extra " + local.map + " " + local.pt + " " + local.n + "/" + local.of + " spawn failed" )
+		end
+	}
+	local.s = waitthread dsc_sight local.e.origin
+	local.g = trace ( local.e.origin + ( 0 0 8 ) ) ( local.e.origin - ( 0 0 256 ) ) 1
+	local.gap = local.e.origin[2] - local.g[2]
+	local.live = waitthread dsc_liveAxis
+	println( "^~^~^ DSCALE extra " + local.map + " " + local.pt + " " + local.n + "/" + local.of + " ent " + local.e.entnum + " at " + local.e.origin + " floorgap " + local.gap + " vis_los " + local.s + " waited " + local.waited + " liveAxis " + local.live )
+}end
+
+//-------------------------------------------------------------------------
+// Their Dying Breath (coop_ea_1_11): NPCSpawnPoints. Hook: maps/coop_ea_1_11.scr::ea_sp_run, after the point has
+// made the disc's count. ea_mk_actor marks a man made past the disc count as an extra.
+//-------------------------------------------------------------------------
+
+//"" when a point may be scaled, else why not
+dsc_ea_skip local.i:{
+	if( level.ea_sp_team[local.i] != "axis" ){ end "ally" }
+	if( level.ea_sp_dead != NIL && level.ea_sp_dead[local.i] == 1 ){ end "dead-body prefab" }
+	local.chr = level.ea_sp_chr[local.i]
+	if( local.chr == "GermanOfficerA" || local.chr == "Nemesis_WaffenSScommander" ){ end "officer" }
+	local.nm = level.ea_sp_name[local.i]
+	local.sq = level.ea_sp_sq[local.i]
+	local.g = level.ea_sp_grp[local.i]
+	local.w[1] = "Checkpoint"
+	local.w[2] = "_PA"
+	local.w[3] = "Bridge"
+	local.w[4] = "Nemesis"
+	local.w[5] = "Officer"
+	local.w[6] = "MMG"
+	local.w[7] = "Sniper"
+	local.w[8] = "PlayerStart"
+	local.w[9] = "DeadBody"
+	local.w[10] = "SS_"
+	for( local.k = 1; local.k <= 10; local.k++ ){
+		if( ( waitthread coop_mod/main.scr::containsText local.nm local.w[local.k] 0 ) == 1 ){
+			local.r = "name " + local.w[local.k]
+			end local.r
+		}
+	}
+	//a single man whose death feeds a scripted step
+	if( level.ea_sp_cnt[local.i] <= 1 && level.ea_sp_dn[local.i] > 0 ){ end "single man with a death channel" }
+	//MG crews: the squad the level puts on a gun
+	if( level.ea_mg_n != NIL && level.ea_mg_sq != NIL ){
+		for( local.k = 1; local.k <= level.ea_mg_n; local.k++ ){
+			if( level.ea_mg_sq[local.k] == local.sq ){ end "MG crew" }
+		}
+	}
+	if( level.ea_tk_n != NIL && level.ea_tk_sq != NIL ){
+		for( local.k = 1; local.k <= level.ea_tk_n; local.k++ ){
+			if( level.ea_tk_sq[local.k] == local.sq ){ end "tank squad" }
+		}
+	}
+	//scenes (ICS rigs) and their actors' groups, pose points named for this point or squad
+	if( level.ea_sc_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_sc_n; local.k++ ){
+			if( level.ea_sc_sp != NIL && level.ea_sc_sp[local.k] == local.i ){ end "scene actor" }
+			if( level.ea_sc_b[local.k] == local.g ){ end "scene group" }
+		}
+	}
+	if( level.ea_ic_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_ic_n; local.k++ ){
+			if( level.ea_ic_b[local.k] == local.g ){ end "ICS group" }
+		}
+	}
+	if( level.ea_ps_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_ps_n; local.k++ ){
+			if( level.ea_ps_sp != NIL && level.ea_ps_sp[local.k] == local.i ){ end "pose actor" }
+			if( level.ea_ps_sq != NIL && level.ea_ps_sq[local.k] != "" && level.ea_ps_sq[local.k] == local.sq ){ end "pose squad" }
+		}
+	}
+}end ""
+
+dsc_ea_extras local.i:{
+	waitthread dsc_init
+	if( level.ea_spOff[local.i] == 1 ){ end }
+	if( level.ea_spMade[local.i] < level.ea_sp_cnt[local.i] ){ end }
+	local.why = waitthread dsc_ea_skip local.i
+	if( local.why != "" ){
+		if( local.why != "ally" ){ println( "^~^~^ DSCALE skip ea " + local.i + " " + level.ea_sp_name[local.i] + " (" + local.why + ")" ) }
+		end
+	}
+	local.pc = waitthread dsc_players
+	local.f = waitthread dsc_factor local.pc
+	local.base = level.ea_sp_cnt[local.i]
+	local.tot = waitthread dsc_total local.base local.f
+	local.add = local.tot - local.base
+	local.wc = waitthread dsc_waveCap
+	if( local.add > local.wc ){ local.add = local.wc }
+	local.alv = waitthread dsc_alive level.ea_sp_alive[local.i] local.f
+	println( "^~^~^ DSCALE wave ea " + local.i + " " + level.ea_sp_name[local.i] + " players " + local.pc + " factor " + local.f + " disc " + local.base + " total " + ( local.base + local.add ) + " extra " + local.add + " alive " + level.ea_sp_alive[local.i] + "->" + local.alv )
+	if( local.add <= 0 ){ end }
+	level.dsc_eaAdd[local.i] = local.add
+	local.goal = level.ea_spMade[local.i] + local.add
+	local.n = 0
+	local.tlast = level.time
+	while( level.ea_spMade[local.i] < local.goal && level.ea_spOff[local.i] != 1 ){
+		if( level.time - local.tlast > 180 ){
+			println( "^~^~^ DSCALE skip ea " + local.i + " " + level.ea_sp_name[local.i] + " remaining " + ( local.goal - level.ea_spMade[local.i] ) + " extras: no room or no unseen spot for 180 s" )
+			break
+		}
+		if( level.ea_spAlive[local.i] < local.alv && ( waitthread dsc_room ) == 1 ){
+			local.t0 = level.time
+			local.at = level.ea_sp_pos[local.i]
+			local.seen = waitthread maps/coop_ea_1_11.scr::ea_seen local.at
+			//never in view: the map's own rule (after 20 s the nearest unseen point of his side within 1500u)
+			while( local.seen == 1 && level.ea_spOff[local.i] != 1 && level.time - local.tlast <= 180 ){
+				wait 1
+				local.at = level.ea_sp_pos[local.i]
+				local.seen = waitthread maps/coop_ea_1_11.scr::ea_seen local.at
+				if( local.seen == 1 && level.time - local.t0 > 20 ){
+					local.alt = waitthread maps/coop_ea_1_11.scr::ea_sp_hidden_near local.i
+					if( local.alt != 0 ){
+						local.at = level.ea_sp_pos[local.alt]
+						local.seen = 0
+					}
+				}
+			}
+			if( level.ea_spOff[local.i] != 1 && local.seen != 1 ){
+			level.ea_spAt[local.i] = local.at
+			local.n0 = 0
+			if( level.ea_actN != NIL ){ local.n0 = level.ea_actN }
+			waitthread maps/coop_ea_1_11.scr::ea_mk_actor local.i
+			local.n++
+			local.e = NULL
+			if( level.ea_actN != NIL ){
+				for( local.k = local.n0 + 1; local.k <= level.ea_actN; local.k++ ){
+					local.c = level.ea_actE[local.k]
+					if( local.c != NULL && local.c != NIL ){
+						if( local.c.flags["ea_sp"] == local.i && local.c.flags["coop_discExtra"] == 1 ){ local.e = local.c }
+					}
+				}
+			}
+			if( local.e != NULL ){
+				level.dsc_xN++
+				level.dsc_xE[level.dsc_xN] = local.e
+				level.dsc_xG[level.dsc_xN] = level.ea_sp_grp[local.i]
+			}
+			waitthread dsc_logExtra "ea" local.i local.e local.n local.add ( level.time - local.t0 )
+			local.tlast = level.time
+			}
+		}
+		wait 1.5
+	}
+	println( "^~^~^ DSCALE done ea " + local.i + " " + level.ea_sp_name[local.i] + " made " + level.ea_spMade[local.i] + " of disc " + local.base + " + " + local.add )
+}end
+
+//-------------------------------------------------------------------------
+// Sealed Orders (coop_fl_1_1): one man per disc record. Hooks: maps/coop_fl_1_1.scr level start (records on the map
+// from the load) and fl_grp_start (a group's wave). A wave's extras are shared out over its eligible records; each
+// comes at his record's place once the record's own man exists and no player sees the spot.
+//-------------------------------------------------------------------------
+
+dsc_fl_skip local.i:{
+	local.cls = level.fl_axis_cls[local.i]
+	if( local.cls != "SoldierB_Roamer" && local.cls != "SoldierC_Roamer" ){
+		local.r = "class " + local.cls
+		end local.r
+	}
+	if( level.fl_axis_ambush[local.i] == 1 ){ end "death ambush" }
+	if( level.fl_axis_path != NIL && level.fl_axis_path[local.i] != NIL ){ end "patrol path" }
+	if( level.fl_axis_grp[local.i] == 65555 ){ end "gun wave" }
+	if( level.fl_axis_rec != NIL ){
+		local.r = level.fl_axis_rec[local.i]
+		if( local.r == 21 || local.r == 469 ){ end "gun wave" }
+		if( local.r == 215 || local.r == 69 || local.r == 70 ){ end "bomber death ambush" }
+		if( local.r == 90 || local.r == 92 || local.r == 407 ){ end "area-373 respawner" }
+	}
+}end ""
+
+//records on the map from the level start (wave key 0)
+dsc_fl_load:{
+	waitthread dsc_init
+	local.n = 0
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		if( level.fl_axisEnt[local.i] == NIL || level.dsc_flClaim[local.i] == 1 ){ continue }
+		local.why = waitthread dsc_fl_skip local.i
+		if( local.why != "" ){ continue }
+		level.dsc_flClaim[local.i] = 1
+		local.n++
+		level.dsc_flL[ ( "0_" + local.n ) ] = local.i
+	}
+	if( local.n > 0 ){ waitthread dsc_fl_run 0 local.n }
+}end
+
+//a group's wave (fl_grp_start; wave key = the group)
+dsc_fl_wave local.g:{
+	waitthread dsc_init
+	local.n = 0
+	local.sk = ""
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		if( level.fl_axis_grp[local.i] != local.g || level.dsc_flClaim[local.i] == 1 ){ continue }
+		local.why = waitthread dsc_fl_skip local.i
+		if( local.why != "" ){
+			local.sk = local.sk + " " + local.i + ":" + local.why
+			continue
+		}
+		level.dsc_flClaim[local.i] = 1
+		local.n++
+		level.dsc_flL[ ( local.g + "_" + local.n ) ] = local.i
+	}
+	if( local.sk != "" ){ println( "^~^~^ DSCALE skip fl area " + local.g + local.sk ) }
+	if( local.n > 0 ){ waitthread dsc_fl_run local.g local.n }
+}end
+
+dsc_fl_run local.w local.n:{
+	local.pc = waitthread dsc_players
+	local.f = waitthread dsc_factor local.pc
+	local.tot = waitthread dsc_total local.n local.f
+	local.add = local.tot - local.n
+	local.wc = waitthread dsc_waveCap
+	if( local.add > local.wc ){ local.add = local.wc }
+	println( "^~^~^ DSCALE wave fl area " + local.w + " players " + local.pc + " factor " + local.f + " disc " + local.n + " total " + ( local.n + local.add ) + " extra " + local.add )
+	if( local.add <= 0 ){ end }
+	level.dsc_flAdd[local.w] = local.add
+	level.dsc_flMade[local.w] = 0
+	for( local.k = 1; local.k <= local.add; local.k++ ){
+		local.j = ( ( local.k - 1 ) % local.n ) + 1
+		local.i = level.dsc_flL[ ( local.w + "_" + local.j ) ]
+		thread dsc_fl_one local.i local.w local.k local.add
+		wait 0.3
+	}
+}end
+
+//the group's clean-up (message 42: every living member deleted on the spot, no fade): its extras go with it.
+//Hook: maps/coop_fl_1_1.scr::fl_grp_cleanup
+dsc_fl_clean local.g:{
+	if( level.dsc_xN == NIL ){ end }
+	local.n = 0
+	for( local.k = 1; local.k <= level.dsc_xN; local.k++ ){
+		if( level.dsc_xG[local.k] != local.g ){ continue }
+		local.e = level.dsc_xE[local.k]
+		if( local.e != NULL && local.e != NIL ){
+			if( isalive local.e ){
+				local.e remove
+				local.n++
+			}
+		}
+	}
+	println( "^~^~^ DSCALE fl area " + local.g + " clean-up: " + local.n + " extras removed" )
+}end
+
+//a spot near the record a man can stand on (clear line from the record at chest height, floor under it)
+dsc_fl_spot local.base local.k:{
+	for( local.j = 0; local.j < 6; local.j++ ){
+		local.a = ( local.k * 67 ) + ( local.j * 60 )
+		local.c = local.base + ( angles_toforward ( 0 local.a 0 ) ) * 56
+		if( ( sighttrace ( local.base + ( 0 0 40 ) ) ( local.c + ( 0 0 40 ) ) 1 ) == 1 ){
+			local.gr = trace ( local.c + ( 0 0 24 ) ) ( local.c - ( 0 0 120 ) ) 1
+			if( local.gr[2] > local.c[2] - 100 ){ end local.c }
+		}
+	}
+}end local.base
+
+//the nearest German record within 1500u whose spot no player sees (NIL = none)
+dsc_fl_hidden_near local.i:{
+	local.best = NIL
+	local.bd = 1500
+	for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+		if( local.k == local.i ){ continue }
+		local.d = vector_length( level.fl_axis[local.k] - level.fl_axis[local.i] )
+		if( local.d >= local.bd ){ continue }
+		if( ( waitthread maps/coop_fl_1_1.scr::fl_seen level.fl_axis[local.k] ) == 1 ){ continue }
+		local.best = level.fl_axis[local.k]
+		local.bd = local.d
+	}
+}end local.best
+
+dsc_fl_one local.i local.w local.k local.of:{
+	local.g = level.fl_axis_grp[local.i]
+	//after the record's own man (fl_spawn_hidden: he comes when his spot is unseen, 90 s at most)
+	local.t0 = level.time
+	while( level.fl_axisEnt[local.i] == NIL ){
+		wait 1
+		if( level.fl_grpOff[local.g] == 1 ){ end }
+		if( level.time - local.t0 > 240 ){
+			println( "^~^~^ DSCALE skip fl area " + local.w + " rec " + local.i + " extra " + local.k + ": the record's own man never came" )
+			end
+		}
+	}
+	local.t0 = level.time
+	local.at = NIL
+	local.why = ""
+	while( local.at == NIL && local.why == "" ){
+		if( level.fl_grpOff[local.g] == 1 ){ local.why = "area cleaned up / disabled" }
+		else if( level.time - local.t0 > 300 ){ local.why = "no room or no unseen spot for 300 s" }
+		else if( ( waitthread dsc_room ) == 1 ){
+			local.c = waitthread dsc_fl_spot level.fl_axis[local.i] local.k
+			if( ( waitthread maps/coop_fl_1_1.scr::fl_seen local.c ) != 1 ){ local.at = local.c }
+			else if( level.time - local.t0 > 90 ){
+				local.h = waitthread dsc_fl_hidden_near local.i
+				if( local.h != NIL ){
+					local.c = waitthread dsc_fl_spot local.h local.k
+					if( ( waitthread maps/coop_fl_1_1.scr::fl_seen local.c ) != 1 ){ local.at = local.c }
+				}
+			}
+		}
+		if( local.at == NIL && local.why == "" ){ wait 1 }
+	}
+	if( local.why != "" ){
+		println( "^~^~^ DSCALE skip fl area " + local.w + " rec " + local.i + " extra " + local.k + ": " + local.why )
+		end
+	}
+	local.e = waitthread maps/coop_fl_1_1.scr::fl_mk_axis "models/human/german_wehrmact_soldier.tik" local.at local.i
+	if( local.e != NULL && local.e != NIL ){
+		local.e.flags["coop_discExtra"] = 1
+		level.dsc_xN++
+		level.dsc_xE[level.dsc_xN] = local.e
+		level.dsc_xG[level.dsc_xN] = local.g
+		level.dsc_flMade[local.w]++
+		local.e thread maps/coop_fl_1_1.scr::fl_axis_voice local.i
+	}
+	local.tag = local.w + " rec " + local.i
+	waitthread dsc_logExtra "fl" local.tag local.e local.k local.of ( level.time - local.t0 )
+}end
+
+//1 when an extra of area local.g still lives (the allies' "area clear" test counts them)
+dsc_fl_grpAlive local.g:{
+	if( level.dsc_xN == NIL ){ end 0 }
+	for( local.k = 1; local.k <= level.dsc_xN; local.k++ ){
+		if( level.dsc_xG[local.k] != local.g ){ continue }
+		local.e = level.dsc_xE[local.k]
+		if( local.e != NULL && local.e != NIL ){
+			if( isalive local.e ){ end 1 }
+		}
+	}
+}end 0
+
+//-------------------------------------------------------------------------
+// headless census (coop_dev 1 + coop_discScaleSelfTest 1, with coop_discScaleTest N): every wave is started, its
+// men are killed as they appear (EA: death channels zeroed first, so nothing scripted follows), then one line per
+// point / area with the disc's count and what was made
+//-------------------------------------------------------------------------
+dsc_selftest_ea:{
+	wait 8
+	local.pc = waitthread dsc_players_now
+	println( "^~^~^ DSCALE selftest ea start players " + local.pc )
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){ level.ea_sp_dn[local.i] = 0 }
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		if( level.ea_sp_team[local.i] != "axis" || level.ea_spState[local.i] != 0 ){ continue }
+		level.ea_spOff[local.i] = 0
+		thread maps/coop_ea_1_11.scr::ea_sp_run local.i 0
+		wait 0.2
+	}
+	local.t0 = level.time
+	while( level.time - local.t0 < 300 ){
+		wait 1
+		local.busy = 0
+		for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+			if( level.ea_sp_team[local.i] == "axis" && level.ea_spState[local.i] == 1 ){ local.busy++ }
+		}
+		if( level.ea_actN != NIL ){
+			for( local.k = 1; local.k <= level.ea_actN; local.k++ ){
+				local.e = level.ea_actE[local.k]
+				if( local.e == NULL || local.e == NIL ){ continue }
+				if( !( isalive local.e ) || local.e.team != "german" ){ continue }
+				local.e takedamage
+				local.e damage $world 50000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 0 0 0
+			}
+		}
+		if( local.busy == 0 && level.time - local.t0 > 20 ){ break }
+	}
+	local.td = 0
+	local.tm = 0
+	for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
+		if( level.ea_sp_team[local.i] != "axis" ){ continue }
+		local.x = level.ea_spMade[local.i] - level.ea_sp_cnt[local.i]
+		local.exp = 0
+		if( level.dsc_eaAdd[local.i] != NIL ){ local.exp = level.dsc_eaAdd[local.i] }
+		local.td = local.td + level.ea_sp_cnt[local.i]
+		local.tm = local.tm + level.ea_spMade[local.i]
+		println( "^~^~^ DSCALE census ea " + local.i + " " + level.ea_sp_name[local.i] + " disc " + level.ea_sp_cnt[local.i] + " made " + level.ea_spMade[local.i] + " extra " + local.x + " planned " + local.exp + " state " + level.ea_spState[local.i] )
+	}
+	println( "^~^~^ DSCALE census ea total disc " + local.td + " made " + local.tm + " extras " + level.dsc_xN + " after " + ( level.time - local.t0 ) )
+}end
+
+dsc_selftest_fl:{
+	wait 8
+	local.pc = waitthread dsc_players_now
+	println( "^~^~^ DSCALE selftest fl start players " + local.pc )
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		local.g = level.fl_axis_grp[local.i]
+		if( local.g == NIL || local.g <= 0 ){ continue }
+		if( level.fl_grpStarted[local.g] == 1 || level.fl_grpOff[local.g] == 1 ){ continue }
+		thread maps/coop_fl_1_1.scr::fl_grp_start local.g 0
+		wait 0.5
+	}
+	wait 60
+	local.tx = 0
+	for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+		local.g = level.fl_axis_grp[local.i]
+		if( local.g == NIL ){ local.g = 0 }
+		if( level.dsc_flSeen[local.g] == 1 ){ continue }
+		level.dsc_flSeen[local.g] = 1
+		local.d = 0
+		local.s = 0
+		for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+			if( level.fl_axis_grp[local.k] != local.g ){ continue }
+			local.d++
+			if( level.fl_axisEnt[local.k] != NIL ){ local.s++ }
+		}
+		local.m = 0
+		if( level.dsc_flMade[local.g] != NIL ){ local.m = level.dsc_flMade[local.g] }
+		local.p = 0
+		if( level.dsc_flAdd[local.g] != NIL ){ local.p = level.dsc_flAdd[local.g] }
+		local.tx = local.tx + local.m
+		println( "^~^~^ DSCALE census fl area " + local.g + " disc " + local.d + " spawned " + local.s + " extras " + local.m + " planned " + local.p )
+	}
+	println( "^~^~^ DSCALE census fl total extras " + level.dsc_xN + " (area 0 here = every group: the load wave is keyed 0)" )
+}end
