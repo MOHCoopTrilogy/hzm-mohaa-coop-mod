@@ -124,11 +124,12 @@ main:{
 	if( level.ea_tmode == "17" ){ thread ea_womansheet }
 	if( level.ea_tmode == "19" ){ thread ea_posedump }
 	if( level.ea_tmode == "20" ){ thread ea_wrecktest }
-	if( level.ea_tmode == "17" || level.ea_tmode == "20" || level.ea_tmode == "21" || level.ea_tmode == "22" || level.ea_tmode == "23" || level.ea_tmode == "24" || level.ea_tmode == "25" ){ thread ea_proofnodamage }
+	if( level.ea_tmode == "17" || level.ea_tmode == "20" || level.ea_tmode == "21" || level.ea_tmode == "22" || level.ea_tmode == "23" || level.ea_tmode == "24" || level.ea_tmode == "25" || level.ea_tmode == "26" ){ thread ea_proofnodamage }
 	if( level.ea_tmode == "21" ){ thread ea_nearprobe }
 	if( level.ea_tmode == "22" ){ thread ea_chargetxt }
 	if( level.ea_tmode == "23" ){ thread ea_nemesistest }
-	if( level.ea_tmode == "24" ){ thread ea_psqtest }
+	if( level.ea_tmode == "24" || level.ea_tmode == "26" ){ thread ea_psqtest }
+	if( level.ea_tmode == "26" ){ thread ea_revivetest }
 	if( level.ea_tmode == "25" ){ thread ea_breaktest }
 	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }
 	thread ea_kit
@@ -2205,6 +2206,7 @@ ea_player_squad:{
 				local.e.enableEnemy = 1
 				local.e takedamage
 				local.e waitthread coop_mod/parasquad.scr::member local.slots[local.used] local.sid
+				local.e thread ea_psq_downwatch
 				//from now he is the PlayerSquad: its staged orders (PlayerSquad_OBJ_2 / _3, the original's squad objectives of
 				//PartisanLeaderEncounter_PlayerSquad) reach him and override the follow while they run
 				level.ea_actSq[local.n] = "PartisanLeaderEncounter_PlayerSquad"
@@ -2219,6 +2221,182 @@ ea_player_squad:{
 			println( "^~^~^ EAPSQ squad " + local.sid + " handed over: follows the nearest player" )
 		}
 		wait 1
+	}
+}end
+
+//[dbfix] squad revive (user-approved 2026-11-13, FIDELITY C17): the original's "Press A to heal <name>". The three
+//squadmates go down instead of dying; a player walks up and holds USE (the mod's heal icon prompt) to get him up.
+//Unrevived he dies after the mod's ally bleed-out (coop_allyBleedOut, 120 s) and the original's "<name> has died!"
+//follows from ea_actor_death. Reuses the allied-squad downed state (allysquad.scr: the player's DBNO collapse and
+//writhe, the medkit marker, the overhead star), but not its once-only rule or its 12 hp trigger: a lethal hit has to
+//land on a buffer, so a squadmate carries ea_psqOff (10000) on top of his health and is down when it is spent.
+//Downed he is coop_psqBusy (the squad brain skips him) and still damageable: shots that eat the 50 hp he lies on
+//finish him, as in allysquad.scr (a scripted kill can never be absorbed).
+ea_psq_downwatch:{
+	local.off = 10000
+	self.flags["ea_psqOff"] = local.off
+	self.health = self.health + local.off
+	self.coop_noDbno = 1
+	while( self != NULL && ( isalive self ) ){
+		if( self.health <= local.off ){ waitthread ea_psq_down }
+		waitframe
+	}
+}end
+
+ea_psq_down:{
+	local.off = self.flags["ea_psqOff"]
+	local.nm = "A squadmate"
+	if( self.flags["ea_sp"] != NIL && level.ea_sp_shown != NIL && level.ea_sp_shown[self.flags["ea_sp"]] != NIL ){ local.nm = level.ea_sp_shown[self.flags["ea_sp"]] }
+	self.coop_psqBusy = 1
+	self.coop_allyDown = 1
+	self.health = local.off + 50
+	self exec global/disable_ai.scr
+	self anim coop_dbno_collapse
+	self thread coop_mod/allysquad.scr::ally_down_anim
+	self rendereffects "+coopboss"
+	self thread coop_mod/allysquad.scr::ally_down_marker
+	local.tx = level.ea_text["HealAlly"]
+	if( local.tx != NIL ){
+		local.tx = waitthread ea_actkey local.tx
+		local.tx = waitthread ea_fmt local.tx local.nm ""
+	}else{
+		local.tx = local.nm
+	}
+	waitthread coop_mod/feed.scr::feed_all 0 ( "easqdown" + self.entnum ) local.tx
+	println( "^~^~^ EAPSQ down: " + local.nm + " at " + self.origin )
+	local.bleed = float( getcvar "coop_allyBleedOut" )
+	if( local.bleed <= 0 ){ local.bleed = 120 }
+	local.rd = 96
+	local.need = 1.5
+	local.t = 0
+	local.who = NULL
+	local.held = 0
+	while( local.t < local.bleed ){
+		if( self == NULL ){ end }
+		if( !( isalive self ) ){ end }
+		if( self.health <= local.off ){
+			//finished off while down
+			waitthread ea_psq_prompts NULL
+			self.coop_allyDown = 0
+			self rendereffects "-coopboss"
+			println( "^~^~^ EAPSQ finished off while down: " + local.nm )
+			self kill
+			end
+		}
+		//the nearest living player within reach gets the heal prompt; holding USE for 1.5 s gets him up
+		local.best = NULL
+		local.bd = local.rd
+		local.pn = waitthread ea_pn
+		for( local.n = 1; local.n <= local.pn; local.n++ ){
+			local.p = waitthread ea_pl local.n
+			if( local.p == NULL || !( isalive local.p ) || local.p.dmteam == "spectator" ){ continue }
+			if( local.p.flags["coop_dbno_active"] == 1 ){ continue }
+			local.d = vector_length ( local.p.origin - self.origin )
+			if( local.d < local.bd ){ local.bd = local.d; local.best = local.p }
+		}
+		if( local.best != local.who ){
+			waitthread ea_psq_prompts local.best
+			local.who = local.best
+			local.held = 0
+		}
+		//dev test 26: a stand-in revive (no client on a dedicated test)
+		if( self.flags["ea_psqForceUp"] == 1 ){
+			self.flags["ea_psqForceUp"] = 0
+			waitthread ea_psq_prompts NULL
+			waitthread ea_psq_up NULL local.nm
+			end
+		}
+		if( local.who != NULL && local.who.useheld == 1 ){
+			if( local.held == 0 ){ waitthread coop_mod/actprompt.scr::hold local.who ( local.need * 1000 ) }
+			local.held = local.held + 0.1
+			if( local.held >= local.need ){
+				waitthread ea_psq_prompts NULL
+				waitthread ea_psq_up local.who local.nm
+				end
+			}
+		}else if( local.held > 0 ){
+			local.held = 0
+			if( local.who != NULL ){ waitthread coop_mod/actprompt.scr::holdend local.who }
+		}
+		wait 0.1
+		local.t = local.t + 0.1
+	}
+	//nobody came: he dies, and ea_actor_death shows "<name> has died!"
+	waitthread ea_psq_prompts NULL
+	if( self == NULL ){ end }
+	self.coop_allyDown = 0
+	self rendereffects "-coopboss"
+	println( "^~^~^ EAPSQ bled out: " + local.nm )
+	self kill
+}end
+
+//the heal prompt goes to one player at a time (NULL: nobody)
+ea_psq_prompts local.p:{
+	if( self.flags["ea_psqPr"] != NIL && self.flags["ea_psqPr"] != NULL && self.flags["ea_psqPr"] != local.p ){
+		waitthread coop_mod/actprompt.scr::hide self.flags["ea_psqPr"] ( "easq" + self.entnum )
+	}
+	self.flags["ea_psqPr"] = local.p
+	if( local.p != NULL ){ waitthread coop_mod/actprompt.scr::show local.p ( "easq" + self.entnum ) "heal:hold" }
+}end
+
+ea_psq_up local.p local.nm:{
+	self.coop_allyDown = 0
+	self rendereffects "-coopboss"
+	self.health = self.flags["ea_psqOff"] + 50
+	self exec global/enable_ai.scr
+	self.coop_psqBusy = 0
+	if( local.p == NULL ){
+		println( "^~^~^ EAPSQ revived: " + local.nm + " (test)" )
+		end
+	}
+	waitthread coop_mod/feed.scr::feed_all 1 ( "easqup" + self.entnum ) ( local.p.netname + " got " + local.nm + " back on his feet" )
+	thread coop_mod/xp.scr::xp_award local.p 5 "revive" "Revived Ally"
+	println( "^~^~^ EAPSQ revived: " + local.nm + " by " + local.p.netname )
+}end
+
+//the disc's [$ACTION] key token reads [USE] here
+ea_actkey local.t:{
+	local.o = ""
+	local.n = local.t.size
+	local.j = 0
+	while( local.j < local.n ){
+		if( local.j + 9 <= local.n && local.t[local.j] == "[" && local.t[ ( local.j + 1 ) ] == "$" && local.t[ ( local.j + 8 ) ] == "]" ){
+			local.o = local.o + "[USE]"
+			local.j = local.j + 9
+		}else{
+			local.o = local.o + local.t[local.j]
+			local.j++
+		}
+	}
+}end local.o
+
+//dev test 26 (with test 24's hand-over): squadmate 1 takes a lethal hit 6 s after the hand-over, goes down, lies 8 s
+//(a client sees the heal prompt by him), is got up by a stand-in unless a player did it first, then reports whether the
+//squad brain has him back (coop_psqBusy 0, AI on)
+ea_revivetest:{
+	while( level.ea_psqSid == NIL ){ wait 1 }
+	wait 6
+	local.a = level.coop_psqM[level.ea_psqSid][1]
+	if( local.a == NIL || local.a == NULL || !( isalive local.a ) ){
+		println( "^~^~^ EAREVTEST no member 1" )
+		end
+	}
+	println( "^~^~^ EAREVTEST hit at " + local.a.origin )
+	local.a.health = local.a.flags["ea_psqOff"] - 5
+	wait 1
+	println( "^~^~^ EAREVTEST alive " + ( isalive local.a ) + " down " + local.a.coop_allyDown + " busy " + local.a.coop_psqBusy )
+	if( getcvar "coop_earevWait" != "" ){ wait ( float( getcvar "coop_earevWait" ) ) }else{ wait 8 }
+	if( local.a == NULL || !( isalive local.a ) ){
+		println( "^~^~^ EAREVTEST died while down" )
+		end
+	}
+	if( local.a.coop_allyDown == 1 ){ local.a.flags["ea_psqForceUp"] = 1 }
+	wait 1
+	println( "^~^~^ EAREVTEST after alive " + ( isalive local.a ) + " down " + local.a.coop_allyDown + " busy " + local.a.coop_psqBusy )
+	for( local.k = 0; local.k < 6; local.k++ ){
+		wait 3
+		if( local.a == NULL || !( isalive local.a ) ){ end }
+		println( "^~^~^ EAREVTEST pos " + local.a.origin + " busy " + local.a.coop_psqBusy )
 	}
 }end
 
