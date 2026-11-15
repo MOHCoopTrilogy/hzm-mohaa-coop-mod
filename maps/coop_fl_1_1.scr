@@ -541,6 +541,7 @@ fl_spawn_ally local.i:{
 	//rule the trace gives is the soldier AI's own, so every allied soldier gets it, not only the jeep's squad: fight
 	//from the spawn, push when the area's Germans are down, then trail the player 16-19 m behind (fl_ally_trail).
 	//They no longer join as close followers (fl_ally_squad stays for the rescued prisoner's recipe only)
+	local.e thread fl_cov_think 1 level.fl_ally_grp[local.i]		//[flfix2 round 21] disc cover points
 	local.e thread fl_ally_trail local.i
 }end
 
@@ -895,6 +896,7 @@ fl_ally_trail local.i:{
 			println( "^~^~^ FLSQUAD trail ally " + local.i + " push to " + local.pt + " skipped: it lies ahead of the player" )
 		}else{
 			println( "^~^~^ FLSQUAD trail ally " + local.i + " pushes to " + local.pt )
+			local.e.fl_covHold = level.time + 12		//[flfix2 round 21] the push owns him, not the cover think
 			local.e runto local.pt
 			local.t0 = level.time
 			while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 12 && ( vector_length ( local.e.origin - local.pt ) ) > 80 ){ wait 0.25 }
@@ -988,10 +990,12 @@ fl_ally_moveup local.e local.p local.i:{
 		}
 		local.bad[local.best] = 1
 		local.q = level.fl_crumb[local.best]
+		local.q = waitthread fl_cov_onroute local.e local.p local.q local.dEP		//[flfix2 round 21] a disc cover point on the route
 		local.tried++
 		println( "^~^~^ FLSQUAD trail ally " + local.i + " moves up to " + local.q + " (" + ( vector_length ( local.p.origin - local.q ) ) + "u behind the player, try " + local.tried + ")" )
 		local.from = local.e.origin
-		local.e runto local.q
+		local.e.fl_covHold = level.time + 12
+		if( ( waitthread fl_path_via local.e local.q local.p ) != 1 ){ local.e runto local.q }		//[flfix2 round 21] along a disc path when one fits
 		local.t0 = level.time
 		local.ok = 1
 		while( local.e != NULL && ( isalive local.e ) && level.time - local.t0 < 10 && ( vector_length ( local.e.origin - local.q ) ) > 150 ){
@@ -1134,6 +1138,7 @@ fl_mk_axis local.m local.org local.i:{
 	//armed explicitly: a bare spawn can stay unarmed and then dies through missing unarmed_pain_* anims
 	if( local.i % 2 == 0 ){ local.e gun "mp40" }else{ local.e gun "Mauser KAR 98K" }
 	waitthread coop_mod/aiaudit.scr::add local.e
+	local.e thread fl_cov_think 2 level.fl_axis_grp[local.i]		//[flfix2 round 21] disc cover points (the scaling extras come through here too)
 }end local.e
 
 //one Allied soldier (Frontline placement local.i): the coop paratrooper kit (coop_mod/paradrop.scr landing setup)
@@ -2663,6 +2668,7 @@ fl_mg_runner local.k local.pt:{
 		local.g.flags["fl_manned"] = 1
 		local.best targetname ( "fl_mg" + local.k + "_gunner" )
 		local.best gun "MG42"
+		local.best.fl_covNo = 1		//[round 21] on his gun
 		local.g thread global/mg42_active.scr::mg42
 		println( "^~^~^ FLSET mg " + local.k + " manned by axis " + local.bi + " (runner)" )
 	}
@@ -2704,6 +2710,7 @@ fl_mg_man:{
 				level.fl_axisMg[local.i] = 1
 				local.e.leash = 32
 				local.e.fixedleash = 1
+				local.e.fl_covNo = 1		//[round 21] holds his mark: no cover think
 				local.e thread fl_nest_death
 				println( "^~^~^ FLSET mg nest rec " + level.fl_axis_rec[local.i] + " holds his mark" )
 				continue
@@ -2718,6 +2725,7 @@ fl_mg_man:{
 				local.e targetname ( "fl_mg" + local.k + "_gunner" )
 				local.e gun "MG42"
 				local.g thread global/mg42_active.scr::mg42
+				local.e.fl_covNo = 1		//[round 21] on his gun
 				local.e thread fl_nest_death
 				println( "^~^~^ FLSET mg " + local.k + " manned by axis " + local.i )
 				break
@@ -4608,4 +4616,242 @@ fl_door_swing local.open:{
 	level.fl_doorOpen = local.open
 	level.fl_doorMoving = 0
 	println( "^~^~^ FLSET door " + local.open )
+}end
+
+//=========================================================================
+//[flfix2 round 21] the disc's own cover points (converter: level.fl_cov_*, FIDELITY.md round 21). The original's
+//soldier AI takes one with AISETCOVERPOINT (84 traced calls): in combat each man goes to the nearest free point his
+//side may use, one man per point, and picks again when it is lost. Here the point becomes his leash home (tether to a
+//marker, the coop_counter.scr counter_push recipe, leash 64) and the converter's MOHAA cover node at the point lets
+//the stock cover state fight from it (corner lean, fire over the crate). Allies never take a point further along
+//than the nearest player (TRACE_allies.md: they never lead). coop_flCover 0 switches it off.
+//   self = the soldier; local.team 1 Allied / 2 Axis; local.g = his Frontline group (fl_axis_grp / fl_ally_grp)
+//=========================================================================
+fl_cov_think local.team local.g:{
+	if( level.fl_cov_n == NIL || level.fl_cov_n < 1 ){ end }
+	if( getcvar "coop_flCover" != "1" ){ end }		//OFF by default until a client run proves it (the 1080 test screen is away); coop_flCover 1 = on
+	if( level.fl_covR == NIL ){ level.fl_covR = 700 }
+	local.e = self
+	local.k = 0
+	local.mk = NIL
+	local.t0 = 0
+	local.calm = 0
+	local.e.fl_covLeash0 = local.e.leash
+	wait ( 1 + ( randomfloat 1 ) )
+	while( local.e != NULL && ( isalive local.e ) ){
+		local.busy = 0
+		if( local.e.fl_covHold != NIL && local.e.fl_covHold > level.time ){ local.busy = 1 }		//the trail's push / move up owns him
+		if( local.e.friendtype != NIL && local.e.friendtype != 0 ){ local.busy = 1 }		//a follower (fl_ally_squad)
+		if( level.fl_officer != NIL && local.e == level.fl_officer ){ local.busy = 1 }		//the interrogation scene
+		if( local.e.fl_covNo == 1 || local.e.fl_pd == 1 ){ local.busy = 1 }		//MG crew on their marks / guns, a man playing dead
+		local.en = NULL
+		if( local.busy == 0 ){ local.en = local.e.enemy }
+		if( local.en == NIL ){ local.en = NULL }
+		if( local.en == NULL ){
+			if( local.k > 0 ){
+				local.calm++
+				if( local.busy == 1 || local.calm >= 8 ){
+					waitthread fl_cov_free local.e local.k local.mk
+					local.k = 0
+					local.mk = NIL
+				}
+			}
+			wait 1
+			continue
+		}
+		local.calm = 0
+		if( local.k > 0 ){
+			local.why = waitthread fl_cov_lost local.e local.k local.en local.t0
+			if( local.why != "" ){
+				println( "^~^~^ FLCOV " + local.e.entnum + " leaves point " + local.k + ": " + local.why )
+				level.fl_covBad[local.e.entnum][local.k] = level.time
+				waitthread fl_cov_free local.e local.k local.mk
+				local.k = 0
+				local.mk = NIL
+			}
+		}
+		if( local.k == 0 ){
+			local.k = waitthread fl_cov_pick local.e local.team local.g local.en.origin
+			if( local.k > 0 ){
+				level.fl_covOwner[local.k] = local.e
+				local.mk = spawn script_origin
+				local.mk.origin = level.fl_cov[local.k]
+				local.e.fixedleash = 0
+				local.e tether local.mk
+				local.e.leash = 64
+				local.e runto level.fl_cov[local.k]
+				local.t0 = level.time
+				println( "^~^~^ FLCOV " + local.e.entnum + " team " + local.team + " area " + local.g + " takes point " + local.k + " (rec " + level.fl_cov_rec[local.k] + " type " + level.fl_cov_type[local.k] + ") at " + level.fl_cov[local.k] )
+			}
+		}
+		wait 1
+	}
+	if( local.k > 0 ){ waitthread fl_cov_free NULL local.k local.mk }
+}end
+
+//1 when cover point local.k may be taken by local.e now (a node point, his side's, nobody else's, not lost lately)
+fl_cov_free_for local.e local.k local.team:{
+	if( level.fl_cov_node[local.k] != 1 ){ end 0 }
+	if( level.fl_cov_team[local.k] != 0 && level.fl_cov_team[local.k] != local.team ){ end 0 }
+	local.o = level.fl_covOwner[local.k]
+	if( local.o != NIL && local.o != NULL && local.o != local.e ){
+		if( isalive local.o ){ end 0 }
+	}
+	local.b = level.fl_covBad[local.e.entnum][local.k]
+	if( local.b != NIL && level.time - local.b < 20 ){ end 0 }
+	if( level.fl_cov_om[local.k] != NIL ){
+		local.c = $( "fl_om_" + level.fl_cov_om[local.k] )
+		if( local.c == NULL ){ end 0 }
+		if( local.c.fl_go == 1 ){ end 0 }
+	}
+}end 1
+
+//the nearest usable point within level.fl_covR of local.e that faces local.eo (the enemy's position): the point's
+//facing (fl_cov_yaw, toward the threat) within 70 degrees of the enemy and the enemy more than 256u from it. His own
+//area's points first (a point of another area counts 300u further). 0 = none
+fl_cov_pick local.e local.team local.g local.eo:{
+	local.best = 0
+	local.bs = 999999
+	local.pd = 0
+	if( local.team == 1 ){
+		//never lead: no point closer to the enemy than the nearest player is (less 150u)
+		local.p = waitthread fl_near_player local.eo
+		if( local.p != NULL ){ local.pd = ( vector_length ( local.p.origin - local.eo ) ) - 150 }
+	}
+	for( local.k = 1; local.k <= level.fl_cov_n; local.k++ ){
+		local.c = level.fl_cov[local.k]
+		local.d = vector_length ( local.c - local.e.origin )
+		if( local.d > level.fl_covR ){ continue }
+		local.de = vector_length ( local.c - local.eo )
+		if( local.de < 256 ){ continue }
+		if( local.team == 1 && local.de < local.pd ){ continue }
+		local.f = angles_toforward ( 0 level.fl_cov_yaw[local.k] 0 )
+		local.v = local.eo - local.c
+		local.v2 = ( local.v[0] local.v[1] 0 )
+		local.v = vector_normalize local.v2
+		if( local.f[0] * local.v[0] + local.f[1] * local.v[1] < 0.34 ){ continue }
+		if( ( waitthread fl_cov_free_for local.e local.k local.team ) != 1 ){ continue }
+		if( local.g != NIL && level.fl_cov_grp[local.k] != 0 && level.fl_cov_grp[local.k] != local.g ){ local.d = local.d + 300 }
+		if( local.d < local.bs ){
+			local.bs = local.d
+			local.best = local.k
+		}
+	}
+}end local.best
+
+//why point local.k no longer serves local.e against local.en ("" = it still does)
+fl_cov_lost local.e local.k local.en local.t0:{
+	if( level.fl_cov_om[local.k] != NIL ){
+		local.c = $( "fl_om_" + level.fl_cov_om[local.k] )
+		if( local.c == NULL ){ end "its crate is gone" }
+		if( local.c.fl_go == 1 ){ end "its crate is broken" }
+	}
+	local.p = level.fl_cov[local.k]
+	if( ( vector_length ( local.en.origin - local.p ) ) < 192 ){ end "the enemy is on it" }
+	local.f = angles_toforward ( 0 level.fl_cov_yaw[local.k] 0 )
+	local.v = local.en.origin - local.p
+	local.v2 = ( local.v[0] local.v[1] 0 )
+	local.v = vector_normalize local.v2
+	if( local.f[0] * local.v[0] + local.f[1] * local.v[1] < 0.0 ){ end "flanked" }
+	if( level.time - local.t0 > 12 && ( vector_length ( local.e.origin - local.p ) ) > 96 ){ end "cannot reach it" }
+}end ""
+
+fl_cov_free local.e local.k local.mk:{
+	if( local.k > 0 ){
+		local.o = level.fl_covOwner[local.k]
+		if( local.o == NIL || local.o == NULL || local.o == local.e || local.e == NULL ){ level.fl_covOwner[local.k] = NIL }
+	}
+	if( local.mk != NIL && local.mk != NULL ){ local.mk remove }
+	if( local.e == NULL || local.e == NIL ){ end }
+	if( !( isalive local.e ) ){ end }
+	local.e resetleash
+	if( local.e.fl_covLeash0 != NIL ){ local.e.leash = local.e.fl_covLeash0 }
+}end
+
+//[flfix2 round 21] TRACE_allies.md rule 3: the move up ends at a COVER POINT on the player's route (AISETCOVERPOINT,
+//the ally stops 760-890u behind the player). The free point nearest the chosen trail spot local.q, within 300u of it,
+//that keeps the trail's own rule (500u or more behind the player, closer to him than the ally is); else local.q.
+fl_cov_onroute local.e local.p local.q local.dEP:{
+	if( level.fl_cov_n == NIL || getcvar "coop_flCover" != "1" ){ end local.q }
+	local.best = local.q
+	local.bs = 300
+	for( local.k = 1; local.k <= level.fl_cov_n; local.k++ ){
+		local.c = level.fl_cov[local.k]
+		local.d = vector_length ( local.c - local.q )
+		if( local.d >= local.bs ){ continue }
+		local.dq = vector_length ( local.p.origin - local.c )
+		if( local.dq < 500 || local.dq > local.dEP - 150 ){ continue }
+		if( ( vector_length ( local.c - local.e.origin ) ) > local.dEP ){ continue }
+		if( ( waitthread fl_cov_free_for local.e local.k 1 ) != 1 ){ continue }
+		local.bs = local.d
+		local.best = local.c
+	}
+}end local.best
+
+//[flfix2 round 21] the disc's named paths as routes (level.fl_npath[id][i], fl_npath_id / fl_npath_cnt): when a path
+//passes within 160u of both the ally and his goal (the wave's allies run the jeep road, paths 67 and 99, in the trace
+//sq_wave4), he runs its points between them in order, then the goal - only points behind the player and closer to him
+//than the ally (never lead). 1 = routed (fl_path_walk runs), 0 = no path fits (the caller runs straight)
+fl_path_via local.e local.q local.p:{
+	if( level.fl_npath_cnt == NIL || getcvar "coop_flPaths" != "1" ){ end 0 }		//OFF by default until proven; coop_flPaths 1 = on
+	local.bp = 0
+	local.bs = 999999
+	for( local.j = 1; local.j <= level.fl_npath_cnt; local.j++ ){
+		local.id = level.fl_npath_id[local.j]
+		local.n = level.fl_npath_n[local.id]
+		if( local.n < 2 ){ continue }
+		local.i0 = waitthread fl_path_nearest local.id local.e.origin
+		local.i1 = waitthread fl_path_nearest local.id local.q
+		local.d0 = vector_length ( level.fl_npath[local.id][local.i0] - local.e.origin )
+		local.d1 = vector_length ( level.fl_npath[local.id][local.i1] - local.q )
+		if( local.d0 > 160 || local.d1 > 160 || local.i0 == local.i1 ){ continue }
+		if( local.d0 + local.d1 < local.bs ){
+			local.bs = local.d0 + local.d1
+			local.bp = local.id
+			local.b0 = local.i0
+			local.b1 = local.i1
+		}
+	}
+	if( local.bp == 0 ){ end 0 }
+	local.dPE = vector_length ( local.p.origin - local.e.origin )
+	local.st = 1
+	if( local.b1 < local.b0 ){ local.st = 0 - 1 }
+	local.m = 0
+	for( local.i = local.b0 + local.st; local.i != local.b1 + local.st; local.i = local.i + local.st ){
+		local.c = level.fl_npath[local.bp][local.i]
+		if( ( vector_length ( local.p.origin - local.c ) ) < 500 ){ break }
+		if( ( vector_length ( local.c - local.e.origin ) ) > local.dPE ){ break }
+		local.m++
+		local.e.fl_pw[local.m] = local.c
+	}
+	if( local.m == 0 ){ end 0 }
+	println( "^~^~^ FLPATH " + local.e.entnum + " runs disc path " + local.bp + " (" + local.m + " points) to " + local.q )
+	local.e thread fl_path_walk local.m local.q
+}end 1
+
+//index of the point of named path local.id nearest local.o
+fl_path_nearest local.id local.o:{
+	local.b = 1
+	local.bs = 999999
+	for( local.i = 1; local.i <= level.fl_npath_n[local.id]; local.i++ ){
+		local.d = vector_length ( level.fl_npath[local.id][local.i] - local.o )
+		if( local.d < local.bs ){
+			local.bs = local.d
+			local.b = local.i
+		}
+	}
+}end local.b
+
+fl_path_walk local.m local.q:{
+	for( local.i = 1; local.i <= local.m; local.i++ ){
+		if( self == NULL || !( isalive self ) ){ end }
+		self.fl_covHold = level.time + 8
+		local.c = self.fl_pw[local.i]
+		self runto local.c
+		local.t0 = level.time
+		while( self != NULL && ( isalive self ) && level.time - local.t0 < 6 && ( vector_length ( self.origin - local.c ) ) > 96 ){ wait 0.25 }
+	}
+	if( self == NULL || !( isalive self ) ){ end }
+	self.fl_covHold = level.time + 8
+	self runto local.q
 }end
