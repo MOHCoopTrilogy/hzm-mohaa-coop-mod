@@ -1,0 +1,213 @@
+//=========================================================================
+// HZM coop - AREA ZONES (server side): per-player bloom and sound mix by the area a player stands in.
+//
+// Data: level.coop_zn_* written by a converter into the map's data script (European Assault: docs/tools/ea/eazones.py,
+// Dying Breath AUDIT F4 / F5 / F9). A map without that data does nothing here: stock maps never change.
+//   kind "bloom"    a door strip; the strip a player CROSSED LAST decides his bloom (the original's BloomTrigger pairs:
+//                   ENT inside, EXT outside). Sent as coop_zoneFx "<tag> <fadeMs> <bloomMul>" -> cgame
+//                   CG_CoopZoneFxThink -> renderer r_ppZoneBloom (1 = the map's outdoor look, unchanged).
+//   kind "mix"      a box; inside it the player gets its mixer snapshot, leaving it its exit snapshot. Sent as
+//                   coop_zoneMix "<snapshot> <fadeMs> <music> <speech> <vehicle> <weapons> <ambience> <effects>" (dB,
+//                   relative to the outdoor mix) -> engine snd_openal_new.cpp S_HZM_ZoneMixUpdate.
+//   kind "interior" an interior volume: after a respawn or teleport (no strip crossed) a player inside one starts on
+//                   the indoor bloom, outside on the outdoor one.
+// Both cvars are coop_ names (they pass the stufftext filter), are never archived, and cgame clears them at every map
+// load. Wall muffling stays the engine's own s_occlusion; this does not double it.
+// Started from the map script AFTER coop_mod/main.scr::main (thread, never waited on): boot.
+//=========================================================================
+
+//=========================================================================
+boot:{
+//=========================================================================
+	if( level.coop_zn_n == NIL || level.coop_zn_n < 1 ){ end }
+	waitthread coop_mod/main.scr::waitForMainScript
+	local.nb = 0
+	local.nm = 0
+	for( local.k = 1; local.k <= level.coop_zn_n; local.k++ ){
+		if( level.coop_zn_kind[local.k] == "bloom" ){ local.nb++ }
+		if( level.coop_zn_kind[local.k] == "mix" ){ local.nm++ }
+	}
+	println( "^~^~^ ZONEFX boot " + level.coop_zn_n + " zones, " + local.nb + " bloom strips, " + local.nm + " mix boxes" )
+	thread zfx_loop
+	if( getcvar "coop_dev" == "1" && getcvar "coop_zntest" == "1" ){ thread zfx_tour }
+}end
+
+//=========================================================================
+zfx_loop:{
+//=========================================================================
+	while( 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p != NULL ){ waitthread zfx_player local.p local.i }
+		}
+		wait 0.1
+	}
+}end
+
+//=========================================================================
+// one player: test every zone (inline - a waitthread per zone per tick is the expensive part), then send what changed
+//=========================================================================
+zfx_player local.p local.i:{
+//=========================================================================
+	//the body centre, not the feet: the interior volumes stand ~1.8 m over the floor (their 3.5 m height clears it by 3u)
+	local.org = local.p.origin + ( 0 0 48 )
+	local.last = local.p.flags["coop_znLast"]
+	local.jump = 0
+	if( local.last == NIL ){
+		local.jump = 1
+	}else{
+		if( ( vector_length ( local.org - local.last ) ) > 256 ){ local.jump = 1 }
+	}
+	local.p.flags["coop_znLast"] = local.org
+	if( local.jump == 1 ){
+		//spawn, respawn or teleport: forget what was sent (a reconnect's new cgame cleared both cvars)
+		local.p.flags["coop_znFx"] = ""
+		local.p.flags["coop_znMix"] = ""
+	}
+
+	local.rise = 0
+	local.riseD = 0
+	local.mix = 0
+	local.mixV = 0
+	local.inside = 0
+	for( local.k = 1; local.k <= level.coop_zn_n; local.k++ ){
+		local.in = 0
+		local.d = local.org - level.coop_zn_pos[local.k]
+		local.dz = local.d[2]
+		if( local.dz < 0 ){ local.dz = 0 - local.dz }
+		if( local.dz <= level.coop_zn_hz[local.k] ){
+			local.cs = cos level.coop_zn_yaw[local.k]
+			local.sn = sin level.coop_zn_yaw[local.k]
+			local.lx = local.d[0] * local.cs + local.d[1] * local.sn
+			local.ly = local.d[1] * local.cs - local.d[0] * local.sn
+			if( local.lx < 0 ){ local.lx = 0 - local.lx }
+			if( local.ly < 0 ){ local.ly = 0 - local.ly }
+			if( local.lx <= level.coop_zn_hx[local.k] && local.ly <= level.coop_zn_hy[local.k] ){ local.in = 1 }
+		}
+		local.kind = level.coop_zn_kind[local.k]
+		if( local.kind == "bloom" ){
+			local.key = "coop_znIn" + local.k
+			if( local.in == 1 && local.p.flags[local.key] != 1 ){
+				//crossed into this strip; two strips entered in one tick: the one nearest is the one crossed last
+				local.dd = vector_length local.d
+				if( local.rise == 0 || local.dd < local.riseD ){
+					local.rise = local.k
+					local.riseD = local.dd
+				}
+			}
+			local.p.flags[local.key] = local.in
+		}else if( local.kind == "mix" ){
+			if( local.in == 1 ){
+				local.v = level.coop_zn_hx[local.k] * level.coop_zn_hy[local.k]
+				if( local.mix == 0 || local.v < local.mixV ){
+					local.mix = local.k
+					local.mixV = local.v
+				}
+			}
+		}else if( local.kind == "interior" ){
+			if( local.in == 1 ){ local.inside = 1 }
+		}
+	}
+
+	//bloom: a crossed strip decides; with no crossing (spawn / teleport) the interior volumes do
+	local.fx = NIL
+	local.why = ""
+	if( local.rise > 0 ){
+		local.fx = level.coop_zn_val[local.rise]
+		local.why = level.coop_zn_name[local.rise]
+	}else if( local.jump == 1 || local.p.flags["coop_znFx"] == "" ){
+		local.fx = level.coop_zn_fxDefault
+		local.why = "outdoor"
+		if( local.inside == 1 && level.coop_zn_fxIndoor != NIL ){
+			local.fx = level.coop_zn_fxIndoor
+			local.why = "interior"
+		}
+	}
+	if( local.fx != NIL && local.fx != local.p.flags["coop_znFx"] ){
+		local.p.flags["coop_znFx"] = local.fx
+		local.p stufftext ( "set coop_zoneFx " + local.fx )
+		println( "^~^~^ ZONEFX player " + local.i + " " + local.why + " -> " + local.fx )
+	}
+
+	//mix: the smallest box the player is in; out of every box, the exit snapshot of the box he left
+	local.prev = local.p.flags["coop_znMixK"]
+	if( local.mix > 0 ){
+		local.want = level.coop_zn_val[local.mix]
+		local.why = "enter " + level.coop_zn_name[local.mix]
+		local.p.flags["coop_znMixK"] = local.mix
+	}else{
+		local.want = level.coop_zn_mixDefault
+		local.why = "outdoor"
+		if( local.prev != NIL && local.prev > 0 ){
+			local.want = level.coop_zn_out[local.prev]
+			local.why = "exit " + level.coop_zn_name[local.prev]
+		}
+		local.p.flags["coop_znMixK"] = 0
+	}
+	if( local.want != NIL && local.want != "" && local.want != local.p.flags["coop_znMix"] ){
+		local.p.flags["coop_znMix"] = local.want
+		local.p stufftext ( "set coop_zoneMix " + local.want )
+		println( "^~^~^ ZONEMIX player " + local.i + " " + local.why + " -> " + local.want )
+	}
+}end
+
+//=========================================================================
+// dev proof (coop_dev 1 + coop_zntest 1): player 1 visits the first mix box of each distinct snapshot and steps back
+// out to his start, 4 s each, so the log shows every snapshot entered and left. Never runs for players.
+//=========================================================================
+zfx_tour:{
+//=========================================================================
+	wait 8
+	local.p = $player[1]
+	while( local.p == NULL || local.p == NIL ){
+		wait 1
+		local.p = $player[1]
+	}
+	wait 4
+	local.home = local.p.origin
+	local.done = ""
+	for( local.k = 1; local.k <= level.coop_zn_n; local.k++ ){
+		if( level.coop_zn_kind[local.k] != "mix" ){ continue }
+		local.snap = level.coop_zn_val[local.k]
+		local.tag = waitthread zfx_word local.snap
+		local.seen = waitthread zfx_has local.done local.tag
+		if( local.seen == 1 ){ continue }
+		local.done = local.done + " " + local.tag + " "
+		println( "^~^~^ ZONETEST visit " + level.coop_zn_name[local.k] + " " + local.tag )
+		local.p.origin = level.coop_zn_pos[local.k] + ( 0 0 24 )
+		wait 4
+		println( "^~^~^ ZONETEST leave " + level.coop_zn_name[local.k] )
+		local.p.origin = local.home
+		wait 4
+	}
+	println( "^~^~^ ZONETEST done" )
+}end
+
+//first word of a value string
+zfx_word local.s:{
+	local.out = ""
+	for( local.j = 0; local.j < local.s.size; local.j++ ){
+		if( local.s[local.j] == " " ){ break }
+		local.out = local.out + local.s[local.j]
+	}
+}end local.out
+
+//1 if " tag " occurs in the list string
+zfx_has local.list local.tag:{
+	local.needle = " " + local.tag + " "
+	local.n = local.needle.size
+	local.r = 0
+	for( local.j = 0; local.j + local.n <= local.list.size; local.j++ ){
+		local.ok = 1
+		for( local.q = 0; local.q < local.n; local.q++ ){
+			if( local.list[local.j + local.q] != local.needle[local.q] ){
+				local.ok = 0
+				break
+			}
+		}
+		if( local.ok == 1 ){
+			local.r = 1
+			break
+		}
+	}
+}end local.r
