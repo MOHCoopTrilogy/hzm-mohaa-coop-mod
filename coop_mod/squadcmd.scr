@@ -1,0 +1,627 @@
+//=========================================================================
+// squadcmd.scr - HZM coop SQUAD COMMANDS (user-approved 2026-11-15, "All")
+//=========================================================================
+// The original (European Assault 1_11, our "Their Dying Breath", H:\hzm_work\ref_xemu\SQUAD_ea_1_11.md): the
+// partisan leader hands the player three squadmates who follow him; holding L3 sends them to the aimed point,
+// Recall brings them back; green stars on the compass mark them, grey once a man is dead.
+//
+// WHO IS COMMANDABLE: every member 1-4 of a coop_mod/parasquad.scr squad that is not a foe pseudo-squad
+// (reinf_mg.scr sets level.coop_psqFoe). That is the Dying Breath PlayerSquad (maps/coop_ea_1_11.scr
+// ea_player_squad) and every paratrooper stick (paradrop.scr, stock missions included), and nothing else: generic
+// allies, disc-mission allied squads and the paratroopers' medic (member 5, his own tend loop) are left alone.
+//
+// SPLIT: solo, the player owns the whole squad. In co-op the live squadmates are dealt round the players (one
+// roster, round robin), so each player commands only his own and nobody can pull another player's squad away.
+// When a player joins or leaves (the set of players changes) the deal is redone and every standing order is
+// cleared (everyone follows his new owner). A squadmate who turns up later goes to the player with the fewest.
+// A man follows HIS OWNER (parasquad.scr brain, per member; the squad anchor while the owner is dead).
+//
+// COMMANDS (cgame cg_coopsquad.c, one key: N by default, hold = send, tap = recall; the Tab wheel's Squad slice
+// for the pad). Both reach here on the name bus: " ,sqs" / " ,sqr" (player.scr bus 54).
+//   SEND    a trace down the player's aim finds the point; his squadmates spread across it, each takes the best
+//           cover near his place against the known enemy (else against the way the player is looking)
+//           (parasquad.scr::coverNear), runs there (sendMove: pathed, else straight) and HOLDS: his post (the tether) sits
+//           on the spot with a 192u leash, so the engine's cover think fights from there. The brain leaves him
+//           alone while coop_sqHold is set. A man who gets nowhere is re-ordered (3 tries).
+//   RECALL  orders cleared, posts back where they stand: the brain's follow picks them up next tick.
+//   A move the mission itself makes (EA's staged squad objectives: coop_psqBusy without being down) cancels
+//   the order - the mission wins, as in the original.
+// HUD: coop_sqStars (each player's own squadmates, "ent:state:x:y,..." - 1 alive, 2 down, 0 dead) and
+// coop_sqMark (his send point "x:y:z", or none) are stuffed to every player once a second when they change and
+// every 4 s regardless (stufftext is lossy, TRAPS T8). Dead men stay on the list (grey) for the map.
+//
+// coop_squadCmd 0 turns the commands off (the follow is unchanged). coop_dev 1 + coop_sqGod 1 makes the squadmates
+// take no damage (proofs on a live mission). coop_dev 1 adds two bus tokens for tests:
+// " ,sqp" calls a paratrooper stick at the player's aim (the officer-smoke drop), " ,sqk" kills one of his men.
+// Log lines: ^~^~^ SQCMD ...
+//=========================================================================
+
+//=========================================================================
+// once per level, from the first parasquad.scr::brain (no map hook needed)
+//=========================================================================
+run:{
+	if( level.coop_sqRun == 1 ){ end }
+	level.coop_sqRun = 1
+	if( level.coop_sqN == NIL ){ level.coop_sqN = 0 }
+	level.coop_sqSig = ""
+	level.coop_sqTick = 0
+	println( "^~^~^ SQCMD run" )
+	while( 1 ){
+		wait 1
+		waitthread roster
+		waitthread assign
+		waitthread upkeep
+		waitthread publish
+	}
+}end
+
+//=========================================================================
+// the name bus: local.data = s (send) | r (recall) | p, k (coop_dev tests)
+//=========================================================================
+cmd local.p local.data:{
+	if( local.p == NULL ){ end }
+	if( getcvar( "coop_squadCmd" ) == "0" ){ end }
+	if( local.p.dmteam == "spectator" ){ end }
+	if( !( isalive local.p ) ){ end }
+	if( local.data == "p" || local.data == "k" ){
+		if( getcvar( "coop_dev" ) != "1" ){ end }
+		if( local.data == "p" ){ thread devPara local.p } else { thread devKill local.p }
+		end
+	}
+	if( level.coop_sqRun != 1 ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "You have no squad to command"
+		end
+	}
+	if( local.data == "s" ){ waitthread send local.p }
+	else if( local.data == "r" ){ waitthread recall local.p }
+}end
+
+//=========================================================================
+// roster: every commandable squadmate ever seen this map (level.coop_sqE / Pos / St / Own, 1..coop_sqN)
+//=========================================================================
+roster:{
+	level.coop_sqGod = 0
+	if( getcvar( "coop_dev" ) == "1" && getcvar( "coop_sqGod" ) == "1" ){ level.coop_sqGod = 1 }
+	if( level.coop_psqN != NIL ){
+		for( local.s = 1; local.s <= level.coop_psqN; local.s++ ){
+			if( level.coop_psqFoe != NIL ){
+				if( level.coop_psqFoe[local.s] != NIL ){ continue }
+			}
+			for( local.k = 1; local.k <= 4; local.k++ ){
+				local.a = level.coop_psqM[local.s][local.k]
+				if( local.a == NIL || local.a == NULL ){ continue }
+				if( !( isalive local.a ) ){ continue }
+				if( local.a.coop_sqR != NIL ){ continue }
+				if( level.coop_sqN >= 16 ){ continue }
+				level.coop_sqN++
+				level.coop_sqE[level.coop_sqN] = local.a
+				level.coop_sqPos[level.coop_sqN] = local.a.origin
+				level.coop_sqSt[level.coop_sqN] = 1
+				level.coop_sqOwn[level.coop_sqN] = NIL
+				local.a.coop_sqR = level.coop_sqN
+				local.a.coop_sqHold = NIL
+				println( "^~^~^ SQCMD member " + level.coop_sqN + " ent " + local.a.entnum + " squad " + local.s + " slot " + local.k )
+			}
+		}
+	}
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] == 0 ){ continue }
+		local.a = level.coop_sqE[local.i]
+		local.dead = 0
+		if( local.a == NIL || local.a == NULL ){ local.dead = 1 }
+		else if( !( isalive local.a ) ){ local.dead = 1 }
+		if( local.dead == 1 ){
+			level.coop_sqSt[local.i] = 0
+			println( "^~^~^ SQCMD dead " + local.i + " at " + level.coop_sqPos[local.i] )
+			continue
+		}
+		level.coop_sqPos[local.i] = local.a.origin
+		if( level.coop_sqGod == 1 && local.a.coop_sqNoGod != 1 ){ local.a nodamage }	// dev: coop_sqGod 1 (tests on a live mission)
+		if( local.a.coop_allyDown == 1 ){ level.coop_sqSt[local.i] = 2 } else { level.coop_sqSt[local.i] = 1 }
+	}
+}end
+
+//=========================================================================
+// the split
+//=========================================================================
+assign:{
+	local.np = 0
+	local.sig = ""
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		local.np++
+		local.pl[local.np] = local.p
+		local.sig = local.sig + local.p.entnum + "."
+	}
+	if( local.np == 0 ){ end }
+	if( local.sig != level.coop_sqSig ){
+		local.first = 0
+		if( level.coop_sqSig == "" ){ local.first = 1 }
+		level.coop_sqSig = local.sig
+		local.c = 0
+		local.moved = 0
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqSt[local.i] == 0 ){ continue }
+			local.c++
+			local.ix = ( ( local.c - 1 ) % local.np ) + 1
+			local.o = local.pl[local.ix]
+			if( level.coop_sqOwn[local.i] != local.o ){
+				level.coop_sqOwn[local.i] = local.o
+				local.moved = 1
+			}
+			// a new deal: every standing order goes (each man follows his new owner)
+			local.a = level.coop_sqE[local.i]
+			if( local.a.coop_sqHold != NIL ){ waitthread unhold local.a NIL }
+			println( "^~^~^ SQCMD assign " + local.i + " ent " + local.a.entnum + " -> player " + local.o.entnum )
+		}
+		for( local.j = 1; local.j <= local.np; local.j++ ){
+			local.pp = local.pl[local.j]
+			local.pp.flags["coop_sqMark"] = NIL
+		}
+		println( "^~^~^ SQCMD deal players=" + local.np + " sig=" + local.sig + " members=" + local.c )
+		if( local.first == 0 && local.moved == 1 && local.np > 1 ){
+			for( local.j = 1; local.j <= local.np; local.j++ ){
+				waitthread coop_mod/feed.scr::feed_player local.pl[local.j] 2 "sqcmd" "Squad split between the players - your squadmates follow you"
+			}
+		}
+	}
+	// a man nobody owns (new, or his owner left / is spectating): the player with the fewest
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] == 0 ){ continue }
+		local.o = level.coop_sqOwn[local.i]
+		local.ok = 1
+		if( local.o == NIL || local.o == NULL ){ local.ok = 0 }
+		else if( local.o.dmteam == "spectator" ){ local.ok = 0 }
+		if( local.ok == 1 ){ continue }
+		local.best = NIL
+		local.bn = 999
+		for( local.j = 1; local.j <= local.np; local.j++ ){
+			local.cnt = 0
+			for( local.m = 1; local.m <= level.coop_sqN; local.m++ ){
+				if( level.coop_sqSt[local.m] != 0 && level.coop_sqOwn[local.m] == local.pl[local.j] ){ local.cnt++ }
+			}
+			if( local.cnt < local.bn ){ local.bn = local.cnt; local.best = local.pl[local.j] }
+		}
+		level.coop_sqOwn[local.i] = local.best
+		local.a = level.coop_sqE[local.i]
+		if( local.a.coop_sqHold != NIL ){ waitthread unhold local.a NIL }
+		println( "^~^~^ SQCMD assign " + local.i + " ent " + local.a.entnum + " -> player " + local.best.entnum + " (fewest)" )
+	}
+}end
+
+//=========================================================================
+// read by parasquad.scr::brain per member: his owner while that player is up, else NIL (the squad anchor)
+//=========================================================================
+ownerOf local.a:{
+	if( local.a == NIL || local.a == NULL ){ end NIL }
+	local.i = local.a.coop_sqR
+	if( local.i == NIL ){ end NIL }
+	if( getcvar( "coop_squadCmd" ) == "0" ){ end NIL }
+	local.o = level.coop_sqOwn[local.i]
+	if( local.o == NIL || local.o == NULL ){ end NIL }
+	if( !( isalive local.o ) ){ end NIL }
+	if( local.o.health <= 0 || local.o.dmteam == "spectator" ){ end NIL }
+}end local.o
+
+// the way a follow wedge faces for an owner (parasquad.scr::brain's anchor rule: his run, else his view)
+ownerYaw local.o:{
+	local.r = local.o.viewangles[1]
+	local.v = local.o.velocity
+	local.v[2] = 0
+	local.vl = vector_length local.v
+	if( local.vl > 60 ){
+		local.va = vector_toangles local.v
+		local.r = local.va[1]
+	}
+}end local.r
+
+//=========================================================================
+// SEND: where the player aims
+//=========================================================================
+send local.p:{
+	local.n = 0
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] != 1 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		if( local.a.coop_psqMounted == 1 ){ continue }	// the .30 cal stays on its gun
+		local.n++
+		local.m[local.n] = local.a
+	}
+	if( local.n == 0 ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "No squadmates to command"
+		end
+	}
+	local.eye = local.p.origin + ( 0 0 54 )
+	local.fw = angles_toforward local.p.viewangles
+	local.tr = traced local.eye ( local.eye + ( vector_scale local.fw 4000 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+	local.hit = local.tr["endpos"]
+	if( local.tr["fraction"] >= 1.0 ){ local.hit = local.eye + ( vector_scale local.fw 1500 ) }
+	// off the wall it hit and down to the floor; nothing there, then nearer the player
+	local.g = NIL
+	for( local.b = 24; local.b <= 600; local.b = local.b + 96 ){
+		local.c = local.hit - ( vector_scale local.fw local.b )
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( 0 0 48 ) )
+		if( local.g != NIL ){ break }
+	}
+	if( local.g == NIL ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Can't send the squad there"
+		println( "^~^~^ SQCMD send refused p=" + local.p.entnum + " hit=" + local.hit )
+		end
+	}
+	local.yaw = local.p.viewangles[1]
+	local.yfw = angles_toforward ( 0 local.yaw 0 )
+	local.rgt = angles_toforward ( 0 ( local.yaw - 90 ) 0 )
+	// cover against the known enemy, else against what lies beyond the point the way the player looks
+	local.thr = NIL
+	local.sid = local.m[1].coop_psqSid
+	if( local.sid != NIL && level.coop_psqLastThr != NIL ){
+		if( level.coop_psqLastThr[local.sid] != NIL && level.coop_psqLastThrT[local.sid] != NIL ){
+			if( level.time - level.coop_psqLastThrT[local.sid] < 20 ){ local.thr = level.coop_psqLastThr[local.sid] }
+		}
+	}
+	if( local.thr == NIL ){ local.thr = local.g + ( vector_scale local.yfw 700 ) }
+	local.thrEye = local.thr + ( 0 0 56 )
+	for( local.j = 1; local.j <= local.n; local.j++ ){
+		local.a = local.m[local.j]
+		local.off = 0
+		if( local.j == 2 ){ local.off = 110 }
+		else if( local.j == 3 ){ local.off = 0 - 110 }
+		else if( local.j == 4 ){ local.off = 220 }
+		else if( local.j >= 5 ){ local.off = 0 - 220 }
+		local.bg = local.g
+		if( local.off != 0 ){
+			local.q = waitthread coop_mod/officer.scr::coop_find_ground ( local.g + ( vector_scale local.rgt local.off ) + ( 0 0 48 ) )
+			if( local.q != NIL ){
+				local.dz = local.q[2] - local.g[2]
+				if( local.dz < 0 ){ local.dz = 0 - local.dz }
+				if( local.dz < 90 ){ local.bg = local.q }
+			}
+		}
+		local.lim = waitthread coop_mod/parasquad.scr::flatDist local.bg local.thrEye
+		local.lim = local.lim - 96
+		local.spot = waitthread coop_mod/parasquad.scr::coverNear local.bg local.thrEye local.a 160 local.lim
+		local.cv = 1
+		if( local.spot == NIL ){ local.spot = local.bg; local.cv = 0 }
+		local.a.coop_sqHold = local.spot
+		local.a.coop_sqTries = 0
+		local.a.coop_sqBusyT = 0
+		thread sendMove local.a local.spot
+		println( "^~^~^ SQCMD order ent " + local.a.entnum + " to " + local.spot + " cover " + local.cv )
+	}
+	local.p.flags["coop_sqMark"] = local.g
+	local.p.flags["coop_sqMarkS"] = ""
+	local.d = vector_length( local.g - local.p.origin )
+	println( "^~^~^ SQCMD send p=" + local.p.entnum + " n=" + local.n + " at=" + local.g + " d=" + int( local.d ) )
+	if( local.n == 1 ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squadmate moving up - holding there"
+	} else {
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squad moving up - holding there"
+	}
+}end
+
+// the run to his spot, enemy think off so he obeys (parasquad.scr::moveTo's rule), then his post on the spot.
+// moveTo itself gave up after 0.75 s without speed, and a disc map's sparse path network (EA 1_11: "couldn't find end
+// node") left two of three men where they stood: so a pathed leg first, then a straight leg where the ground is
+// walkable in a line (parasquad.scr::mgLine / mgLeg's info_waypoint recipe), then pathed again from there.
+sendMove local.a local.spot:{
+	if( local.a == NIL || local.a == NULL ){ end }
+	if( !( isalive local.a ) ){ end }
+	if( local.a.coop_psqBusy == 1 || local.a.coop_psqMounted == 1 ){ end }	// upkeep tries again
+	local.a.coop_sqMoving = 1
+	local.a.coop_sqAbort = 0
+	local.a.coop_psqBusy = 1
+	local.a.enableEnemy = 0
+	waitthread coop_mod/parasquad.scr::post local.a local.spot 240
+	// a place the path graph reaches, at the spot or round it (a disc map's graph is sparse): that is his spot now
+	local.r = waitthread reach local.a local.spot
+	if( local.a == NULL ){ end }
+	if( local.r != NIL && local.a.coop_sqHold != NIL && local.a.coop_sqAbort != 1 ){
+		local.spot = local.r
+		local.a.coop_sqHold = local.r
+		waitthread coop_mod/parasquad.scr::post local.a local.spot 240
+	}
+	local.d = vector_length( local.a.origin - local.spot )
+	local.tmo = ( local.d / 120 ) + 4
+	if( local.tmo > 30 ){ local.tmo = 30 }
+	local.left = waitthread leg local.a local.spot 0 local.tmo
+	local.how = "path"
+	if( local.a != NULL && local.left > 96 && local.a.coop_sqAbort != 1 ){
+		if( isalive local.a ){
+			// no path all the way: straight at it as far as the ground is walkable in a line, then the path again
+			local.goal = NIL
+			if( waitthread coop_mod/parasquad.scr::mgLine local.a.origin local.spot ){
+				local.goal = local.spot
+			} else {
+				local.v = local.spot - local.a.origin
+				local.v[2] = 0
+				local.len = vector_length local.v
+				if( local.len > 1 ){
+					local.dir = vector_normalize local.v
+					for( local.r = 96; local.r <= 768; local.r = local.r + 96 ){
+						if( local.r >= local.len ){ break }
+						local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.a.origin + ( vector_scale local.dir local.r ) + ( 0 0 40 ) )
+						if( local.g == NIL ){ break }
+						if( !( waitthread coop_mod/parasquad.scr::mgLine local.a.origin local.g ) ){ break }
+						local.goal = local.g
+					}
+				}
+			}
+			if( local.goal != NIL ){
+				local.how = "straight"
+				local.left = waitthread leg local.a local.goal 1 8
+				if( local.a != NULL && local.a.coop_sqAbort != 1 ){
+					if( isalive local.a ){ local.left = waitthread leg local.a local.spot 0 local.tmo }
+				}
+			}
+		}
+	}
+	if( local.a == NULL ){ end }
+	local.a.coop_sqMoving = 0
+	if( !( isalive local.a ) ){ end }
+	local.a.enableEnemy = 1
+	local.a forceactivate
+	local.a.coop_psqBusy = 0
+	if( local.a.coop_sqHold == NIL ){
+		// recalled on the way: from here the brain's follow has him
+		waitthread coop_mod/parasquad.scr::post local.a local.a.origin 240
+		end
+	}
+	local.left = vector_length( local.a.origin - local.a.coop_sqHold )
+	if( local.left < 220 ){
+		waitthread coop_mod/parasquad.scr::post local.a local.a.coop_sqHold 192
+		local.a.coop_paraCrouch = 65
+	} else {
+		waitthread coop_mod/parasquad.scr::post local.a local.a.origin 240
+	}
+	println( "^~^~^ SQCMD arrived ent " + local.a.entnum + " left " + int( local.left ) + " via " + local.how )
+}end
+
+// the spot, or the nearest point round it (rings of 96 / 192 / 320u) that the engine finds a path to: runto, then
+// pathdist 0.3 s later (> 0 = a path; parasquad.scr::mgReach's test). NIL = none of them.
+reach local.a local.spot:{
+	local.d0 = vector_length( local.a.origin - local.spot )
+	local.cap = ( local.d0 * 3 ) + 400
+	for( local.ring = 0; local.ring <= 3; local.ring++ ){
+		local.rr = 0
+		if( local.ring == 1 ){ local.rr = 96 }
+		else if( local.ring == 2 ){ local.rr = 192 }
+		else if( local.ring == 3 ){ local.rr = 320 }
+		for( local.j = 0; local.j < 8; local.j++ ){
+			if( local.ring == 0 && local.j > 0 ){ break }
+			local.c = local.spot
+			if( local.rr > 0 ){
+				local.c = waitthread coop_mod/officer.scr::coop_find_ground ( local.spot + ( vector_scale ( angles_toforward ( 0 ( local.j * 45 ) 0 ) ) local.rr ) + ( 0 0 48 ) )
+				if( local.c == NIL ){ continue }
+				local.dz = local.c[2] - local.spot[2]
+				if( local.dz < 0 ){ local.dz = 0 - local.dz }
+				if( local.dz > 90 ){ continue }
+			}
+			local.a runto local.c
+			wait 0.3
+			if( local.a == NULL ){ end NIL }
+			if( !( isalive local.a ) ){ end NIL }
+			if( local.a.coop_sqAbort == 1 ){ end NIL }
+			local.pd = local.a.pathdist
+			if( local.pd > 0 && local.pd < local.cap ){ end local.c }
+		}
+	}
+}end NIL
+
+// one leg (parasquad.scr::mgLeg's loop, with the recall's abort): straight 1 = at an info_waypoint, no path. Returns
+// the flat distance still to go.
+leg local.a local.pos local.straight local.tmo:{
+	local.way = NIL
+	local.a.movedoneradius = 48
+	if( local.straight == 1 ){
+		local.way = spawn info_waypoint
+		local.way.origin = local.pos
+		local.a runto local.way
+	} else {
+		local.a runto local.pos
+	}
+	local.o0 = local.a.origin
+	local.t = 0
+	local.stall = 0
+	while( local.t < local.tmo ){
+		wait 0.25
+		local.t = local.t + 0.25
+		if( local.a == NULL ){ break }
+		if( !( isalive local.a ) ){ break }
+		if( local.a.coop_sqAbort == 1 ){ break }
+		local.d = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.pos
+		if( local.d < 56 ){ break }
+		if( vector_length( local.a.origin - local.o0 ) > 5 ){ local.stall = 0 } else { local.stall = local.stall + 0.25 }
+		local.o0 = local.a.origin
+		if( local.stall >= 2.0 ){ break }
+	}
+	if( local.way != NIL && local.way != NULL ){ local.way remove }
+	local.r = 99999
+	if( local.a != NULL ){ local.r = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.pos }
+}end local.r
+
+//=========================================================================
+// RECALL
+//=========================================================================
+recall local.p:{
+	local.n = 0
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] == 0 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		if( local.a.coop_sqHold == NIL ){ continue }
+		waitthread unhold local.a local.p
+		local.n++
+	}
+	local.p.flags["coop_sqMark"] = NIL
+	println( "^~^~^ SQCMD recall p=" + local.p.entnum + " n=" + local.n )
+	if( local.n == 0 ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squad is already with you"
+	} else {
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squad falling back to you"
+	}
+}end
+
+// clear his order. local.p = the player who called him back (NIL = no one: a re-deal)
+unhold local.a local.p:{
+	if( local.a == NIL || local.a == NULL ){ end }
+	local.a.coop_sqHold = NIL
+	if( !( isalive local.a ) ){ end }
+	if( local.a.coop_sqMoving == 1 ){
+		// still on the way out: sendMove stops the leg and hands him to the brain
+		local.a.coop_sqAbort = 1
+		end
+	}
+	if( local.a.coop_psqBusy == 1 ){ end }
+	waitthread coop_mod/parasquad.scr::post local.a local.a.origin 240
+	// called back by his player: he comes all the way (the same reach + legs as a send) and the follow takes over there
+	if( local.p != NIL && local.p != NULL ){ thread backMove local.a local.p }
+}end
+
+backMove local.a local.p:{
+	if( local.a == NULL || local.p == NULL ){ end }
+	if( !( isalive local.a ) ){ end }
+	local.fd = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.p.origin
+	if( local.fd < 320 ){ end }
+	local.a.coop_sqMoving = 1
+	local.a.coop_sqAbort = 0
+	local.a.coop_psqBusy = 1
+	local.a.enableEnemy = 0
+	local.to = local.p.origin
+	local.r = waitthread reach local.a local.to
+	if( local.r != NIL ){ local.to = local.r }
+	if( local.a != NULL ){
+		if( isalive local.a && local.a.coop_sqAbort != 1 ){
+			local.d = vector_length( local.a.origin - local.to )
+			local.tmo = ( local.d / 120 ) + 4
+			if( local.tmo > 30 ){ local.tmo = 30 }
+			local.left = waitthread leg local.a local.to 0 local.tmo
+			println( "^~^~^ SQCMD back ent " + local.a.entnum + " left " + int( local.left ) )
+		}
+	}
+	if( local.a == NULL ){ end }
+	local.a.coop_sqMoving = 0
+	if( !( isalive local.a ) ){ end }
+	local.a.enableEnemy = 1
+	local.a forceactivate
+	local.a.coop_psqBusy = 0
+	waitthread coop_mod/parasquad.scr::post local.a local.a.origin 240
+}end
+
+//=========================================================================
+// standing orders: re-order a man who got nowhere; a mission move cancels the order
+//=========================================================================
+upkeep:{
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] != 1 ){ continue }
+		local.a = level.coop_sqE[local.i]
+		if( local.a.coop_sqHold == NIL ){ continue }
+		if( local.a.coop_psqBusy == 1 ){
+			if( local.a.coop_sqMoving == 1 || local.a.coop_allyDown == 1 ){
+				local.a.coop_sqBusyT = 0
+				continue
+			}
+			if( local.a.coop_sqBusyT == NIL ){ local.a.coop_sqBusyT = 0 }
+			local.a.coop_sqBusyT++
+			if( local.a.coop_sqBusyT >= 4 ){
+				local.a.coop_sqHold = NIL
+				println( "^~^~^ SQCMD order cancelled ent " + local.a.entnum + " (a mission move)" )
+			}
+			continue
+		}
+		local.a.coop_sqBusyT = 0
+		if( local.a.coop_sqMoving == 1 ){ continue }
+		local.d = vector_length( local.a.origin - local.a.coop_sqHold )
+		if( local.d > 260 ){
+			if( local.a.coop_sqTries == NIL ){ local.a.coop_sqTries = 0 }
+			if( local.a.coop_sqTries < 3 ){
+				local.a.coop_sqTries++
+				println( "^~^~^ SQCMD reorder ent " + local.a.entnum + " d=" + int( local.d ) + " try " + local.a.coop_sqTries )
+				thread sendMove local.a local.a.coop_sqHold
+			}
+		}
+		if( getcvar( "coop_sqDebug" ) == "1" ){
+			local.he = 0
+			if( local.a.enemy != NULL ){ local.he = 1 }
+			println( "^~^~^ SQCMD hold ent " + local.a.entnum + " d=" + int( local.d ) + " enemy " + local.he )
+		}
+	}
+}end
+
+//=========================================================================
+// the HUD feed: each player's own squadmates and his send point
+//=========================================================================
+publish:{
+	level.coop_sqTick++
+	local.force = 0
+	if( level.coop_sqTick >= 4 ){
+		level.coop_sqTick = 0
+		local.force = 1
+	}
+	for( local.j = 1; local.j <= $player.size; local.j++ ){
+		local.p = $player[local.j]
+		if( local.p == NULL ){ continue }
+		local.s = ""
+		local.held = 0
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqOwn[local.i] != local.p ){ continue }
+			local.st = level.coop_sqSt[local.i]
+			local.e = 0
+			if( local.st != 0 ){
+				local.a = level.coop_sqE[local.i]
+				local.e = local.a.entnum
+				if( local.st == 1 && local.a.coop_sqHold != NIL ){ local.held = 1 }
+			}
+			local.ps = level.coop_sqPos[local.i]
+			if( local.s != "" ){ local.s = local.s + "," }
+			local.s = local.s + local.e + ":" + local.st + ":" + int( local.ps[0] ) + ":" + int( local.ps[1] )
+		}
+		if( local.s == "" ){ local.s = "none" }
+		if( local.force == 1 || local.p.flags["coop_sqStarsS"] != local.s ){
+			local.p.flags["coop_sqStarsS"] = local.s
+			local.p stufftext ( "set coop_sqStars " + local.s )
+		}
+		local.mk = "none"
+		if( local.held == 0 ){ local.p.flags["coop_sqMark"] = NIL }
+		local.g = local.p.flags["coop_sqMark"]
+		if( local.g != NIL ){ local.mk = "" + int( local.g[0] ) + ":" + int( local.g[1] ) + ":" + int( local.g[2] ) }
+		if( local.force == 1 || local.p.flags["coop_sqMarkS"] != local.mk ){
+			local.p.flags["coop_sqMarkS"] = local.mk
+			local.p stufftext ( "set coop_sqMark " + local.mk )
+			if( getcvar( "coop_sqDebug" ) == "1" ){ println( "^~^~^ SQCMD hud p=" + local.p.entnum + " stars=" + local.s + " mark=" + local.mk ) }
+		}
+	}
+}end
+
+//=========================================================================
+// coop_dev tests
+//=========================================================================
+// a paratrooper stick at the player's aim: the officer-smoke drop exactly (paradrop.scr::smokeDropZone, the
+// recipe of maps/m4l0/at_st_support.scr's self-test)
+devPara local.p:{
+	if( level.coop_paradrop_active == 1 ){ println( "^~^~^ SQCMD devPara: a drop is already running" ); end }
+	local.eye = local.p.origin + ( 0 0 54 )
+	local.fw = angles_toforward ( 0 local.p.viewangles[1] 0 )
+	local.z = waitthread coop_mod/officer.scr::coop_find_ground ( local.p.origin + ( vector_scale local.fw 400 ) + ( 0 0 64 ) )
+	if( local.z == NIL ){ local.z = local.p.origin }
+	level.coop_smoke_player = local.p
+	level.coop_paradrop_armed = 1
+	println( "^~^~^ SQCMD devPara at " + local.z )
+	thread coop_mod/paradrop.scr::smokeDropZone local.z
+}end
+
+// kill this player's first live squadmate (the grey star)
+devKill local.p:{
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] == 0 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		println( "^~^~^ SQCMD devKill ent " + local.a.entnum + " at " + local.a.origin )
+		local.a.coop_sqNoGod = 1
+		local.a takedamage
+		local.a damage $world 30000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+		end
+	}
+}end
