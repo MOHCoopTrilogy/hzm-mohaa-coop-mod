@@ -1,0 +1,1235 @@
+//=========================================================================
+// HZM coop - discbot: DEV-ONLY playthrough bot for the bring-your-own-disc missions
+// (Sealed Orders coop_fl_1_1, Their Dying Breath coop_ea_1_11). User-approved 2026-11-15.
+//
+// Started by one hook line in each map script (coop_dev 1 + coop_discbot N):  thread coop_mod/discbot.scr::run "fl"|"ea"
+//   coop_discbot 1 = god mode run, 2 = normal damage and health, 9 = park only (placement by cvar, for audio spots)
+//   coop_discbotPlayers N = players to wait for (the first follows the guide, the others trail it)
+//
+// It reads the mission data the map scripts and converters already have (objective spots, triggers, logic objects,
+// actor registries) and never writes a map variable. Movement: a hidden, untouchable guide actor paths to each goal
+// with the engine's own AI navigation; the first player rides the guide's origin, the others its trail. Shooting is
+// scripted (rifle-like hit chance and damage, attributed to the player). Use keys come from the test CLIENT itself:
+// the bot faces the spot and logs "DISCBOT use", the harness (H:\hzm_work\discbot\tools\discbot.py) holds +use.
+// Everything is logged as ^~^~^ DISCBOT lines; the map's own ^~^~^ lines carry the triggers, scenes and voice.
+//=========================================================================
+
+run local.game:{
+	if( getcvar "coop_dev" != "1" ){ end }
+	level.db_game = local.game
+	level.db_mode = int( getcvar "coop_discbot" )
+	level.db_need = int( getcvar "coop_discbotPlayers" )
+	if( level.db_need < 1 ){ level.db_need = 1 }
+	level.db_t0 = level.time
+	level.db_kills = 0
+	level.db_shots = 0
+	level.db_hops = 0
+	level.db_reached = 0
+	level.db_useN = 0
+	level.db_label = "start"
+	level.db_goal = NIL
+	level.db_guide = NULL
+	level.db_cn = 0
+	level.db_walkId = 0
+	level.db_holdFire = NULL
+	println( "^~^~^ DISCBOT start game=" + local.game + " mode=" + level.db_mode + " players=" + level.db_need )
+	thread db_go_watch
+	if( level.db_mode == 9 ){ end }
+	waitthread db_wait_players
+	level.db_t0 = level.time
+	//server-side bot players: their own AI stops (the bot drives them); a no-op for real clients
+	setcvar "bot_manualmove" "1"
+	println( "^~^~^ DISCBOT players ready n=" + $player.size + " t=0" )
+	local.p = $player[1]
+	local.ga = waitthread db_ahead local.p 64
+	waitthread db_guide_make local.ga
+	thread db_players_watch
+	thread db_ai_watch
+	thread db_stall_watch
+	thread db_status
+	thread db_volwatch
+	for( local.k = 1; local.k <= level.db_need; local.k++ ){
+		thread db_drive local.k
+		thread db_gun local.k
+	}
+	if( local.game == "fl" ){
+		waitthread db_route_fl
+	}else{
+		waitthread db_route_ea
+	}
+	println( "^~^~^ DISCBOT route end t=" + ( level.time - level.db_t0 ) + " kills=" + level.db_kills + " hops=" + level.db_hops )
+}end
+
+//=========================================================================
+// helpers
+//=========================================================================
+db_live local.p:{
+	if( local.p == NULL || local.p == NIL ){ end 0 }
+	if( local.p.health <= 0 ){ end 0 }
+	if( level.gametype != 0 && local.p.dmteam == "spectator" ){ end 0 }
+}end 1
+
+db_d2 local.a local.b:{
+	local.d = ( ( local.a[0] - local.b[0] ) ( local.a[1] - local.b[1] ) 0 )
+	local.v = vector_length local.d
+}end local.v
+
+//the floor under a spot: within 260u below it, else the spot itself (a roof gun over open air keeps its height)
+db_ground local.pos:{
+	local.g = trace ( local.pos + ( 0 0 24 ) ) ( local.pos - ( 0 0 260 ) ) 1
+	if( local.g[2] <= local.pos[2] - 259 ){ local.g = local.pos }
+}end local.g
+
+db_t:{
+	local.v = int( ( level.time - level.db_t0 ) * 10 ) / 10.0
+}end local.v
+
+db_lead:{
+	local.r = NULL
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.p = $player[local.k]
+		if( ( waitthread db_live local.p ) == 1 ){
+			local.r = local.p
+			break
+		}
+	}
+}end local.r
+
+//a free spot local.d in front of the player (his yaw), else beside or behind him, else his own spot
+db_ahead local.p local.d:{
+	local.o = local.p.origin + ( 0 0 24 )
+	local.r = local.p.origin
+	for( local.a = 0; local.a < 360; local.a += 90 ){
+		local.f = angles_toforward ( 0 ( local.p.viewangles[1] + local.a ) 0 )
+		local.q = local.o + ( vector_scale local.f local.d )
+		if( ( sighttrace local.o local.q 1 ( -16 -16 0 ) ( 16 16 48 ) ) == 1 ){
+			local.r = waitthread db_ground local.q
+			break
+		}
+	}
+}end local.r
+
+db_wait_players:{
+	local.ready = 0
+	while( local.ready < level.db_need ){
+		local.ready = 0
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.q = $player[local.k]
+			if( ( waitthread db_live local.q ) == 1 ){
+				if( local.q.flags["coop_isActive"] == 1 && ( vector_length local.q.origin ) > 1 ){ local.ready++ }
+			}
+		}
+		wait 1
+	}
+	wait 3
+}end
+
+//=========================================================================
+// the guide: hidden, notsolid, untouchable actor that paths with the engine's AI navigation
+//=========================================================================
+db_guide_make local.org:{
+	local.gf = int( getcvar "coop_discbotGuideFlags" )
+	local.g = spawn "models/human/allied_airborne_soldier.tik"
+	local.g.origin = local.org
+	local.g american
+	local.g.team = "american"
+	local.g gun "m1 garand"
+	local.g dontdropweapons
+	if( local.gf % 2 == 0 ){ local.g hide }
+	if( ( local.gf / 2 ) % 2 == 0 ){ local.g notsolid }
+	local.g nodamage
+	local.g threatbias ignoreme
+	if( ( local.gf / 8 ) % 2 == 0 ){ local.g.enableEnemy = 0 }
+	local.g.leash = 100000
+	local.g.flags["coop_discbotGuide"] = 1
+	//coop systems leave scene actors alone (alarmveh.scr probe recipe); an unseen actor sleeps until forceactivate
+	local.g.flags["coop_sceneActor"] = 1
+	local.g.flags["coop_personality_set"] = 1
+	local.g forceactivate
+	level.db_guide = local.g
+	println( "^~^~^ DISCBOT guide spawned ent=" + local.g.entnum + " at " + local.org + " cls " + local.g.classname + " model " + local.g.model + " hp " + local.g.health )
+	if( getcvar "coop_discbotGuideDbg" == "1" ){ thread db_guide_dbg local.g }
+}end
+
+db_guide_dbg local.g:{
+	for( local.i = 0; local.i < 20; local.i++ ){
+		wait 1
+		if( local.g == NULL ){ end }
+		println( "^~^~^ DISCBOT guidedbg " + local.i + " at " + local.g.origin + " think " + local.g.thinkstate + " vel " + local.g.velocity + " mdr " + local.g.movedoneradius )
+	}
+}end
+
+//put the guide (and the lead player) at a spot: a hop past something the bot could not walk
+db_hop local.to local.why:{
+	local.to = waitthread db_ground local.to
+	level.db_hops++
+	local.t = waitthread db_t
+	local.from = ( 0 0 0 )
+	if( level.db_guide != NULL ){
+		local.from = level.db_guide.origin
+		level.db_guide.origin = local.to + ( 0 0 4 )
+	}
+	local.p = waitthread db_lead
+	if( local.p != NULL ){
+		local.bk = vector_normalize ( ( local.from[0] - local.to[0] ) ( local.from[1] - local.to[1] ) 0 )
+		local.pp = waitthread db_ground ( local.to + ( vector_scale local.bk 64 ) + ( 0 0 40 ) )
+		local.p.origin = local.pp + ( 0 0 4 )
+		local.p.velocity = ( 0 0 0 )
+	}
+	println( "^~^~^ DISCBOT HOP t=" + local.t + " from " + local.from + " to " + local.to + " why=" + local.why + " goal=" + level.db_label )
+}end
+
+//walk the guide to a spot; returns 1 when within local.r (2D, and within 120u height), 0 on timeout (after a hop)
+//walk the guide to a spot; returns 1 when within local.r (2D, and within 200u height), 0 on timeout (after a hop).
+//The guide walks straight with player-sized box traces (step up 18u, slide round corners, its own physics off); a
+//hop (logged) when that is blocked for 9 s
+db_goto local.pos local.r local.label local.tmax:{
+	local.pos = waitthread db_ground local.pos
+	level.db_goal = local.pos
+	level.db_label = local.label
+	local.t = waitthread db_t
+	println( "^~^~^ DISCBOT goal t=" + local.t + " " + local.label + " at " + local.pos + " r=" + local.r )
+	local.t0 = level.time
+	local.tm = level.time
+	local.strikes = 0
+	if( level.db_guide == NULL ){
+		local.p = waitthread db_lead
+		if( local.p != NULL ){
+			local.ga = waitthread db_ahead local.p 64
+			waitthread db_guide_make local.ga
+		}
+	}
+	local.last = level.db_guide.origin
+	//a straight walk first (the guide's own physics off: on parts of the converted ground an actor drops through the
+	//floor), the engine's AI path where the straight walk is blocked, a hop when both fail
+	level.db_direct = 0
+	waitframe
+	level.db_guide physics_off
+	level.db_direct = 1
+	level.db_walkId++
+			thread db_direct_walk local.pos local.r level.db_walkId
+	local.mode = "direct"
+	local.strays = 0
+	local.d0 = waitthread db_d2 local.last local.pos
+	local.ztop = local.last[2]
+	if( local.pos[2] > local.ztop ){ local.ztop = local.pos[2] }
+	while( 1 ){
+		wait 0.5
+		if( level.db_guide == NULL ){ end 0 }
+		local.g = level.db_guide
+		local.d = waitthread db_d2 local.g.origin local.pos
+		//on a mounted gun he did not mean to take (a use key near an MG): off it again
+		local.pl = waitthread db_lead
+		if( local.pl != NULL && level.db_pin != 1 && local.pl.turret != NIL && local.pl.turret != NULL ){
+			local.tu = local.pl.turret
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT dismount t=" + local.t + " client=" + local.pl.entnum + " from the gun at " + local.tu.origin )
+			local.tu doUse local.pl
+			wait 0.5
+			continue
+		}
+		//strayed (walked off along a clip brush or the sky): straight to the goal
+		if( local.d > local.d0 + 600 || local.g.origin[2] > local.ztop + 350 ){
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT strayed t=" + local.t + " on " + local.label + " guide at " + local.g.origin + " dist " + local.d + " (start " + local.d0 + ")" )
+			level.db_direct = 0
+			local.strays++
+			if( local.strays >= 3 ){
+				println( "^~^~^ DISCBOT STUCK t=" + local.t + " strayed 3 times on " + local.label + ": goal given up" )
+				end 0
+			}
+			waitthread db_hop local.pos "strayed"
+			local.d0 = local.d
+			level.db_direct = 1
+			level.db_walkId++
+			thread db_direct_walk local.pos local.r level.db_walkId
+			continue
+		}
+		local.dz = local.g.origin[2] - local.pos[2]
+		if( local.dz < 0 ){ local.dz = 0 - local.dz }
+		if( local.d < local.r && local.dz < 200 ){
+			level.db_direct = 0
+			//the player rides 56u behind the guide: the guide steps on past the spot so the player stands on it
+			local.pl = waitthread db_lead
+			if( local.pl != NULL ){
+				local.fw = vector_normalize ( ( local.g.origin[0] - local.pl.origin[0] ) ( local.g.origin[1] - local.pl.origin[1] ) 0 )
+				waitframe
+				local.g.origin = local.g.origin + ( vector_scale local.fw 72 )
+				wait 0.4
+			}
+			level.db_reached++
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT reached t=" + local.t + " " + local.label + " in " + ( level.time - local.t0 ) + " s (" + local.mode + ")" )
+			end 1
+		}
+		if( level.time - local.t0 > local.tmax ){
+			level.db_direct = 0
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT STUCK t=" + local.t + " timeout " + local.tmax + " s on " + local.label + " at " + local.g.origin + " dist " + local.d )
+			waitthread db_hop local.pos "timeout"
+			end 0
+		}
+		if( level.time - local.tm >= 3 ){
+			local.mv = vector_length ( local.g.origin - local.last )
+			local.last = local.g.origin
+			local.tm = level.time
+			if( local.mv < 24 ){
+				local.strikes++
+				local.t = waitthread db_t
+				//(the engine's AI path is not used: with its physics on, the guide dropped through the converted
+				//ground and out of the world in 3 of 4 runs; a blocked straight walk goes to a hop instead)
+				println( "^~^~^ DISCBOT nomove t=" + local.t + " strike " + local.strikes + " on " + local.label + " at " + local.g.origin + " dist " + local.d )
+				if( 1 ){
+					if( local.strikes >= 3 ){
+						level.db_direct = 0
+						local.dir = vector_normalize ( ( local.pos[0] - local.g.origin[0] ) ( local.pos[1] - local.g.origin[1] ) 0 )
+						local.step = 320
+						if( local.d < 480 ){ local.step = local.d }
+						local.to = local.g.origin + ( vector_scale local.dir local.step ) + ( 0 0 60 )
+						//right under or over the goal (a roof, an upper floor): the hop goes to the goal itself
+						if( local.d < 200 && local.dz >= 150 ){ local.to = local.pos + ( 0 0 8 ) }
+						println( "^~^~^ DISCBOT STUCK t=" + local.t + " player route blocked on " + local.label + " at " + local.g.origin + " dist " + local.d )
+						waitthread db_hop local.to "no_progress"
+						local.strikes = 0
+						local.mode = "direct"
+						level.db_guide physics_off
+						level.db_direct = 1
+						level.db_walkId++
+			thread db_direct_walk local.pos local.r level.db_walkId
+					}
+				}
+			}else{
+				local.strikes = 0
+			}
+		}
+	}
+}end
+
+//the straight walk: 250u/s (a running player) with a player box, stepping up 18u, sliding up to 90 deg round a wall
+db_direct_walk local.pos local.r local.id:{
+	local.mins = ( -15 -15 0 )
+	local.maxs = ( 15 15 72 )
+	local.lt = level.time
+	//one walker at a time: a newer goal (or a hop) retires this one
+	while( level.db_direct == 1 && level.db_guide != NULL && level.db_walkId == local.id ){
+		waitframe
+		local.dt = level.time - local.lt
+		local.lt = level.time
+		if( local.dt > 0.1 ){ local.dt = 0.1 }
+		local.g = level.db_guide
+		local.o = local.g.origin
+		local.d = waitthread db_d2 local.o local.pos
+		if( local.d < local.r * 0.5 ){ continue }
+		local.base = vector_toangles ( ( local.pos[0] - local.o[0] ) ( local.pos[1] - local.o[1] ) 0 )
+		local.moved = 0
+		for( local.k = 0; local.k < 7 && local.moved == 0; local.k++ ){
+			local.off = 0
+			if( local.k == 1 ){ local.off = 30 }
+			if( local.k == 2 ){ local.off = 0 - 30 }
+			if( local.k == 3 ){ local.off = 60 }
+			if( local.k == 4 ){ local.off = 0 - 60 }
+			if( local.k == 5 ){ local.off = 90 }
+			if( local.k == 6 ){ local.off = 0 - 90 }
+			local.f = angles_toforward ( 0 ( local.base[1] + local.off ) 0 )
+			local.st = 250 * local.dt
+			if( local.d < local.st ){ local.st = local.d }
+			local.a = local.o + ( 0 0 18 )
+			local.b = local.a + ( vector_scale local.f local.st )
+			local.e = trace local.a local.b 1 local.mins local.maxs
+			if( ( vector_length ( local.e - local.a ) ) > local.st * 0.8 ){
+				//ground within 40u under the step (stairs down), never a ledge or a hole
+				local.n = trace local.e ( local.e - ( 0 0 60 ) ) 1 local.mins local.maxs
+				//(a trace that starts in solid returns its start: that is no floor, and the guide never climbs > 19u a step)
+				local.okz = 0
+				if( local.n[2] > local.e[2] - 59 && local.n[2] < local.e[2] - 0.25 && local.n[2] > local.o[2] - 40 && local.n[2] < local.o[2] + 19 ){ local.okz = 1 }
+				//up only where a stair blocks the feet (a sloped clip or the sky would otherwise be climbed for ever)
+				if( local.okz == 1 && local.n[2] > local.o[2] + 2 ){
+					local.fb = local.o + ( 0 0 2 )
+					local.fe = trace local.fb ( local.fb + ( vector_scale local.f local.st ) ) 1 local.mins local.maxs
+					if( ( vector_length ( local.fe - local.fb ) ) > local.st * 0.8 ){ local.okz = 0 }
+				}
+				if( local.okz == 1 ){
+					local.g.origin = local.n
+					local.moved = 1
+				}
+			}
+		}
+	}
+}end
+
+//ask the test client for the use key at a spot (the harness holds +use for local.hold seconds)
+db_use local.pos local.hold local.tag:{
+	level.db_useN++
+	level.db_usePos = local.pos
+	local.t = waitthread db_t
+	local.p = waitthread db_lead
+	//the player rides behind the guide: if he is not at the spot (left behind, stuck on something), he is put there
+	if( local.p != NULL && ( vector_length ( local.p.origin - local.pos ) ) > 150 ){
+		if( local.p.turret != NIL && local.p.turret != NULL ){ local.p.turret doUse local.p }
+		local.bk = vector_normalize ( ( local.p.origin[0] - local.pos[0] ) ( local.p.origin[1] - local.pos[1] ) 0 )
+		local.sp = waitthread db_ground ( local.pos + ( vector_scale local.bk 48 ) + ( 0 0 40 ) )
+		println( "^~^~^ DISCBOT use-hop t=" + local.t + " client=" + local.p.entnum + " from " + local.p.origin + " to " + local.sp + " (" + int( vector_length ( local.p.origin - local.pos ) ) + "u from the spot)" )
+		level.db_hops++
+		local.p.origin = local.sp + ( 0 0 4 )
+		local.p.velocity = ( 0 0 0 )
+		if( level.db_guide != NULL ){ level.db_guide.origin = local.sp - ( vector_scale local.bk 72 ) }
+		wait 0.3
+	}
+	if( local.p != NULL ){
+		local.ang = vector_toangles ( ( local.pos + ( 0 0 16 ) ) - ( local.p.origin + ( 0 0 82 ) ) )
+		local.p face local.ang
+		level.db_faceUntil = level.time + local.hold + 1.5
+		level.db_faceAng = local.ang
+	}
+	println( "^~^~^ DISCBOT use n=" + level.db_useN + " hold=" + local.hold + " t=" + local.t + " " + local.tag + " at " + local.pos )
+	level.db_pin = 1		//he stays on the spot for the hold
+	//did the client's use key arrive (Player useheld), and how far is he from the spot
+	local.seen = 0
+	local.t0 = level.time
+	while( level.time - local.t0 < local.hold + 1.2 ){
+		wait 0.1
+		if( local.p != NULL && local.p.useheld == 1 ){ local.seen++ }
+	}
+	local.dd = 0 - 1
+	if( local.p != NULL ){ local.dd = int( vector_length ( local.p.origin - local.pos ) ) }
+	println( "^~^~^ DISCBOT use n=" + level.db_useN + " useheld samples=" + local.seen + " dist=" + local.dd )
+	if( level.db_towerPin != 1 ){ level.db_pin = 0 }
+}end
+
+db_still local.name:{
+	local.t = waitthread db_t
+	println( "^~^~^ DISCBOT still " + local.name + " t=" + local.t )
+}end
+
+//a trigger_use within local.r of local.pos (the real one the map spawned), or NULL
+db_find_use local.pos local.r:{
+	local.best = NULL
+	for( local.i = 64; local.i < 2048; local.i++ ){
+		local.e = getentbyentnum local.i
+		if( local.e == NULL || local.e == NIL ){ continue }
+		if( local.e.classname != "trigger_use" && local.e.classname != "TriggerUse" ){ continue }
+		if( vector_length ( local.e.origin - local.pos ) < local.r ){
+			local.best = local.e
+			break
+		}
+	}
+}end local.best
+
+//=========================================================================
+// per player: ride / trail the guide, face the target or the way, god mode
+//=========================================================================
+db_drive local.k:{
+	local.n = 0
+	local.lastg = ( 0 0 0 )
+	while( 1 ){
+		waitframe
+		local.n++
+		if( local.k > $player.size ){ continue }
+		local.p = $player[local.k]
+		if( ( waitthread db_live local.p ) != 1 ){ continue }
+		if( level.db_mode == 1 && local.n % 5 == 0 ){
+			local.p nodamage
+			if( local.p.health < local.p.max_health ){ local.p.health = local.p.max_health }
+		}
+		local.g = level.db_guide
+		if( local.g == NULL || local.g == NIL ){ continue }
+		//crumbs: the guide's path, every frame (the trail for players 2+)
+		//a hidden actor is never sent to a client: without this it stops thinking (Actor::RequireThink, 60 s)
+		if( local.k == 1 && local.n % 20 == 0 ){ local.g forceactivate }
+		if( local.k == 1 ){
+			level.db_cn++
+			level.db_crumb[( level.db_cn % 64 )] = local.g.origin
+		}
+		local.onturret = 0
+		if( local.p.turret != NIL && local.p.turret != NULL ){ local.onturret = 1 }
+		if( level.db_pin == 1 && local.k == 1 ){ local.onturret = 1 }		//pinned (a use spot, the tower gun): he stays put
+		if( local.onturret == 0 ){
+			//a safe spot: where the lead player last stood still on the ground; a fall far below it puts the team back
+			if( local.k == 1 && local.n % 20 == 0 && local.p.origin[2] > 0 - 3000 && local.p.origin[2] < 3000 ){
+				//standing on a floor (a box trace 8u down hits) and near the current goal's height
+				local.fl = trace ( local.p.origin + ( 0 0 4 ) ) ( local.p.origin - ( 0 0 8 ) ) 1 ( -15 -15 0 ) ( 15 15 72 )
+				if( local.fl[2] > local.p.origin[2] - 7 && ( level.db_goal == NIL || ( local.p.origin[2] - level.db_goal[2] < 400 && level.db_goal[2] - local.p.origin[2] < 400 ) ) ){ level.db_safe = local.p.origin }
+			}
+			if( local.k == 1 && level.db_safe != NIL && ( local.p.origin[2] < level.db_safe[2] - 800 || local.g.origin[2] < level.db_safe[2] - 800 ) ){
+				local.t = waitthread db_t
+				println( "^~^~^ DISCBOT fell out t=" + local.t + " player " + local.p.origin + " guide " + local.g.origin + ": back to " + level.db_safe )
+				local.g.origin = level.db_safe + ( 0 0 8 )
+				for( local.q = 1; local.q <= $player.size; local.q++ ){
+					if( $player[local.q] != NULL ){
+						$player[local.q].origin = level.db_safe + ( ( local.q * 40 ) 0 8 )
+						$player[local.q].velocity = ( 0 0 0 )
+					}
+				}
+				level.db_cn = 0
+				continue
+			}
+			if( local.k == 1 && local.g.origin[2] < local.p.origin[2] - 400 && level.db_pin != 1 ){
+				local.t = waitthread db_t
+				println( "^~^~^ DISCBOT guide fell t=" + local.t + " to " + local.g.origin + " (player at " + local.p.origin + "): back to the player" )
+				local.g.origin = waitthread db_ahead local.p 64
+			}
+			if( vector_length ( local.p.origin - local.g.origin ) > 450 && local.k == 1 ){
+				//respawned or placed elsewhere: the guide comes to the player (a step ahead: never inside him)
+				local.g.origin = waitthread db_ahead local.p 64
+			}else{
+				//ride the guide's own path, at least 56u (player k: 56k) behind it - inside its box the guide cannot move
+				local.need = 56 * local.k
+				local.c = NIL
+				for( local.b = 1; local.b < 60 && local.b < level.db_cn; local.b++ ){
+					local.cc = level.db_crumb[( ( level.db_cn - local.b ) % 64 )]
+					if( local.cc == NIL ){ break }
+					if( ( vector_length ( local.cc - local.g.origin ) ) >= local.need ){
+						local.c = local.cc
+						break
+					}
+				}
+				if( local.c != NIL ){
+					local.p.origin = local.c
+					local.p.velocity = ( 0 0 0 )
+				}
+			}
+		}
+		//facing: a use spot, else the target, else the way the guide moves
+		if( level.db_faceUntil != NIL && level.time < level.db_faceUntil && local.k == 1 ){
+			local.p face level.db_faceAng
+		}else{
+			local.e = level.db_tgt[local.k]
+			if( local.e != NIL && local.e != NULL && ( isalive local.e ) ){
+				local.ang = vector_toangles ( ( local.e.origin + ( 0 0 50 ) ) - ( local.p.origin + ( 0 0 82 ) ) )
+				local.p face local.ang
+			}else{
+				local.mv = local.g.origin - local.lastg
+				local.mv[2] = 0
+				if( ( vector_length local.mv ) > 3 ){
+					local.ang = vector_toangles local.mv
+					local.p face ( 0 local.ang[1] 0 )
+				}
+			}
+		}
+		local.lastg = local.g.origin
+	}
+}end
+
+//=========================================================================
+// per player: scripted rifle. 1 (god) = 0.5 s, 90 % hits, 100 dmg; 2 (normal) = 1.2 s, 60 % (<800u) / 35 %, 70 dmg
+//=========================================================================
+db_enemy_ok local.e:{
+	if( local.e == NIL || local.e == NULL ){ end 0 }
+	if( !( isalive local.e ) ){ end 0 }
+	if( local.e.team != "german" ){ end 0 }
+	if( local.e == level.db_holdFire ){ end 0 }
+	//the interrogation officer is left alone until the scene has played (a player listens first)
+	if( level.db_game == "fl" && local.e == level.fl_officer && ( level.fl_interrogState == "none" || level.fl_interrogState == "live" ) ){ end 0 }
+	if( local.e.flags["coop_discbotGuide"] == 1 ){ end 0 }
+}end 1
+
+db_pick local.p:{
+	local.eye = local.p.origin + ( 0 0 82 )
+	local.best = NULL
+	local.bd = 2500
+	local.arr = level.coop_actorArray["german"]
+	if( local.arr != NIL ){
+		for( local.j = 1; local.j <= local.arr.size; local.j++ ){
+			local.e = local.arr[local.j]
+			if( ( waitthread db_enemy_ok local.e ) != 1 ){ continue }
+			local.d = vector_length ( local.e.origin - local.p.origin )
+			if( local.d < local.bd ){
+				if( ( sighttrace local.eye ( local.e.origin + ( 0 0 50 ) ) 1 ) == 1 ){
+					local.bd = local.d
+					local.best = local.e
+				}
+			}
+		}
+	}
+	if( level.db_game == "fl" && level.fl_axis_n != NIL ){
+		for( local.j = 1; local.j <= level.fl_axis_n; local.j++ ){
+			local.e = level.fl_axisEnt[local.j]
+			if( ( waitthread db_enemy_ok local.e ) != 1 ){ continue }
+			local.d = vector_length ( local.e.origin - local.p.origin )
+			if( local.d < local.bd ){
+				if( ( sighttrace local.eye ( local.e.origin + ( 0 0 50 ) ) 1 ) == 1 ){
+					local.bd = local.d
+					local.best = local.e
+				}
+			}
+		}
+	}
+	if( level.db_game == "ea" && level.ea_actN != NIL ){
+		for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+			local.e = level.ea_actE[local.j]
+			if( ( waitthread db_enemy_ok local.e ) != 1 ){ continue }
+			local.d = vector_length ( local.e.origin - local.p.origin )
+			if( local.d < local.bd ){
+				if( ( sighttrace local.eye ( local.e.origin + ( 0 0 50 ) ) 1 ) == 1 ){
+					local.bd = local.d
+					local.best = local.e
+				}
+			}
+		}
+	}
+}end local.best
+
+db_gun local.k:{
+	local.gap = 1.2
+	local.dmg = 70
+	if( level.db_mode == 1 ){
+		local.gap = 0.5
+		local.dmg = 100
+	}
+	local.loc = 3
+	while( 1 ){
+		wait local.gap
+		if( local.k > $player.size ){ continue }
+		local.p = $player[local.k]
+		if( ( waitthread db_live local.p ) != 1 ){
+			level.db_tgt[local.k] = NULL
+			continue
+		}
+		local.e = waitthread db_pick local.p
+		level.db_tgt[local.k] = local.e
+		if( local.e == NULL ){ continue }
+		level.db_shots++
+		local.d = vector_length ( local.e.origin - local.p.origin )
+		local.ph = 0.9
+		if( level.db_mode != 1 ){
+			local.ph = 0.6
+			if( local.d > 800 ){ local.ph = 0.35 }
+		}
+		local.rf = randomfloat 1
+		if( local.rf > local.ph ){ continue }
+		local.hit = local.e.origin + ( 0 0 50 )
+		local.dir = vector_normalize ( local.hit - ( local.p.origin + ( 0 0 82 ) ) )
+		local.en = local.e.entnum
+		local.e damage local.p local.dmg local.p local.hit local.dir ( 0 0 0 ) 0 0 18 local.loc
+		waitframe
+		local.dead = 1
+		if( local.e != NULL ){
+			if( isalive local.e ){ local.dead = 0 }
+		}
+		if( local.dead == 1 ){
+			level.db_kills++
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT kill t=" + local.t + " client=" + local.p.entnum + " ent=" + local.en + " dist " + int( local.d ) + " kills=" + level.db_kills )
+		}
+	}
+}end
+
+//=========================================================================
+// watchers: player deaths/respawns, AI that stays put while ordered to move, mission stalls, status
+//=========================================================================
+db_players_watch:{
+	while( 1 ){
+		wait 0.25
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p == NULL ){ continue }
+			local.l = waitthread db_live local.p
+			local.was = level.db_alive[local.k]
+			if( local.was == NIL ){ local.was = local.l }
+			if( local.l != local.was ){
+				local.t = waitthread db_t
+				if( local.l == 0 ){
+					println( "^~^~^ DISCBOT death t=" + local.t + " client=" + local.p.entnum + " at " + local.p.origin + " goal=" + level.db_label + " lasthp=" + level.db_hp[local.k] )
+				}else{
+					println( "^~^~^ DISCBOT respawn t=" + local.t + " client=" + local.p.entnum + " at " + local.p.origin )
+				}
+			}
+			level.db_alive[local.k] = local.l
+			if( local.l == 1 ){
+				local.h = int( local.p.health )
+				if( level.db_hp[local.k] != NIL && level.db_mode != 1 && local.h < level.db_hp[local.k] - 40 ){
+					local.t = waitthread db_t
+					println( "^~^~^ DISCBOT hurt t=" + local.t + " client=" + local.p.entnum + " hp " + level.db_hp[local.k] + " -> " + local.h + " at " + local.p.origin )
+				}
+				level.db_hp[local.k] = local.h
+			}
+		}
+	}
+}end
+
+db_ai_check local.e local.tag:{
+	if( local.e == NIL || local.e == NULL ){ end }
+	if( !( isalive local.e ) ){ end }
+	if( local.e.flags["coop_discbotGuide"] == 1 ){ end }
+	local.n = local.e.entnum
+	local.o = local.e.origin
+	if( level.db_aiPos[local.n] == NIL ){
+		level.db_aiPos[local.n] = local.o
+		level.db_aiSince[local.n] = level.time
+		end
+	}
+	if( vector_length ( local.o - level.db_aiPos[local.n] ) > 32 ){
+		level.db_aiPos[local.n] = local.o
+		level.db_aiSince[local.n] = level.time
+		end
+	}
+	local.p = waitthread db_lead
+	if( local.p == NULL ){ end }
+	local.dp = vector_length ( local.o - local.p.origin )
+	//only a man who has been with the player (a trailing / squad soldier): one never met is not ordered to move
+	if( local.dp < 900 ){ level.db_aiMet[local.n] = 1 }
+	if( level.db_aiMet[local.n] != 1 ){ end }
+	if( local.dp < 1200 ){ end }
+	if( level.time - level.db_aiSince[local.n] < 30 ){ end }
+	if( level.db_aiRep[local.n] != NIL && level.time - level.db_aiRep[local.n] < 60 ){ end }
+	level.db_aiRep[local.n] = level.time
+	local.t = waitthread db_t
+	println( "^~^~^ DISCBOT AISTUCK t=" + local.t + " " + local.tag + " ent=" + local.n + " at " + local.o + " still " + int( level.time - level.db_aiSince[local.n] ) + " s, " + int( local.dp ) + "u from the player, think " + local.e.thinkstate )
+}end
+
+db_ai_watch:{
+	while( 1 ){
+		wait 5
+		if( level.db_game == "fl" && level.fl_ally_n != NIL ){
+			for( local.j = 1; local.j <= level.fl_ally_n; local.j++ ){ waitthread db_ai_check level.fl_allyE[local.j] "ally" }
+		}
+		if( level.db_game == "ea" && level.ea_actN != NIL ){
+			for( local.j = 1; local.j <= level.ea_actN; local.j++ ){
+				local.e = level.ea_actE[local.j]
+				if( local.e == NIL || local.e == NULL ){ continue }
+				if( local.e.team == "german" ){ continue }
+				waitthread db_ai_check local.e "ally"
+			}
+		}
+	}
+}end
+
+db_sig:{
+	local.s = level.db_reached
+	if( level.db_game == "fl" && level.fl_objDone != NIL ){ local.s = local.s + level.fl_objDone * 1000 }
+	if( level.db_game == "ea" ){
+		if( level.ea_objDone != NIL ){ local.s = local.s + level.ea_objDone * 1000 }
+		if( level.ea_lo_n != NIL ){
+			for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
+				if( level.ea_loDone[local.i] == 1 ){ local.s = local.s + 100000 }
+			}
+		}
+	}
+}end local.s
+
+db_stall_watch:{
+	local.s0 = waitthread db_sig
+	local.ts = level.time
+	while( 1 ){
+		wait 5
+		local.s = waitthread db_sig
+		if( local.s != local.s0 ){
+			local.s0 = local.s
+			local.ts = level.time
+			continue
+		}
+		if( level.time - local.ts >= 120 ){
+			local.t = waitthread db_t
+			local.p = waitthread db_lead
+			local.at = "none"
+			if( local.p != NULL ){ local.at = local.p.origin }
+			println( "^~^~^ DISCBOT STALL t=" + local.t + " no progress for " + int( level.time - local.ts ) + " s, goal=" + level.db_label + " player at " + local.at )
+			local.ts = level.time
+		}
+	}
+}end
+
+db_status:{
+	while( 1 ){
+		wait 15
+		local.t = waitthread db_t
+		local.o = 0
+		if( level.db_game == "fl" ){ local.o = level.fl_objDone }
+		if( level.db_game == "ea" ){ local.o = level.ea_objDone }
+		local.ga = 0
+		local.arr = level.coop_actorArray["german"]
+		if( local.arr != NIL ){
+			for( local.j = 1; local.j <= local.arr.size; local.j++ ){
+				if( local.arr[local.j] != NULL && local.arr[local.j] != NIL && ( isalive local.arr[local.j] ) ){ local.ga++ }
+			}
+		}
+		local.line = "^~^~^ DISCBOT status t=" + local.t + " obj=" + local.o + " goal=" + level.db_label + " kills=" + level.db_kills + " shots=" + level.db_shots + " hops=" + level.db_hops + " germans=" + local.ga
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p != NULL ){ local.line = local.line + " | c" + local.p.entnum + " hp=" + int( local.p.health ) + " at " + local.p.origin }
+		}
+		println local.line
+	}
+}end
+
+//the first time the lead player stands inside one of the original's trigger volumes: FL - every fl_trig (the map should
+//log FLTRIG for it); EA - a volume that is NOT armed yet (armed ones fire through the map's own watch)
+db_volwatch:{
+	while( 1 ){
+		wait 0.5
+		local.p = waitthread db_lead
+		if( local.p == NULL ){ continue }
+		local.o = local.p.origin
+		if( level.db_game == "fl" && level.fl_trig_n != NIL ){
+			for( local.t = 1; local.t <= level.fl_trig_n; local.t++ ){
+				if( level.db_inT[local.t] == 1 ){ continue }
+				local.c = level.fl_trig[local.t]
+				if( local.c == NIL ){ continue }
+				local.r = level.fl_trig_r[local.t]
+				if( local.r == NIL ){ continue }
+				local.d = waitthread db_d2 local.o local.c
+				local.dz = local.o[2] - local.c[2]
+				if( local.d < local.r && local.dz < 300 && local.dz > 0 - 300 ){
+					level.db_inT[local.t] = 1
+					local.tt = waitthread db_t
+					println( "^~^~^ DISCBOT intrig " + local.t + " t=" + local.tt + " at " + local.o + " r=" + local.r )
+				}
+			}
+		}
+		if( level.db_game == "ea" && level.ea_lo_n != NIL ){
+			for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
+				if( level.db_inT[local.i] == 1 ){ continue }
+				if( level.db_inU[local.i] == 1 && level.ea_loArmed[local.i] != 1 ){ continue }
+				if( level.ea_lo_fire[local.i] != "enter" || level.ea_trig_pos[local.i] == NIL ){ continue }
+				if( level.ea_loDone[local.i] == 1 ){ continue }
+				local.d = local.o - level.ea_trig_pos[local.i]
+				local.in = 0
+				if( level.ea_lo_shape[local.i] == 1 ){
+					local.dz = local.d[2]
+					local.d[2] = 0
+					if( ( vector_length local.d ) < level.ea_lo_r[local.i] && local.dz < 320 && local.dz > 0 - 320 ){ local.in = 1 }
+				}else{
+					local.yaw = level.ea_lo_yaw[local.i]
+					if( local.yaw == NIL ){ local.yaw = 0 }
+					local.cs = cos local.yaw
+					local.sn = sin local.yaw
+					local.lx = local.d[0] * local.cs + local.d[1] * local.sn
+					local.ly = local.d[1] * local.cs - local.d[0] * local.sn
+					if( local.lx < 0 ){ local.lx = 0 - local.lx }
+					if( local.ly < 0 ){ local.ly = 0 - local.ly }
+					local.dz = local.d[2]
+					if( local.dz < 0 ){ local.dz = 0 - local.dz }
+					if( local.lx < level.ea_lo_hx[local.i] && local.ly < level.ea_lo_hy[local.i] && local.dz < level.ea_lo_hz[local.i] + 160 ){ local.in = 1 }
+				}
+				if( local.in == 1 ){
+					level.db_inT[local.i] = 1
+					local.tt = waitthread db_t
+					if( level.ea_loArmed[local.i] == 1 ){
+						println( "^~^~^ DISCBOT inarmed ea " + local.i + " " + level.ea_lo_name[local.i] + " t=" + local.tt + " at " + local.o )
+					}else{
+						println( "^~^~^ DISCBOT inunarmed ea " + local.i + " " + level.ea_lo_name[local.i] + " t=" + local.tt + " at " + local.o )
+						level.db_inT[local.i] = 0
+						level.db_inU[local.i] = 1
+					}
+				}
+			}
+		}
+	}
+}end
+
+//placement by cvar (any mode; mode 9 = nothing else): coop_discbotGo 1 puts player 1 at X Y Z facing Yaw (Pitch)
+db_go_watch:{
+	while( 1 ){
+		waitframe
+		//the harness's stills: look at a set piece for 3.5 s (coop_discbotLook 1 + coop_discbotLookX/Y/Z)
+		if( getcvar "coop_discbotLook" == "1" ){
+			setcvar "coop_discbotLook" "0"
+			local.lp = waitthread db_lead
+			if( local.lp != NULL ){
+				local.lo = ( ( float( getcvar "coop_discbotLookX" ) ) ( float( getcvar "coop_discbotLookY" ) ) ( float( getcvar "coop_discbotLookZ" ) ) )
+				level.db_faceAng = vector_toangles ( ( local.lo + ( 0 0 40 ) ) - ( local.lp.origin + ( 0 0 82 ) ) )
+				level.db_faceUntil = level.time + 3.5
+				local.lp face level.db_faceAng
+			}
+		}
+		if( getcvar "coop_discbotGo" != "1" ){ continue }
+		setcvar "coop_discbotGo" "0"
+		local.o = ( ( float( getcvar "coop_discbotGoX" ) ) ( float( getcvar "coop_discbotGoY" ) ) ( float( getcvar "coop_discbotGoZ" ) ) )
+		local.yaw = float( getcvar "coop_discbotGoYaw" )
+		local.pit = float( getcvar "coop_discbotGoPitch" )
+		if( getcvar "coop_discbotGoGround" == "1" ){
+			local.o = trace ( local.o + ( 0 0 64 ) ) ( local.o - ( 0 0 2000 ) ) 1
+			local.o = local.o + ( 0 0 2 )
+		}
+		local.p = $player[1]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		local.p.origin = local.o
+		local.p.velocity = ( 0 0 0 )
+		local.p face ( local.pit local.yaw 0 )
+		if( level.db_guide != NULL && level.db_guide != NIL ){ level.db_guide.origin = local.o }
+		println( "^~^~^ DISCBOT go " + local.o + " yaw " + local.yaw + " client=" + local.p.entnum )
+	}
+}end
+
+//=========================================================================
+// SEALED ORDERS route: the six objectives in order; on the way, the original's triggers near the line between them
+//=========================================================================
+db_key local.v:{
+	local.k = local.v[0] - local.v[1]
+}end local.k
+
+//distance of point c from segment a-b (2D)
+db_segd local.a local.b local.c:{
+	local.ab = ( ( local.b[0] - local.a[0] ) ( local.b[1] - local.a[1] ) 0 )
+	local.ac = ( ( local.c[0] - local.a[0] ) ( local.c[1] - local.a[1] ) 0 )
+	local.l2 = local.ab[0] * local.ab[0] + local.ab[1] * local.ab[1]
+	local.u = 0
+	if( local.l2 > 1 ){ local.u = ( local.ac[0] * local.ab[0] + local.ac[1] * local.ab[1] ) / local.l2 }
+	if( local.u < 0 ){ local.u = 0 }
+	if( local.u > 1 ){ local.u = 1 }
+	local.q = ( ( local.ac[0] - local.ab[0] * local.u ) ( local.ac[1] - local.ab[1] * local.u ) 0 )
+	local.v = vector_length local.q
+}end local.v
+
+//the triggers between two spots, in route order: the original's route runs from the drop in the east to the docks
+//(x - y falls along it, as fl_routewalk); a leg takes every trigger whose x - y lies between its two ends, on the
+//ground (within 400u in height of the start: sky triggers are left to the planes), nearest the start first
+db_fl_legtrigs local.a local.b:{
+	local.n = 0
+	if( level.fl_trig_n == NIL ){ end }
+	local.ka = local.a[0] - local.a[1]
+	local.kb = local.b[0] - local.b[1]
+	local.lo = local.ka
+	local.hi = local.kb
+	if( local.kb < local.ka ){
+		local.lo = local.kb
+		local.hi = local.ka
+	}
+	for( local.t = 1; local.t <= level.fl_trig_n; local.t++ ){
+		if( level.db_trigDone[local.t] == 1 ){ continue }
+		local.v = level.fl_trig[local.t]
+		if( local.v == NIL ){ continue }
+		local.kv = local.v[0] - local.v[1]
+		if( local.kv < local.lo || local.kv > local.hi ){ continue }
+		local.z = local.v[2] - local.a[2]
+		if( local.z > 400 || local.z < 0 - 400 ){ continue }
+		if( level.fl_trig_r[local.t] != NIL && level.fl_trig_r[local.t] > 1300 ){ continue }
+		local.n++
+		level.db_leg[local.n] = local.t
+		local.dk = local.kv - local.ka
+		if( local.dk < 0 ){ local.dk = 0 - local.dk }
+		level.db_legd[local.n] = local.dk
+	}
+	//selection sort by the route distance from a
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.b2 = local.i
+		for( local.j = local.i + 1; local.j <= local.n; local.j++ ){
+			if( level.db_legd[local.j] < level.db_legd[local.b2] ){ local.b2 = local.j }
+		}
+		local.tmp = level.db_leg[local.i]
+		level.db_leg[local.i] = level.db_leg[local.b2]
+		level.db_leg[local.b2] = local.tmp
+		local.tmp = level.db_legd[local.i]
+		level.db_legd[local.i] = level.db_legd[local.b2]
+		level.db_legd[local.b2] = local.tmp
+	}
+	level.db_legN = local.n
+}end
+
+db_fl_leg local.to local.name:{
+	local.a = level.db_guide.origin
+	waitthread db_fl_legtrigs local.a local.to
+	println( "^~^~^ DISCBOT leg " + local.name + " triggers=" + level.db_legN )
+	for( local.i = 1; local.i <= level.db_legN; local.i++ ){
+		local.t = level.db_leg[local.i]
+		if( level.db_trigDone[local.t] == 1 ){ continue }
+		local.r = level.fl_trig_r[local.t]
+		if( local.r == NIL ){ local.r = 96 }
+		local.r = local.r * 0.7
+		if( local.r < 48 ){ local.r = 48 }
+		if( local.r > 400 ){ local.r = 400 }
+		waitthread db_goto level.fl_trig[local.t] local.r ( "fltrig" + local.t ) 45
+		level.db_trigDone[local.t] = 1
+	}
+}end
+
+db_fl_waitobj local.i local.secs:{
+	local.t0 = level.time
+	while( level.fl_objDone < local.i && level.time - local.t0 < local.secs ){ wait 0.25 }
+	if( level.fl_objDone >= local.i ){ end 1 }
+}end 0
+
+db_route_fl:{
+	while( level.fl_objPos[6] == NIL ){ wait 0.5 }
+	wait 2
+	for( local.i = 1; local.i <= 6; local.i++ ){
+		local.op = level.fl_objPos[local.i]
+		local.t = waitthread db_t
+		println( "^~^~^ DISCBOT objective " + local.i + " begins t=" + local.t + " done=" + level.fl_objDone + " at " + local.op )
+		if( level.fl_objDone >= local.i ){
+			println( "^~^~^ DISCBOT objective " + local.i + " was already done when the bot got to it" )
+			//the roster's scene (the interrogation) is still walked to: a player would go there
+			if( local.i != 3 ){ continue }
+		}
+		if( local.op == NIL ){
+			println( "^~^~^ DISCBOT objective " + local.i + " has no spot" )
+			continue
+		}
+		if( local.i == 1 ){
+			waitthread db_fl_leg local.op "drop"
+			waitthread db_goto local.op 56 "obj1_drop" 120
+			waitthread db_still "so_drop"
+			for( local.try = 1; local.try <= 4 && level.fl_objDone < 1; local.try++ ){
+				waitthread db_use local.op 0.6 "obj1_drop"
+				if( ( waitthread db_fl_waitobj 1 4 ) == 1 ){ break }
+				if( local.try >= 2 ){
+					local.u = waitthread db_find_use local.op 140
+					local.p = waitthread db_lead
+					if( local.u != NULL && local.p != NULL ){
+						println( "^~^~^ DISCBOT use fallback: doUse on the drop trigger (the client's use did not take)" )
+						local.u doUse local.p
+					}
+				}
+			}
+		}
+		if( local.i == 2 ){
+			local.g = NULL
+			for( local.k = 1; local.k <= level.fl_mg_n; local.k++ ){
+				local.e = level.fl_mgGun[local.k]
+				if( local.e == NIL || local.e == NULL ){ continue }
+				if( ( waitthread db_d2 local.e.origin local.op ) < 80 ){ local.g = local.e }
+			}
+			waitthread db_fl_leg local.op "tower"
+			local.at = local.op
+			if( local.g != NULL ){ local.at = local.g.origin }
+			waitthread db_goto local.at 70 "obj2_tower_mg" 150
+			//step in behind the gun, facing along its barrel (where a player stands to take it)
+			if( local.g != NULL ){
+				local.gf = angles_toforward ( 0 local.g.angles[1] 0 )
+				local.st = waitthread db_ground ( local.g.origin - ( vector_scale local.gf 52 ) + ( 0 0 20 ) )
+				local.pl = waitthread db_lead
+				if( local.pl != NULL ){
+					level.db_guide.origin = local.st - ( vector_scale local.gf 72 )
+					waitframe
+					level.db_pin = 1
+					level.db_towerPin = 1
+					local.pl.origin = local.st + ( 0 0 2 )
+					local.pl.velocity = ( 0 0 0 )
+					println( "^~^~^ DISCBOT tower stand at " + local.st + " gun at " + local.g.origin + " yaw " + local.g.angles[1] )
+				}
+			}
+			waitthread db_still "so_tower_mg"
+			for( local.try = 1; local.try <= 4 && level.fl_mgTower != 1; local.try++ ){
+				waitthread db_use ( local.at - ( 0 0 30 ) ) 0.4 "obj2_tower_mg"
+				wait 1
+				if( level.fl_mgTower == 1 ){ break }
+				if( local.try >= 2 && local.g != NULL ){
+					local.p = waitthread db_lead
+					if( local.p != NULL ){
+						println( "^~^~^ DISCBOT use fallback: doUse on the tower MG" )
+						local.g doUse local.p
+					}
+				}
+			}
+			waitthread db_fl_waitobj 2 5
+			wait 6
+			waitthread db_still "so_tower_mg_on"
+			//off the gun (the use key again)
+			local.p = waitthread db_lead
+			if( local.p != NULL && local.p.turret != NIL && local.p.turret != NULL ){
+				waitthread db_use local.at 0.4 "obj2_dismount"
+				if( local.p.turret != NIL && local.p.turret != NULL && local.g != NULL ){ local.g doUse local.p }
+			}
+			level.db_pin = 0
+			level.db_towerPin = 0
+		}
+		if( local.i == 3 ){
+			waitthread db_fl_leg local.op "roster"
+			//the interrogation: close enough for the lines (350u of the officer), then wait for the scene
+			if( level.fl_officer != NIL && level.fl_officer != NULL ){
+				level.db_holdFire = level.fl_officer
+				waitthread db_goto level.fl_officer.origin 320 "obj3_interrogation" 120
+				waitthread db_still "so_interrogation"
+				local.t0 = level.time
+				while( level.fl_interrogState == "none" && level.time - local.t0 < 15 ){ wait 0.5 }
+				local.t = waitthread db_t
+				println( "^~^~^ DISCBOT scene interrogation state=" + level.fl_interrogState + " t=" + local.t )
+				local.t0 = level.time
+				local.sh = 0
+				while( level.fl_interrogState == "live" && level.time - local.t0 < 75 ){
+					wait 0.5
+					if( local.sh == 0 && level.time - local.t0 > 8 ){
+						waitthread db_still "so_interrogation_lines"
+						local.sh = 1
+					}
+				}
+				local.t = waitthread db_t
+				println( "^~^~^ DISCBOT scene interrogation end state=" + level.fl_interrogState + " after " + ( level.time - local.t0 ) + " s t=" + local.t )
+				level.db_holdFire = NULL
+			}
+			waitthread db_goto local.op 60 "obj3_clipboard" 90
+			if( ( waitthread db_fl_waitobj 3 20 ) != 1 ){ println( "^~^~^ DISCBOT objective 3 not done 20 s after reaching the clipboard" ) }
+		}
+		if( local.i == 4 ){
+			local.mo = level.fl_pos["M1_1_WallExplosion"]
+			if( level.fl_list_n["BarrelMolotovSwap"] != NIL ){ local.mo = level.fl_list["BarrelMolotovSwap"][1] }
+			waitthread db_fl_leg local.mo "breach"
+			local.t0 = level.time
+			while( level.fl_breachArmed != 1 && level.time - local.t0 < 30 ){ wait 0.5 }
+			println( "^~^~^ DISCBOT breach armed=" + level.fl_breachArmed )
+			waitthread db_goto local.mo 56 "obj4_barrel" 120
+			waitthread db_still "so_breach_barrel"
+			local.back = level.db_guide.origin
+			for( local.try = 1; local.try <= 4 && level.fl_breachT == NIL; local.try++ ){
+				waitthread db_use local.mo 0.6 "obj4_barrel"
+				if( level.fl_breachUse == 1 || level.fl_breachT != NIL ){ break }
+				if( local.try >= 2 ){
+					local.u = waitthread db_find_use local.mo 140
+					local.p = waitthread db_lead
+					if( local.u != NULL && local.p != NULL ){
+						println( "^~^~^ DISCBOT use fallback: doUse on the molotov barrel trigger" )
+						local.u doUse local.p
+					}
+				}
+			}
+			//away from the fuse (the original: 6 s)
+			local.o3 = level.fl_objPos[3]
+			if( local.o3 != NIL ){
+				local.dir = vector_normalize ( ( local.o3[0] - local.mo[0] ) ( local.o3[1] - local.mo[1] ) 0 )
+				waitthread db_goto ( local.mo + ( vector_scale local.dir 420 ) ) 90 "obj4_take_cover" 12
+			}
+			local.t0 = level.time
+			while( level.fl_breachT == NIL && level.time - local.t0 < 25 ){ wait 0.25 }
+			waitthread db_still "so_breach_blast"
+			if( ( waitthread db_fl_waitobj 4 10 ) != 1 ){ println( "^~^~^ DISCBOT objective 4 not done (breachT=" + level.fl_breachT + ")" ) }
+		}
+		if( local.i == 5 ){
+			waitthread db_fl_leg local.op "dock"
+			waitthread db_goto local.op 900 "obj5_dock" 150
+			waitthread db_still "so_dock"
+			waitthread db_fl_waitobj 5 10
+		}
+		if( local.i == 6 ){
+			waitthread db_fl_leg local.op "crate"
+			waitthread db_goto local.op 90 "obj6_crate" 150
+			waitthread db_still "so_crate"
+			waitthread db_fl_waitobj 6 10
+		}
+		local.t = waitthread db_t
+		println( "^~^~^ DISCBOT objective " + local.i + " result done=" + ( level.fl_objDone >= local.i ) + " t=" + local.t )
+	}
+}end
+
+//=========================================================================
+// THEIR DYING BREATH route: the original's message graph decides; each step goes to the nearest armed trigger or use
+// spot not yet fired (the self-test's choice, walked instead of teleported); with none armed, the bot fights
+//=========================================================================
+db_ea_pick local.p:{
+	local.best = 0
+	local.bd = 0
+	for( local.i = 1; local.i <= level.ea_lo_n; local.i++ ){
+		if( level.ea_loDone[local.i] == 1 || level.ea_trig_pos[local.i] == NIL ){ continue }
+		if( level.db_eaSkip[local.i] == 1 ){ continue }
+		local.ok = 0
+		if( level.ea_lo_fire[local.i] == "use" ){ local.ok = 1 }
+		if( level.ea_lo_fire[local.i] == "enter" && level.ea_loArmed[local.i] == 1 ){ local.ok = 1 }
+		if( local.ok != 1 ){ continue }
+		if( level.db_eaFloor[local.i] == NIL ){
+			local.tp = level.ea_trig_pos[local.i]
+			local.hit = trace ( local.tp + ( 0 0 40 ) ) ( local.tp - ( 0 0 300 ) ) 1
+			level.db_eaFloor[local.i] = 1
+			if( local.hit[2] <= local.tp[2] - 299 ){
+				level.db_eaFloor[local.i] = 0
+				println( "^~^~^ DISCBOT skips " + level.ea_lo_name[local.i] + " (no floor under it)" )
+			}
+		}
+		if( level.db_eaFloor[local.i] == 0 ){ continue }
+		local.d = vector_length ( level.ea_trig_pos[local.i] - local.p.origin )
+		if( local.best == 0 || local.d < local.bd ){
+			local.best = local.i
+			local.bd = local.d
+		}
+	}
+}end local.best
+
+db_ea_reach local.i:{
+	local.r = 48
+	if( level.ea_lo_fire[local.i] == "enter" ){
+		local.r = level.ea_lo_hx[local.i]
+		if( level.ea_lo_hy[local.i] != NIL && level.ea_lo_hy[local.i] < local.r ){ local.r = level.ea_lo_hy[local.i] }
+		if( level.ea_lo_shape[local.i] == 1 ){ local.r = level.ea_lo_r[local.i] }
+		if( local.r == NIL ){ local.r = 64 }
+		local.r = local.r * 0.7
+		if( local.r < 40 ){ local.r = 40 }
+	}else{
+		local.r = 80
+	}
+}end local.r
+
+db_ea_tanks local.p:{
+	if( level.ea_tk_n == NIL ){ end }
+	for( local.k = 1; local.k <= level.ea_tk_n; local.k++ ){
+		local.t = level.ea_tk[local.k]
+		if( local.t == NIL || local.t == NULL ){ continue }
+		if( !( isalive local.t ) ){ continue }
+		if( vector_length ( local.t.origin - local.p.origin ) > 1500 ){
+			level.db_tkSeen[local.k] = NIL
+			continue
+		}
+		if( ( sighttrace ( local.p.origin + ( 0 0 82 ) ) ( local.t.origin + ( 0 0 64 ) ) 1 ) != 1 ){ continue }
+		if( level.db_tkSeen[local.k] == NIL ){
+			level.db_tkSeen[local.k] = level.time
+			local.tt = waitthread db_t
+			println( "^~^~^ DISCBOT tank " + local.k + " in sight t=" + local.tt + " at " + local.t.origin )
+			waitthread db_still ( "db_tank" + local.k )
+			continue
+		}
+		//a bazooka man needs about 8 s in sight for his rockets: then the self-test's knock-out (scripted)
+		if( level.time - level.db_tkSeen[local.k] > 8 ){
+			local.tt = waitthread db_t
+			println( "^~^~^ DISCBOT tank " + local.k + " knocked out (scripted rockets) t=" + local.tt )
+			local.t.health = 1
+			radiusdamage ( local.t.origin + ( 0 0 48 ) ) 600 220
+		}
+	}
+}end
+
+db_route_ea:{
+	while( level.ea_lo_n == NIL ){ wait 0.5 }
+	wait 2
+	local.idle = 0
+	while( level.ea_ended != 1 ){
+		local.p = waitthread db_lead
+		if( local.p == NULL ){
+			wait 1
+			continue
+		}
+		waitthread db_ea_tanks local.p
+		local.i = waitthread db_ea_pick local.p
+		if( local.i == 0 ){
+			if( local.idle == 0 ){
+				local.t = waitthread db_t
+				println( "^~^~^ DISCBOT waiting t=" + local.t + " (no armed trigger: the original waits for kills or a scene)" )
+				if( level.ea_lastGagPos != NIL && level.db_atGag != level.ea_lastGagPos ){
+					level.db_atGag = level.ea_lastGagPos
+					waitthread db_goto level.ea_lastGagPos 200 "ea_scene_spot" 60
+				}
+			}
+			local.idle++
+			wait 2
+			continue
+		}
+		local.idle = 0
+		local.nm = level.ea_lo_name[local.i]
+		local.r = waitthread db_ea_reach local.i
+		local.ok = waitthread db_goto level.ea_trig_pos[local.i] local.r ( "ea" + local.i + "_" + local.nm ) 120
+		if( level.ea_lo_fire[local.i] == "use" ){
+			waitthread db_still ( "db_use_" + local.nm )
+			for( local.try = 1; local.try <= 3 && level.ea_loDone[local.i] != 1; local.try++ ){
+				waitthread db_use level.ea_trig_pos[local.i] 2.6 ( "ea" + local.i + "_" + local.nm )
+				local.t0 = level.time
+				while( level.ea_loDone[local.i] != 1 && level.time - local.t0 < 3 ){ wait 0.25 }
+			}
+			wait 2
+			waitthread db_still ( "db_used_" + local.nm )
+		}else{
+			local.t0 = level.time
+			while( level.ea_loDone[local.i] != 1 && level.time - local.t0 < 6 ){ wait 0.25 }
+		}
+		if( level.ea_loDone[local.i] != 1 ){
+			if( level.db_eaTries[local.i] == NIL ){ level.db_eaTries[local.i] = 0 }
+			level.db_eaTries[local.i]++
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT ea " + local.i + " " + local.nm + " not fired after the visit (try " + level.db_eaTries[local.i] + ") t=" + local.t )
+			if( level.db_eaTries[local.i] >= 2 ){
+				level.db_eaSkip[local.i] = 1
+				println( "^~^~^ DISCBOT SKIP ea " + local.i + " " + local.nm + " (" + level.ea_lo_fire[local.i] + ") skipped after 2 visits" )
+			}
+		}else{
+			local.t = waitthread db_t
+			println( "^~^~^ DISCBOT ea " + local.i + " " + local.nm + " fired t=" + local.t )
+		}
+	}
+	local.t = waitthread db_t
+	println( "^~^~^ DISCBOT ea mission ended t=" + local.t + " objDone=" + level.ea_objDone )
+}end
