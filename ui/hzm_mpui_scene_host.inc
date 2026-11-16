@@ -54,6 +54,7 @@ scenelight 45.0 -75.0 118.0 220.69 0.80 0.74 0.62
 scenecam 157.5 -42.0 91.9 29.06 -90.00 0.00 52.00
 actorstage "models/human/hzm_menu/hub_gi_menu.tik" 148.0 118.0 165.0 "cardA" 6.0 11.0
 actorprop "models/human/hzm_menu/hub_gi_menu.tik" "models/miscobj/cardhand01.tik" "tag_weapon_left" "card" 0 0 0 1 0 0 0
+scenemodellook "models/human/hzm_menu/hub_gi_menu.tik" "models/human/hzm_menu/cards/%s.tik"
 }
 resource
 Label
