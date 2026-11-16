@@ -50,6 +50,7 @@ main:{
 		thread fl_routewalk13
 	}
 	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }
+	thread fl_ladders		//[anvil PROV] the stair-landing and train ladders (fl_levels "ladders", SO recipe)
 	thread fl_mission
 	thread fl_ai
 }end
@@ -473,7 +474,7 @@ fl_selftest13:{
 
 //=========================================================================
 // generic Frontline machinery, copied verbatim from maps/coop_fl_1_1.scr (SO 2026-11-15); edits: fl_grp_disable
-// lost its Sealed Orders gun-wave block; fl_grp_cleanup / fl_deathlog mark clean-up removals (cause=cleanup)
+// lost its Sealed Orders gun-wave block; fl_grp_cleanup / fl_deathlog mark clean-up removals (cause=cleanup); fl_ladders / fl_ladder_top added verbatim
 //=========================================================================
 //a living player in the game (coop: on a team, not spectating; .dmteam is a Script Error in single player)
 fl_live local.p:{
@@ -1317,4 +1318,85 @@ fl_journal_show local.p:{
 	thread coop_mod/hudresend.scr::resend local.p 150 151 0
 	thread coop_mod/hudresend.scr::resend local.p 152 152 1
 	println( "^~^~^ FLJOURNAL closed for player " + local.p.entnum + " at page " + local.k )
+}end
+
+//[flfix2 bug-10973] climbable ladders ("ladder in tower doesnt function"). Frontline draws its ladder as plain
+//geometry; the converter lists each one (fl_levels.json "ladders" -> level.fl_ladder*). Built with the coop ladder
+//recipe (coop_mod/ladder.scr, the one M3L3 uses). That recipe steps off forwards at the top, and here forwards is the
+//tower wall - the original steps off through a hatch - so a climber who reaches the top is set down on the floor
+//beside the hatch (fl_ladder_exit) instead of being left over the shaft.
+fl_ladders:{
+	if( level.fl_ladder_n == NIL ){ end }
+	for( local.i = 1; local.i <= level.fl_ladder_n; local.i++ ){
+		local.t = waitthread coop_mod/ladder.scr::main level.fl_ladder[local.i] level.fl_ladder_yaw[local.i] level.fl_ladder_h[local.i] "wood"
+		println( "^~^~^ FLSET ladder " + local.i + " base=" + level.fl_ladder[local.i] + " yaw=" + level.fl_ladder_yaw[local.i] + " h=" + level.fl_ladder_h[local.i] + " exit=" + level.fl_ladder_exit[local.i] )
+		level.fl_ladderTrig[local.i] = local.t
+		thread fl_ladder_top local.i
+	}
+}end
+
+fl_ladder_top local.i:{
+	local.b = level.fl_ladder[local.i]
+	local.top = local.b[2] + level.fl_ladder_h[local.i] - 60
+	local.ex = level.fl_ladder_exit[local.i]
+	local.fz = local.ex[2] - 8		//the floor the hatch is cut in (the exit spot stands on it)
+	println( "^~^~^ FLSET ladder " + local.i + " floor=" + local.fz )
+	while( 1 ){
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p == NULL ){ continue }
+			//[flfix2] going DOWN: a player who steps into the hatch at the top is put on the ladder (the helper's own
+			//top mount needs him to touch a 1u trigger while looking 40 degrees down - over an open 600u shaft)
+			if( local.p.climbing_ladder != 1 && isalive local.p && local.p.flags["coop_isActive"] == 1 && level.fl_ladderTrig[local.i] != NIL && level.fl_ladderTrig[local.i] != NULL ){
+				local.hz = local.b[2] + level.fl_ladder_h[local.i]
+				//the climbing column is the helper's: its trigger origin, 1u out from the face (ladder.scr top mount).
+				//Mounting at the ladder's base x/y instead put the player inside the ladder's clip: stuck, never latched
+				local.lt = level.fl_ladderTrig[local.i]
+				local.hc = local.lt.origin - ( angles_toforward ( 0 level.fl_ladder_yaw[local.i] 0 ) )
+				local.d = local.p.origin - local.hc
+				local.d = ( local.d[0] local.d[1] 0 )
+				//[flfix2 bug-11017] seen in a co-op client: the 20u circle missed a player who walked into the hatch off
+				//centre (he fell 600u down the shaft), and a player still holding forward at the top walked straight back
+				//in. So: anyone not on the ladder inside the shaft column below the floor is put on it at his own height,
+				//and the mount is held off for a second after stepping off at the top.
+				local.inHatch = 0
+				if( ( vector_length local.d ) < 20 && local.p.origin[2] > local.hz - 70 && local.p.origin[2] < local.hz + 30 ){ local.inHatch = 1 }
+				if( ( vector_length local.d ) < 44 && local.p.origin[2] < local.fz - 3 && local.p.origin[2] > local.b[2] + 100 ){ local.inHatch = 2 }
+				if( local.p.flags["fl_ladderOff"] != NIL && level.time < local.p.flags["fl_ladderOff"] ){ local.inHatch = 0 }
+				if( local.inHatch > 0 ){
+					local.mz = local.hz - 72
+					if( local.inHatch == 2 && local.p.origin[2] < local.mz ){ local.mz = local.p.origin[2] }
+					local.t = level.fl_ladderTrig[local.i]
+					local.p.angle = level.fl_ladder_yaw[local.i]
+					local.p face ( local.p.viewangles[0] level.fl_ladder_yaw[local.i] local.p.viewangles[2] )
+					local.p.climbing_ladder = 1
+					local.p forcetorsostate LADDER_DOWN_LEFT
+					//[flfix2 bug-11027] the helper's status loop watches a flag only the GET_ON_LADDER / LATCH_ONTO_LADDER
+					//entry hooks set; a mount straight into LADDER_DOWN_LEFT never ran them, so the loop gave up after
+					//20 frames and forced STAND (log: latchframes=20, a 100u fall, remount, again). Set it here.
+					local.p.legs_state_using_ladder = 1
+					local.p.origin = ( local.hc[0] local.hc[1] local.mz )
+					local.p.velocity = ( 0 0 0 )
+					local.p thread coop_mod/ladder.scr::status_check local.t
+					local.p.flags["fl_ladderOff"] = level.time + 1.0
+					println( "^~^~^ FLSET ladder " + local.i + " down client=" + local.p.entnum + " how=" + local.inHatch + " z=" + local.mz )
+					continue
+				}
+			}
+			if( local.p.climbing_ladder != 1 ){ continue }
+			if( local.p.origin[2] < local.top ){ continue }
+			local.d = local.p.origin - local.b
+			local.d = ( local.d[0] local.d[1] 0 )
+			if( ( vector_length local.d ) > 80 ){ continue }
+			local.p.origin = level.fl_ladder_exit[local.i]
+			local.p.velocity = ( 0 0 0 )
+			local.ev = level.fl_ladder_exit[local.i] - local.b
+			local.ea = vector_toangles ( local.ev[0] local.ev[1] 0 )
+			local.p face ( 0 local.ea[1] 0 )		//step off facing away from the hatch
+			local.p.flags["fl_ladderOff"] = level.time + 1.5
+			local.p forcetorsostate FINISHED_GET_OFF_LADDER
+			println( "^~^~^ FLSET ladder " + local.i + " top client=" + local.p.entnum )
+		}
+		waitframe
+	}
 }end
