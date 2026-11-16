@@ -33,6 +33,11 @@
 // coop_squadCmd 0 turns the commands off (the follow is unchanged). coop_dev 1 + coop_sqGod 1 makes the squadmates
 // take no damage (proofs on a live mission). coop_dev 1 adds two bus tokens for tests:
 // " ,sqp" calls a paratrooper stick at the player's aim (the officer-smoke drop), " ,sqk" kills one of his men.
+// UNDER FIRE (user 2026-11-16 "they will just stand there and get shot"), every state - follow, hold, a move: a man hit in
+// the last 1.5 s with nothing between him and the shooter breaks off a move, takes the nearest cover (parasquad.scr
+// coverNear) or, with none in reach, gets low and fights where he is (guard). A man whose idle think was left on a
+// scripted anim (a revive: the down writhe is an `anim`, Actor::EventAnimScript -> THINK_ANIM, which never hands
+// back while it loops) or with his AI still off is put back (unstick). coop_sqFireLog 1 prints SQOPEN / SQFIRE.
 // Log lines: ^~^~^ SQCMD ...
 //=========================================================================
 
@@ -46,6 +51,9 @@ run:{
 	level.coop_sqSig = ""
 	level.coop_sqTick = 0
 	println( "^~^~^ SQCMD run" )
+	level.coop_sqLogT = 0
+	thread guard
+	if( getcvar( "coop_dev" ) == "1" && getcvar( "coop_sqFireTest" ) == "1" ){ thread devAuto }
 	while( 1 ){
 		wait 1
 		waitthread roster
@@ -63,9 +71,13 @@ cmd local.p local.data:{
 	if( getcvar( "coop_squadCmd" ) == "0" ){ end }
 	if( local.p.dmteam == "spectator" ){ end }
 	if( !( isalive local.p ) ){ end }
-	if( local.data == "p" || local.data == "k" ){
+	if( local.data == "p" || local.data == "k" || local.data == "f" || local.data == "d" || local.data == "u" ){
 		if( getcvar( "coop_dev" ) != "1" ){ end }
-		if( local.data == "p" ){ thread devPara local.p } else { thread devKill local.p }
+		if( local.data == "p" ){ thread devPara local.p }
+		else if( local.data == "k" ){ thread devKill local.p }
+		else if( local.data == "f" ){ thread devFire local.p }
+		else if( local.data == "d" ){ thread devDown local.p }
+		else { thread devUp local.p }
 		end
 	}
 	if( level.coop_sqRun != 1 ){
@@ -81,7 +93,10 @@ cmd local.p local.data:{
 //=========================================================================
 roster:{
 	level.coop_sqGod = 0
-	if( getcvar( "coop_dev" ) == "1" && getcvar( "coop_sqGod" ) == "1" ){ level.coop_sqGod = 1 }
+	if( getcvar( "coop_dev" ) == "1" ){
+		if( getcvar( "coop_sqGod" ) == "1" ){ level.coop_sqGod = 1 }
+		if( getcvar( "coop_sqGod" ) == "2" ){ level.coop_sqGod = 2 }
+	}
 	if( level.coop_psqN != NIL ){
 		for( local.s = 1; local.s <= level.coop_psqN; local.s++ ){
 			if( level.coop_psqFoe != NIL ){
@@ -100,6 +115,8 @@ roster:{
 				level.coop_sqOwn[level.coop_sqN] = NIL
 				local.a.coop_sqR = level.coop_sqN
 				local.a.coop_sqHold = NIL
+				local.a.coop_sqOpenT = 0
+				thread hitWatch local.a
 				println( "^~^~^ SQCMD member " + level.coop_sqN + " ent " + local.a.entnum + " squad " + local.s + " slot " + local.k )
 			}
 		}
@@ -116,7 +133,8 @@ roster:{
 			continue
 		}
 		level.coop_sqPos[local.i] = local.a.origin
-		if( level.coop_sqGod == 1 && local.a.coop_sqNoGod != 1 ){ local.a nodamage }	// dev: coop_sqGod 1 (tests on a live mission)
+		if( level.coop_sqGod == 1 && local.a.coop_sqNoGod != 1 ){ local.a nodamage }
+		waitthread unstick local.a	// dev: coop_sqGod 1 (tests on a live mission)
 		if( local.a.coop_allyDown == 1 ){ level.coop_sqSt[local.i] = 2 } else { level.coop_sqSt[local.i] = 1 }
 	}
 }end
@@ -534,7 +552,9 @@ upkeep:{
 		local.a.coop_sqBusyT = 0
 		if( local.a.coop_sqMoving == 1 ){ continue }
 		local.d = vector_length( local.a.origin - local.a.coop_sqHold )
-		if( local.d > 260 ){
+		local.hot = 0
+		if( local.a.coop_sqHitT != NIL && level.time - local.a.coop_sqHitT < 6 ){ local.hot = 1 }
+		if( local.d > 260 && local.hot == 0 ){
 			if( local.a.coop_sqTries == NIL ){ local.a.coop_sqTries = 0 }
 			if( local.a.coop_sqTries < 3 ){
 				local.a.coop_sqTries++
@@ -624,4 +644,279 @@ devKill local.p:{
 		local.a damage $world 30000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
 		end
 	}
+}end
+
+//=========================================================================
+// UNDER FIRE
+//=========================================================================
+// every hit he takes, stamped (coop_dev coop_sqGod 2: and healed back, so a proof run can keep him under fire)
+hitWatch local.a:{
+	while( local.a != NULL ){
+		if( !( isalive local.a ) ){ end }
+		local.a waittill damage
+		if( local.a == NULL ){ end }
+		local.a.coop_sqHitT = level.time
+		if( level.coop_sqGod == 2 && local.a.coop_allyDown != 1 && ( isalive local.a ) ){
+			if( local.a.flags["ea_psqOff"] != NIL ){ local.a.health = local.a.flags["ea_psqOff"] + 100 } else { local.a.health = 100 }
+		}
+	}
+}end
+
+// a man left in the down state's leftovers once he is up again: the idle think still THINK_ANIM (the down writhe /
+// supine pose are `anim` loops; a revive restores enableEnemy and health but not the think, so he idles in the anim
+// think and only ever goes 'curious' when shot), his AI flag off, or the downed no-target bias
+unstick local.a:{
+	if( local.a.coop_allyDown == 1 || local.a.coop_psqBusy == 1 ){ end }
+	if( getcvar( "coop_sqFix" ) == "0" ){ end }
+	local.ti = local.a.type_idle
+	if( local.ti == "anim" ){
+		local.a type_idle "idle"
+		println( "^~^~^ SQCMD unstuck ent " + local.a.entnum + ": idle think was anim" )
+	}
+	if( local.a.coop_aiDisabled == 1 ){
+		local.a exec global/enable_ai.scr
+		println( "^~^~^ SQCMD unstuck ent " + local.a.entnum + ": AI was off" )
+	}
+	if( local.a.threatbias == ( 0 - 6969 ) ){
+		local.a threatbias 0
+		local.a notarget 0
+		println( "^~^~^ SQCMD unstuck ent " + local.a.entnum + ": ignoreme was left on" )
+	}
+}end
+
+// twice a second, every commandable man in every state
+guard:{
+	while( 1 ){
+		wait 0.5
+		local.log = 0
+		if( getcvar( "coop_sqFireLog" ) == "1" ){ local.log = 1 }
+		local.fix = 1
+		if( getcvar( "coop_sqFix" ) == "0" ){ local.fix = 0 }
+		if( local.log == 1 && level.coop_sqDevDown != NIL && level.coop_sqDevDown != NULL ){
+			local.dd = level.coop_sqDevDown
+			if( isalive local.dd ){
+				local.th = local.dd.thinkstate
+				local.ti = local.dd.type_idle
+				local.hd = 0
+				if( local.dd.enemy != NULL ){ local.hd = 1 }
+				local.dn = 0
+				if( local.dd.coop_allyDown == 1 ){ local.dn = 1 }
+				println( "^~^~^ SQDD ent " + local.dd.entnum + " t=" + level.time + " think " + local.th + " idle " + local.ti + " down " + local.dn + " enemy " + local.hd )
+			}
+		}
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqSt[local.i] != 1 ){ continue }
+			local.a = level.coop_sqE[local.i]
+			if( local.a == NULL ){ continue }
+			if( local.a.coop_sqHitT == NIL ){ continue }
+			if( level.time - local.a.coop_sqHitT > 1.5 ){ continue }
+			// where the fire comes from: his enemy, else the squad's last known threat
+			local.eye = NIL
+			local.e = local.a.enemy
+			if( local.e != NIL && local.e != NULL ){
+				if( isalive local.e ){ local.eye = local.e.origin + ( 0 0 56 ) }
+			}
+			if( local.eye == NIL ){
+				local.sid = local.a.coop_psqSid
+				if( local.sid != NIL && level.coop_psqLastThr != NIL ){
+					if( level.coop_psqLastThr[local.sid] != NIL ){ local.eye = level.coop_psqLastThr[local.sid] + ( 0 0 56 ) }
+				}
+			}
+			local.c = 0
+			if( local.eye != NIL ){ local.c = waitthread coop_mod/parasquad.scr::cov local.a.origin local.eye }
+			if( local.c == 0 ){
+				local.a.coop_sqOpenT = local.a.coop_sqOpenT + 0.5
+				if( local.log == 1 ){
+					local.th = local.a.thinkstate
+					local.ti = local.a.type_idle
+					println( "^~^~^ SQOPEN ent " + local.a.entnum + " t=" + level.time + " think " + local.th + " idle " + local.ti + " busy " + local.a.coop_psqBusy + " moving " + local.a.coop_sqMoving )
+				}
+			}
+			if( local.fix == 0 || local.c != 0 ){ continue }
+			if( local.a.coop_sqGuardT != NIL && level.time < local.a.coop_sqGuardT ){ continue }
+			local.a.coop_sqGuardT = level.time + 3
+			thread underFire local.a local.eye
+		}
+		if( local.log == 1 ){
+			level.coop_sqLogT = level.coop_sqLogT + 0.5
+			if( level.coop_sqLogT >= 10 ){
+				level.coop_sqLogT = 0
+				for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+					if( level.coop_sqSt[local.i] == 0 ){ continue }
+					local.a = level.coop_sqE[local.i]
+					local.th = local.a.thinkstate
+					local.ti = local.a.type_idle
+					local.dn = 0
+					if( local.a.coop_allyDown == 1 ){ local.dn = 1 }
+					local.ot = 0
+					if( local.a.coop_sqOpenT != NIL ){ local.ot = local.a.coop_sqOpenT }
+					println( "^~^~^ SQFIRE ent " + local.a.entnum + " open " + local.ot + " think " + local.th + " idle " + local.ti + " down " + local.dn + " hp " + local.a.health )
+				}
+			}
+		}
+	}
+}end
+
+// hit in the open: off any move, into the nearest cover he can fight from, else low where he is - and fighting
+underFire local.a local.eye:{
+	if( local.a == NULL ){ end }
+	if( local.a.coop_allyDown == 1 || local.a.coop_psqMounted == 1 ){ end }
+	if( local.a.coop_sqMoving == 1 ){
+		local.a.coop_sqAbort = 1
+		local.t = 0
+		while( local.a != NULL && local.a.coop_sqMoving == 1 && local.t < 1.5 ){ wait 0.1; local.t = local.t + 0.1 }
+		if( local.a == NULL ){ end }
+		if( !( isalive local.a ) ){ end }
+	}
+	if( local.a.coop_psqBusy == 1 ){ end }	// a mission move or the brain's own cover move has him
+	local.a.enableEnemy = 1
+	local.spot = NIL
+	if( local.eye != NIL ){
+		local.lim = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.eye
+		local.lim = local.lim - 96
+		local.spot = waitthread coop_mod/parasquad.scr::coverNear local.a.origin local.eye local.a 256 local.lim
+	}
+	if( local.spot == NIL ){
+		// nothing to get behind: small, and shooting
+		local.a.coop_paraCrouch = 100
+		local.a.coop_paraProne = 80
+		local.e = local.a.enemy
+		if( local.e != NIL && local.e != NULL ){ local.a attackentity local.e }
+		println( "^~^~^ SQCMD underfire ent " + local.a.entnum + " no cover: low" )
+		end
+	}
+	println( "^~^~^ SQCMD underfire ent " + local.a.entnum + " to cover " + local.spot )
+	local.a.coop_paraCrouch = 65
+	waitthread coop_mod/parasquad.scr::moveTo local.a local.spot 2.5 1 "underfire"
+	if( local.a == NULL ){ end }
+	if( !( isalive local.a ) ){ end }
+	if( local.a.coop_sqHold != NIL ){ local.a.coop_sqHold = local.a.origin }
+	waitthread coop_mod/parasquad.scr::post local.a local.a.origin 160
+}end
+
+//=========================================================================
+// coop_dev proof tools: ,sqf three riflemen 700u down the player's aim; ,sqd down my first man; ,squ revive him
+//=========================================================================
+devFire local.p:{
+	local.m = "models/human/german_wehrmact_soldier.tik"
+	if( level.ea_chr_tik != NIL ){
+		if( level.ea_chr_tik["GermanInfantryWinterizedA"] != NIL ){ local.m = level.ea_chr_tik["GermanInfantryWinterizedA"] }
+	}
+	local.yaw = local.p.viewangles[1]
+	local.fw = angles_toforward ( 0 local.yaw 0 )
+	local.rt = angles_toforward ( 0 ( local.yaw - 90 ) 0 )
+	for( local.k = 0; local.k < 3; local.k++ ){
+		local.off = ( local.k - 1 ) * 160
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.p.origin + ( vector_scale local.fw 700 ) + ( vector_scale local.rt local.off ) + ( 0 0 64 ) )
+		if( local.g == NIL ){ continue }
+		local.e = spawn local.m
+		local.e.origin = local.g
+		local.e.angles = ( 0 ( local.yaw + 180 ) 0 )
+		local.e german
+		local.e.health = 4000
+		local.e.flags["coop_sqTestFoe"] = 1
+		println( "^~^~^ SQCMD devFire foe " + local.e.entnum + " at " + local.g )
+	}
+}end
+
+devDown local.p:{
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] != 1 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		level.coop_sqDevDown = local.a
+		println( "^~^~^ SQCMD devDown ent " + local.a.entnum + " think " + local.a.thinkstate + " idle " + local.a.type_idle )
+		if( local.a.flags["ea_psqOff"] != NIL ){
+			local.a.health = local.a.flags["ea_psqOff"] - 5
+		} else {
+			local.a.coop_allyDowns = 0
+			local.a.health = 5
+			thread coop_mod/allysquad.scr::ally_go_down local.a
+		}
+		end
+	}
+}end
+
+devUp local.p:{
+	local.a = level.coop_sqDevDown
+	if( local.a == NIL || local.a == NULL ){ end }
+	if( local.a.flags["ea_psqOff"] != NIL ){
+		local.a.flags["ea_psqForceUp"] = 1
+	} else {
+		thread coop_mod/allysquad.scr::ally_revive local.a NULL
+	}
+	wait 1
+	if( local.a == NULL ){ end }
+	println( "^~^~^ SQCMD devUp ent " + local.a.entnum + " think " + local.a.thinkstate + " idle " + local.a.type_idle + " down " + local.a.coop_allyDown )
+}end
+
+// coop_dev + coop_sqFireTest 1: the under-fire proof with no client of ours (a bot is the player): riflemen 700u off the
+// squad, then 30 s in follow, a down + revive and 30 s, a move order toward the riflemen and 30 s. SQPHASE marks each.
+devAuto:{
+	while( level.coop_sqN < 1 ){ wait 1 }
+	local.p = NIL
+	while( local.p == NIL ){
+		wait 1
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqSt[local.i] == 1 && level.coop_sqOwn[local.i] != NIL && level.coop_sqOwn[local.i] != NULL ){ local.p = level.coop_sqOwn[local.i] }
+		}
+	}
+	wait 12
+	local.cen = waitthread coop_mod/parasquad.scr::centroid level.coop_sqE[1].coop_psqSid
+	if( local.cen == NIL ){ local.cen = local.p.origin }
+	// a heading with ground for three men at 700u
+	local.yaw = 0
+	for( local.y = 0; local.y < 360; local.y = local.y + 45 ){
+		local.fw = angles_toforward ( 0 local.y 0 )
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.cen + ( vector_scale local.fw 700 ) + ( 0 0 64 ) )
+		if( local.g != NIL ){
+			local.tr = traced ( local.cen + ( 0 0 60 ) ) ( local.g + ( 0 0 60 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+			if( local.tr["fraction"] >= 1.0 ){ local.yaw = local.y; break }
+		}
+	}
+	local.m = "models/human/german_wehrmact_soldier.tik"
+	if( level.ea_chr_tik != NIL ){
+		if( level.ea_chr_tik["GermanInfantryWinterizedA"] != NIL ){ local.m = level.ea_chr_tik["GermanInfantryWinterizedA"] }
+	}
+	local.fw = angles_toforward ( 0 local.yaw 0 )
+	local.rt = angles_toforward ( 0 ( local.yaw - 90 ) 0 )
+	for( local.k = 0; local.k < 3; local.k++ ){
+		local.off = ( local.k - 1 ) * 160
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.cen + ( vector_scale local.fw 700 ) + ( vector_scale local.rt local.off ) + ( 0 0 64 ) )
+		if( local.g == NIL ){ continue }
+		local.e = spawn local.m
+		local.e.origin = local.g
+		local.e.angles = ( 0 ( local.yaw + 180 ) 0 )
+		local.e german
+		local.e.health = 4000
+		local.t = level.coop_sqE[( ( local.k % level.coop_sqN ) + 1 )]
+		if( local.t != NULL ){ local.e attackentity local.t }
+		println( "^~^~^ SQCMD devFire foe " + local.e.entnum + " at " + local.g )
+	}
+	// the player (a bot) beside the squad: AI far from every client does not think
+	local.p.origin = local.cen - ( vector_scale local.fw 160 ) + ( 0 0 16 )
+	println( "^~^~^ SQPHASE follow start t=" + level.time + " yaw " + local.yaw )
+	wait 30
+	println( "^~^~^ SQPHASE follow end t=" + level.time )
+	waitthread devDown local.p
+	wait 6
+	waitthread devUp local.p
+	println( "^~^~^ SQPHASE revived start t=" + level.time )
+	wait 30
+	println( "^~^~^ SQPHASE revived end t=" + level.time )
+	// a move order toward the riflemen: the player's aim faked by a send from the squad's centre
+	local.to = waitthread coop_mod/officer.scr::coop_find_ground ( local.cen + ( vector_scale local.fw 350 ) + ( 0 0 64 ) )
+	if( local.to != NIL ){
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqSt[local.i] != 1 ){ continue }
+			local.a = level.coop_sqE[local.i]
+			local.a.coop_sqHold = local.to
+			local.a.coop_sqTries = 0
+			thread sendMove local.a local.to
+		}
+	}
+	println( "^~^~^ SQPHASE moved start t=" + level.time + " to " + local.to )
+	wait 30
+	println( "^~^~^ SQPHASE moved end t=" + level.time )
+	println( "^~^~^ SQPHASE done" )
 }end
