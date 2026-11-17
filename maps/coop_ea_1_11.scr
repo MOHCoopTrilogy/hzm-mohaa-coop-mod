@@ -1656,6 +1656,20 @@ ea_scene_play local.n:{
 		local.e physics_off
 		local.e.flags["ea_icsOn"] = 1
 		local.e anim ( local.ics + "_1" )
+		//[2026-11-17, user "this partisan isnt facing me when he talks"; emulator leader_facing frames] where the point has
+		//HeadTurn (converter 0.7.42 ea_sc_head; older paks: the leader's points 01 / 03 / 06), the speaker's HEAD tracks the
+		//nearest player through the scene while his body keeps the point's yaw (the original: shoulders held, head over
+		//the shoulder at the player in every frame). Cleared at the scene's end (lookat NULL below)
+		local.hd = 0
+		if( level.ea_sc_head != NIL && level.ea_sc_head[local.n] == 1 ){ local.hd = 1 }
+		if( level.ea_sc_head == NIL ){
+			local.nm = level.ea_sc_name[local.n]
+			if( local.nm == "BR_ICSPoint_PartisanLeaderEncounter_01" || local.nm == "BR_ICSPoint_PartisanLeaderEncounter_03" || local.nm == "BR_ICSPoint_PartisanLeaderEncounter_06" ){ local.hd = 1 }
+		}
+		if( local.hd == 1 && local.bp != NULL && getcvar "coop_eaIcsHead" != "0" ){
+			local.e thread ea_ics_headlook local.ics local.bp
+			println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " head tracks player " + local.bp.entnum )
+		}
 	}else if( local.bp != NULL ){
 		local.e turnto local.bp
 		local.e lookat local.bp
@@ -1931,6 +1945,81 @@ ea_dth_add local.key local.clip:{
 	if( level.ea_dthN[local.key] == NIL ){ level.ea_dthN[local.key] = 0 }
 	level.ea_dthN[local.key]++
 	level.ea_dth[ ( local.key + "#" + level.ea_dthN[local.key] ) ] = local.clip
+}end
+
+//[2026-11-17] the ICS head look. The engine turns the head controller (Bip01 Head, in model space, clamped +-60 yaw,
+//+-35 pitch) by the bearing to the target minus the actor's yaw, and assumes the clip's head faces his forward; the
+//disc clips do not (character agent's FK: ExplainsPlan plays facing BACK along the point yaw, head +173; CallsPlayer /
+//SaysGoFight -2; the crouched woman about -10, swinging), and all four tilt the face 17-34 deg up. So the look target is
+//the player's eye turned about the speaker by minus the clip's head yaw and lowered by 25 deg. Where the player is
+//further round than the head can reach (the original turns its head over the shoulder further than MOHAA's 60), the
+//body is turned, the least that brings him within 40 deg (re-checked as the player moves): the face comes to the player, the
+//shoulders stay turned away as in the emulator frames (ref_xemu leader_facing). Ends with the scene (ea_icsOn)
+ea_ics_headlook local.ics local.p:{
+	local.h = 0
+	if( local.ics == "ea_ics_explainsplan" ){ local.h = 173 }
+	if( local.ics == "ea_ics_callsplayer" ){ local.h = -2 }
+	if( local.ics == "ea_ics_partisanleadersaysgofight" ){ local.h = -2 }
+	if( local.ics == "ea_ics_crouchedpartisanfemale" ){ local.h = -10 }
+	local.o = spawn script_origin
+	local.turned = 0
+	local.farN = 1
+	local.lastT = -10
+	//[2026-11-17] the faithful path: an engine with headlooklimit lets the head turn over the shoulder (up to 150 deg)
+	//while the body holds the point's yaw for the whole scene, as in the emulator frames; no body turns at all
+	local.free = 0
+	if( level.ea_hasHeadLim == 1 && getcvar "coop_eaIcsHeadLim" != "0" ){
+		self waitthread maps/coop_ea_1_11_head.scr::set 130 1
+		local.free = 1
+		println( "^~^~^ EAHEADLOOK " + local.ics + " head reach 130, body held" )
+	}
+	while( self != NULL && ( isalive self ) && self.flags["ea_icsOn"] == 1 && local.p != NULL ){
+		local.eye = self.origin + ( 0 0 56 )
+		local.d = ( local.p.origin + ( 0 0 64 ) ) - local.eye
+		local.dz = local.d[2]
+		local.d[2] = 0
+		local.dist = vector_length local.d
+		if( local.dist < 16 ){ local.dist = 16 }
+		local.b = ( vector_toangles local.d )[1]
+		//the head's bearing error with the body where it is (the clip's head = actor yaw + h)
+		local.err = local.b - ( self.angles[1] + local.h )
+		while( local.err > 180 ){ local.err = local.err - 360 }
+		while( local.err < -180 ){ local.err = local.err + 360 }
+		//re-checked every 0.5 s: the player starts the speech on the stair above and walks down, so a turn chosen for
+		//where he stood first left the face off him from the cellar floor (discbot v201: profile from the front spot)
+		//a turn needs the face off by more than 70 deg on two checks in a row and 4 s since the last one: the clip's own
+		//upper-body swing (ExplainsPlan's chest 174 -> 120 over the scene) otherwise read as the player moving, and a
+		//64 deg turn was followed 3 s later by a -44 one that put his back to a player who had not moved (discbot v202)
+		local.far = 0
+		if( local.err > 70 || local.err < -70 ){ local.far = 1 }
+		if( local.far == 1 ){ local.farN = local.farN + 1 }else{ local.farN = 0 }
+		//without the engine's headlooklimit the body turns are a stand-in only on request (coop_eaIcsTurn 1): they swung him
+		//about with the clip (discbot v202 / v203); by default the body holds the point's yaw and the head reaches 60 deg
+		if( local.free == 0 && getcvar "coop_eaIcsTurn" == "1" && local.farN >= 2 && level.time - local.lastT >= 4 ){
+			local.farN = 0
+			local.lastT = level.time
+			local.turned = local.turned + 1
+			local.st = 40
+			if( local.err < 0 ){ local.st = -40 }
+			local.ny = self.angles[1] + local.err - local.st
+			self.angles = ( 0 local.ny 0 )
+			println( "^~^~^ EAHEADLOOK " + local.ics + " body turned " + int( local.err - local.st ) + " deg so the head reaches the player" )
+			local.err = local.st
+		}
+		//target: the player's bearing less the clip's own head yaw, lowered by 25 deg for the clip's upward tilt
+		local.ty = local.b - local.h
+		local.f = angles_toforward ( 0 local.ty 0 )
+		local.tz = local.eye[2] + local.dz - ( local.dist * 0.466 )
+		local.t = local.eye + ( local.f * local.dist )
+		local.o.origin = ( local.t[0] local.t[1] local.tz )
+		self lookat local.o
+		wait 0.5
+	}
+	if( self != NULL && ( isalive self ) ){
+		self lookat NULL
+		if( local.free == 1 ){ self waitthread maps/coop_ea_1_11_head.scr::set 60 0 }
+	}
+	local.o remove
 }end
 
 //1 when the actor wears a converted disc model (the only tiks that carry the ea_* clips)
@@ -2975,6 +3064,11 @@ ea_mg_unpole local.g local.k:{
 
 //1 in level.ea_hasSeat when the engine has game.dll's turretseat (maps/coop_ea_1_11_seat.scr compiles); in its own thread,
 //so on an engine without it only this thread ends on the Script Error
+ea_head_probe:{
+	waitthread maps/coop_ea_1_11_head.scr::probe
+	println( "^~^~^ EAHEAD headlooklimit " + level.ea_hasHeadLim )
+}end
+
 ea_seat_probe:{
 	waitthread maps/coop_ea_1_11_seat.scr::probe
 	println( "^~^~^ EASEAT turretseat " + level.ea_hasSeat )
@@ -4693,6 +4787,10 @@ ea_mgs:{
 	//0.3u of the stock grip there. level.ea_mmgSeatDownK[k] is a per-nest height fix (game.dll turretseat; none set yet)
 	level.ea_hasSeat = 0
 	thread ea_seat_probe
+	level.ea_hasHeadLim = 0
+	//[2026-11-17] the headlooklimit engine (dbhead-eng) is not in a released game.dll yet: probing on one without it logs
+	//"Script 'maps/coop_ea_1_11_head.scr' was not properly loaded". Off until that engine ships (coop_eaHeadLim 1 = probe)
+	if( getcvar "coop_eaHeadLim" == "1" ){ thread ea_head_probe }
 	if( level.ea_mmgSeatBack == NIL ){ level.ea_mmgSeatBack = 62.4 }
 	if( level.ea_mmgSeatDown == NIL ){ level.ea_mmgSeatDown = 71.8 }
 	for( local.i = 1; local.i <= level.ea_mg_n; local.i++ ){
