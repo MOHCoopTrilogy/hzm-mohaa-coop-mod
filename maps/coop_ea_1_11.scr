@@ -107,6 +107,7 @@ main:{
 	thread ea_player_squad
 	thread ea_counter_hud		//[user 2026-11-16] the church defence's enemies-remaining readout
 	if( getcvar "coop_eaChurchPush" != "0" ){ level.coop_churchPush = 1 }		//[user 2026-11-16] officer.scr wave hunt: the church door / window rule (ea_church_step)
+	thread ea_void_watch		//[2026-11-16] an actor that fell out of the world is killed (counts for counters)
 	thread ea_tower_sniper		//[user 2026-11-16] a German sniper in the church tower over the ammo dump
 	if( getcvar "coop_dev" == "1" ){ thread ea_mg_census }		//[2026-11-16] dev: every MG nest's crew state on change (EAMGCENSUS)
 	thread coop_mod/barricade.scr::bar_init		//[user 2026-11-16] board up the church: plank piles (cellar + aisles), 7 window slots, secondary objective "Board up the Church (n/7)" (barricade agent)
@@ -2770,6 +2771,8 @@ ea_armed_watch local.i:{
 		wait 2
 		if( self == NULL || !( isalive self ) ){ end }
 		if( self.weapongroup != "unarmed" ){ continue }
+		//not a dying man (a rifle dropped as he falls is not "unarmed")
+		if( self.health <= 0 || self.thinkstate == "killed" ){ end }
 		local.g = self.flags["ea_mgGun"]
 		//only gunners are re-armed; anyone else unarmed is logged once (not a gunner: the cause is elsewhere)
 		if( local.g == NIL ){
@@ -3280,6 +3283,24 @@ ea_tower_sniper:{
 //[2026-11-16, user: "make sure the enemies are using those [MG42s]"] dev log: each nest's crew state whenever it changes -
 //the gun's caller (the man the nest system sent), whether he is on the gun (his turret field), his think state and
 //enemy. "on" = mounted; "off" = alive but not on the gun; "none" = no crew
+//[2026-11-16, discbot v198] safety net: an actor below the map (the engine's own stuck failsafe once put the pit German
+//over no floor; he fell for 45 min and the counter waiting for his death never came) is killed, so he counts as dead
+//for every counter and death channel. The map's lowest floor is about z -720 (the creek); the net is at -1500
+ea_void_watch:{
+	while( level.ea_ended != 1 ){
+		wait 2
+		if( level.ea_actN == NIL ){ continue }
+		for( local.k = 1; local.k <= level.ea_actN; local.k++ ){
+			local.e = level.ea_actE[local.k]
+			if( local.e == NIL || local.e == NULL ){ continue }
+			if( !( isalive local.e ) ){ continue }
+			if( local.e.origin[2] > -1500 ){ continue }
+			println( "^~^~^ EAVOID " + local.e.entnum + " fell out of the world at " + local.e.origin + ": killed" )
+			local.e damage $world 5000 $world local.e.origin ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+		}
+	}
+}end
+
 ea_mg_census:{
 	while( level.ea_mg_n == NIL || level.ea_mgGun == NIL ){ wait 1 }
 	while( level.ea_ended != 1 ){
@@ -3337,8 +3358,31 @@ ea_counter_push local.k:{
 	}
 	if( local.in != NIL ){ self.flags["ea_chIn"] = local.in }
 	local.logged = 0
+	local.lastO = self.origin
+	local.still = 0
 	while( self != NULL && ( isalive self ) ){
 		self forceactivate
+		//[2026-11-16, discbot v197: the defence held at "2 remaining" for 34 min] two SQ01 men stood 2000u west of the church
+		//("Path not found" from their spawn area, never in contact). One who has not moved 24u in 12 s and sees no player
+		//is put on his gate objective by the church (the ea_go_t rule) once neither spot is in a player's view
+		if( vector_length( self.origin - local.lastO ) < 24 ){ local.still = local.still + 1.5 }else{ local.still = 0 }
+		local.lastO = self.origin
+		if( local.still >= 12 && self.flags["ea_cpTp"] != 1 ){
+			local.np = waitthread ea_nearest_player self.origin
+			local.sees = 0
+			if( local.np != NULL ){
+				if( self cansee local.np ){ local.sees = 1 }
+			}
+			local.tg = level.ea_so_pos[local.k]
+			if( local.sees == 0 && vector_length( self.origin - local.tg ) > 400 && ( waitthread ea_seen self.origin ) != 1 && ( waitthread ea_seen local.tg ) != 1 ){
+				self.flags["ea_cpTp"] = 1
+				println( "^~^~^ EACOUNTERPUSH " + self.entnum + " stuck at " + self.origin + ": put on his gate objective " + local.tg )
+				self.origin = local.tg + ( 0 0 8 )
+				self droptofloor
+				local.lastO = self.origin
+				local.still = 0
+			}
+		}
 		local.p = waitthread ea_nearest_player self.origin
 		if( local.p != NULL ){
 			if( local.logged == 0 ){
@@ -4279,6 +4323,14 @@ ea_place_fixes:{
 	if( level.ea_sp_n != NIL ){
 		for( local.i = 1; local.i <= level.ea_sp_n; local.i++ ){
 			if( level.ea_sp_name[local.i] == "BR_NPCSpawnPoint_GermanWave3_2_01" ){ level.ea_sp_pos[local.i] = ( -790 -2862 -483 ) }
+			//[2026-11-16, FIDELITY C35, engine-forced] Nemesis_SQ02's point (disc 78.8, 40.4, -14.5 m) is a pocket under the
+			//church floor, walled by the original's blocker volume (type 0 = player / monster clip here) and rock on every
+			//side, 130u under the nave: the engine has no path out ("Path not found" from every goal), the counter he feeds
+			//(JA_Counter01_IsComm_Destroyed) waited for ever, and the engine's own stuck failsafe once dropped him out of the
+			//world. He comes in where the other Nemesis grunt does (JA_NPCSpawnPoint_Nemesis_Grunt_SQ01_01, on the path
+			//graph east of the church) and runs to his own first objective in the nave, as before; the spawn rule keeps him
+			//out of every player's view
+			if( level.ea_sp_name[local.i] == "JA_NPCSpawnPoint_Nemesis_SQ02_01" ){ level.ea_sp_pos[local.i] = ( 5456 -1377 -495 ) }
 		}
 	}
 	if( level.ea_so_n != NIL ){
