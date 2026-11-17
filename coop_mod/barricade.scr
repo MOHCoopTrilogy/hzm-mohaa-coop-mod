@@ -1,0 +1,674 @@
+//=========================================================================
+// barricade.scr - HZM coop BOARD UP THE WINDOWS (reusable; Their Dying Breath is the first map)
+//=========================================================================
+// [user 2026-11-16] "find planks lying around downstairs in the church cellar and other places, can we have those
+// place perfectly over some windows to create cover? force enemies to push in and also not be able to see through the
+// windows the boards cover" / "boards icon down by the other icons and simple press f to place board at window" /
+// "placed inside the church preferably not outside" / "make a Secondary Objective to Board up The Church" /
+// "make sure the boards effectively cover each window and they shouldn't be perfect".
+//
+//   PLANKS   piles lying on the floor (data: level.bar_k*). Use beside a pile takes ONE plank; a player carries one at a
+//            time. It shows in the item row above the health bar (client cvar coop_hudPlank, drawn by cgame
+//            CG_DrawCoopItems with the player's own USE key). Dying / leaving puts the plank back on its pile.
+//   SLOTS    window openings measured from the map's own collision (docs/tools/gen_barricade.py -> barricade_data.scr).
+//            Use at an open slot with a plank nails up one plank's worth of boards on the INSIDE face (most windows take
+//            one plank, a wide breach two). Prompts are the crosshair icon + bound key (actprompt.scr): nothing is bound.
+//   BLOCKER  per plank step an invisible solid box over the opening's exact rectangle. It is what stops AI sight
+//            (MASK_CANSEE has CONTENTS_BBOX), bullets (MASK_SHOT) and anyone climbing through. The boards in front are
+//            the look only: crooked, uneven, small gaps - the box behind them has none.
+//   DAMAGE   the box is a script_model_realdamage: grenades, Panzerfausts and bullets all count at full. Every
+//            coop_barHP (default 400) of damage takes the boards down one by one; at 100% the band is open again and a
+//            plank re-boards it. A plank also repairs a band that has lost boards.
+//   OBJECTIVE "Board up the Church (n/N)" - a SECONDARY line (coop_so3..5, objectives.scr::coop_obj_push), raised the
+//            first time a player stands in level.bar_zone*, re-sent on every spawn / late join, completed (and latched)
+//            when every slot is boarded. Never required: nothing waits on it.
+//
+// Map hook (one line, after waitthread coop_mod/main.scr::main):   thread coop_mod/barricade.scr::bar_init
+// Optional:  thread coop_mod/barricade.scr::bar_objective_start         raise the objective now (e.g. defence begins)
+//            waitthread coop_mod/barricade.scr::bar_breach_near <pos> <radius>   tear the boards off slots there (a
+//            scripted vault through a window); returns how many slots it opened
+// Cvars: coop_barricade 0/1 (default 1), coop_barHP <n>, coop_barDebug 0/1, coop_barTest (dev, see bar_devwatch).
+// Not used in MP arena runs.
+//=========================================================================
+
+
+bar_log local.t:{
+	if( getcvar( "coop_barDebug" ) == "0" ){ end }
+	println( "^~^~^ BAR " + local.t )
+}end
+
+
+//=========================================================================
+bar_init:{
+//=========================================================================
+	if( level.bar_initRan == 1 ){ end }
+	level.bar_initRan = 1
+	if( getcvar( "coop_barricade" ) == "0" ){ end }
+	if( level.coop_mpRun == 1 ){ end }
+	local.m = level.coop_mapname
+	if( local.m == NIL ){ local.m = getcvar( "mapname" ) }
+	local.have = 0
+	if( local.m == "coop_ea_1_11" ){
+		waitthread coop_mod/barricade_data.scr::bar_data_coop_ea_1_11
+		local.have = 1
+	}
+	if( local.have != 1 ){ end }
+	level.bar_active = 1
+	level.bar_objOn = 0
+	level.bar_objDone = 0
+	level.bar_lastCount = 0 - 1
+	// a spawn, its model and its solid never land in one frame (TRAPS T9)
+	waitframe
+	for( local.k = 1; local.k <= level.bar_nStacks; local.k++ ){
+		level.bar_kLeft[local.k] = 0
+		for( local.j = 1; local.j <= level.bar_kCount[local.k]; local.j++ ){
+			waitthread bar_pile_add local.k
+		}
+	}
+	for( local.i = 1; local.i <= level.bar_nSlots; local.i++ ){
+		for( local.p = 1; local.p <= level.bar_sNeed[local.i]; local.p++ ){
+			level.bar_pDone[local.i][local.p] = 0
+			level.bar_xEnt[local.i][local.p] = NULL
+		}
+		for( local.b = 1; local.b <= level.bar_sNb[local.i]; local.b++ ){
+			level.bar_bEnt[local.i][local.b] = NULL
+		}
+	}
+	waitthread bar_log ( "init " + local.m + " slots=" + level.bar_nSlots + " stacks=" + level.bar_nStacks )
+	thread bar_loop
+	thread bar_zone_watch
+	thread bar_spawn_watch
+	thread bar_devwatch
+}end
+
+
+//=========================================================================
+// PILES
+//=========================================================================
+// one more plank on pile k: a board lying flat (roll 90 turns its thickness upright), a little askew
+bar_pile_add local.k:{
+	local.n = level.bar_kLeft[local.k] + 1
+	level.bar_kLeft[local.k] = local.n
+	local.o = level.bar_kOrg[local.k]
+	local.yaw = level.bar_kYaw[local.k] + randomint( 9 ) - 4
+	local.a = ( 0 0 90 )
+	local.a[1] = local.yaw
+	local.e = spawn script_model
+	if( ( local.n % 2 ) == 0 ){
+		local.e model "models/coop_barricade/board70a.tik"
+	}else{
+		local.e model "models/coop_barricade/board70b.tik"
+	}
+	//[still QA run 3: six planks read as one] two side by side per layer, layers crossing a little, so it reads as a pile
+	local.layer = int( ( local.n - 1 ) / 2 )
+	local.side = 8
+	if( ( local.n % 2 ) == 0 ){ local.side = 0 - 8 }
+	local.yr = level.bar_kYaw[local.k] + 90
+	local.ya = ( 0 0 0 )
+	local.ya[1] = local.yr
+	local.across = angles_toforward local.ya
+	local.off = local.across * ( local.side + randomint( 3 ) - 1 )
+	local.off[0] = local.off[0] + randomint( 7 ) - 3
+	local.off[1] = local.off[1] + randomint( 7 ) - 3
+	local.off[2] = 0.7 + local.layer * 1.3
+	local.e.origin = local.o + local.off
+	local.e.angles = local.a
+	local.e notsolid
+	level.bar_kEnt[local.k][local.n] = local.e
+}end
+
+
+bar_pile_take local.k:{
+	local.n = level.bar_kLeft[local.k]
+	if( local.n < 1 ){ end 0 }
+	local.e = level.bar_kEnt[local.k][local.n]
+	if( local.e != NIL && local.e != NULL ){ local.e remove }
+	level.bar_kEnt[local.k][local.n] = NULL
+	level.bar_kLeft[local.k] = local.n - 1
+}end 1
+
+
+//=========================================================================
+// SLOT STATE
+//=========================================================================
+// the first plank step of slot i that is open (not boarded) or has lost boards; 0 = nothing to do there
+bar_slot_work local.i:{
+	for( local.p = 1; local.p <= level.bar_sNeed[local.i]; local.p++ ){
+		if( level.bar_pDone[local.i][local.p] != 1 ){ end local.p }
+	}
+	for( local.b = 1; local.b <= level.bar_sNb[local.i]; local.b++ ){
+		local.e = level.bar_bEnt[local.i][local.b]
+		if( local.e == NIL || local.e == NULL ){ end level.bar_bPlank[local.i][local.b] }
+	}
+}end 0
+
+
+bar_slot_boarded local.i:{
+	for( local.p = 1; local.p <= level.bar_sNeed[local.i]; local.p++ ){
+		if( level.bar_pDone[local.i][local.p] != 1 ){ end 0 }
+	}
+}end 1
+
+
+bar_count:{
+	local.c = 0
+	for( local.i = 1; local.i <= level.bar_nSlots; local.i++ ){
+		local.b = waitthread bar_slot_boarded local.i
+		if( local.b == 1 ){ local.c++ }
+	}
+}end local.c
+
+
+// nail up plank step p of slot i (all its missing boards), then the blocker (or reset a damaged one)
+bar_nail local.i local.p local.player:{
+	level.bar_busy[local.i] = 1
+	for( local.b = 1; local.b <= level.bar_sNb[local.i]; local.b++ ){
+		if( level.bar_bPlank[local.i][local.b] != local.p ){ continue }
+		local.e = level.bar_bEnt[local.i][local.b]
+		if( local.e != NIL && local.e != NULL ){ continue }
+		local.e = spawn script_model
+		local.e model level.bar_bMdl[local.i][local.b]
+		local.e.origin = level.bar_bOrg[local.i][local.b]
+		local.e.angles = level.bar_bAng[local.i][local.b]
+		local.e notsolid
+		level.bar_bEnt[local.i][local.b] = local.e
+		local.e playsound snd_bh_wood
+		wait 0.15
+	}
+	local.x = level.bar_xEnt[local.i][local.p]
+	if( local.x == NIL || local.x == NULL ){
+		local.x = spawn script_model_realdamage
+		local.x.origin = level.bar_xOrg[local.i][local.p]
+		local.x.angles = ( 0 0 0 )
+		waitframe
+		local.h = level.bar_xHalf[local.i][local.p]
+		local.mn = ( 0 0 0 ) - local.h
+		local.x setsize local.mn local.h
+		local.x solid
+		local.x.health = 100000
+		local.x takedamage
+		level.bar_xEnt[local.i][local.p] = local.x
+		thread bar_band_watch local.i local.p local.x
+	}else{
+		local.x.health = 100000
+	}
+	level.bar_pDone[local.i][local.p] = 1
+	level.bar_busy[local.i] = 0
+	waitthread bar_log ( "nail slot=" + local.i + " step=" + local.p + " by " + local.player.netname )
+	waitthread bar_progress
+}end
+
+
+// a band takes damage: boards fall one by one as it does, the band opens at coop_barHP
+bar_band_watch local.i local.p local.x:{
+	while( local.x != NULL && level.bar_xEnt[local.i][local.p] == local.x ){
+		wait 0.2
+		if( local.x == NULL ){ break }
+		local.hp = int( getcvar( "coop_barHP" ) )
+		if( local.hp < 50 ){ local.hp = 400 }
+		local.dmg = 100000 - local.x.health
+		if( local.dmg <= 0 ){ continue }
+		// boards of this band still up, and how many should be by now
+		local.up = 0
+		local.tot = 0
+		for( local.b = 1; local.b <= level.bar_sNb[local.i]; local.b++ ){
+			if( level.bar_bPlank[local.i][local.b] != local.p ){ continue }
+			local.tot++
+			local.e = level.bar_bEnt[local.i][local.b]
+			if( local.e != NIL && local.e != NULL ){ local.up++ }
+		}
+		if( local.dmg >= local.hp ){
+			waitthread bar_log ( "band open slot=" + local.i + " step=" + local.p + " dmg=" + int( local.dmg ) )
+			waitthread bar_band_open local.i local.p
+			break
+		}
+		local.keep = local.tot - int( ( local.dmg * local.tot ) / local.hp )
+		while( local.up > local.keep && local.up > 1 ){
+			waitthread bar_drop_one local.i local.p
+			local.up--
+		}
+	}
+}end
+
+
+// knock one random board of band p off the wall
+bar_drop_one local.i local.p:{
+	local.n = 0
+	for( local.b = 1; local.b <= level.bar_sNb[local.i]; local.b++ ){
+		if( level.bar_bPlank[local.i][local.b] != local.p ){ continue }
+		local.e = level.bar_bEnt[local.i][local.b]
+		if( local.e != NIL && local.e != NULL ){
+			local.n++
+			local.list[local.n] = local.b
+		}
+	}
+	if( local.n < 1 ){ end }
+	local.b = local.list[ randomint( local.n ) + 1 ]
+	local.e = level.bar_bEnt[local.i][local.b]
+	level.bar_bEnt[local.i][local.b] = NULL
+	thread bar_fall local.i local.e
+}end
+
+
+// a board comes off: splinters, a crack, it drops to the floor in front of the window and lies there a while
+bar_fall local.i local.e:{
+	if( local.e == NIL || local.e == NULL ){ end }
+	local.e playsound snd_crate_woodsm1
+	local.fx = spawn script_model
+	local.fx model "models/fx/bh_wood_hard.tik"
+	local.fx.origin = local.e.origin
+	local.fx notsolid
+	local.fx anim start
+	local.u = level.bar_sUse[local.i]
+	local.m = level.bar_sMid[local.i]
+	local.dir = local.u - local.m
+	local.dir[2] = 0
+	local.dir = vector_normalize local.dir
+	local.o0 = local.e.origin
+	local.a0 = local.e.angles
+	local.fz = local.u[2] + 1
+	local.steps = 8
+	for( local.s = 1; local.s <= local.steps; local.s++ ){
+		local.t = local.s * 1.0 / local.steps
+		local.o = local.o0 + ( local.dir * ( 10 * local.t ) )
+		local.o[2] = local.o0[2] + ( local.fz - local.o0[2] ) * local.t * local.t
+		local.e.origin = local.o
+		local.a = local.a0
+		local.a[2] = local.a0[2] + 90 * local.t
+		local.e.angles = local.a
+		waitframe
+		if( local.e == NULL ){ end }
+	}
+	local.e playsound snd_bodyfall_wood
+	wait 2
+	if( local.fx != NULL ){ local.fx remove }
+	wait 10
+	if( local.e != NULL ){ local.e remove }
+}end
+
+
+bar_band_open local.i local.p:{
+	for( local.b = 1; local.b <= level.bar_sNb[local.i]; local.b++ ){
+		if( level.bar_bPlank[local.i][local.b] != local.p ){ continue }
+		local.e = level.bar_bEnt[local.i][local.b]
+		if( local.e != NIL && local.e != NULL ){
+			level.bar_bEnt[local.i][local.b] = NULL
+			thread bar_fall local.i local.e
+		}
+	}
+	local.x = level.bar_xEnt[local.i][local.p]
+	level.bar_xEnt[local.i][local.p] = NULL
+	if( local.x != NIL && local.x != NULL ){ local.x remove }
+	level.bar_pDone[local.i][local.p] = 0
+	waitthread bar_progress
+}end
+
+
+// [API] a scripted vault through a window: open every slot whose opening centre is within rad of pos
+bar_breach_near local.pos local.rad:{
+	if( level.bar_active != 1 ){ end 0 }
+	local.c = 0
+	for( local.i = 1; local.i <= level.bar_nSlots; local.i++ ){
+		if( vector_length( level.bar_sMid[local.i] - local.pos ) > local.rad ){ continue }
+		local.any = 0
+		for( local.p = 1; local.p <= level.bar_sNeed[local.i]; local.p++ ){
+			if( level.bar_pDone[local.i][local.p] == 1 ){
+				waitthread bar_band_open local.i local.p
+				local.any = 1
+			}
+		}
+		if( local.any == 1 ){
+			local.c++
+			waitthread bar_log ( "breach slot=" + local.i )
+		}
+	}
+}end local.c
+
+
+//=========================================================================
+// PLAYERS: prompts, take, place, HUD (one loop for everyone; no per-player thread to start or leak)
+//=========================================================================
+bar_loop:{
+	while( level.bar_active == 1 ){
+		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+			local.pl = $player[local.pi]
+			if( local.pl == NULL ){ continue }
+			waitthread bar_player local.pl
+		}
+		waitframe
+		waitframe
+	}
+}end
+
+
+bar_player local.pl:{
+	local.carry = local.pl.flags["coop_bar_plank"]
+	if( local.carry == NIL ){ local.carry = 0 }
+	local.alive = 1
+	if( local.pl.flags["coop_isActive"] != 1 || local.pl.health <= 0 || local.pl.flags["coop_dbno_active"] == 1 ){ local.alive = 0 }
+	if( local.pl.dmteam == "spectator" ){ local.alive = 0 }
+	if( local.alive == 0 ){
+		if( local.carry > 0 ){
+			// back on the pile it came from
+			waitthread bar_pile_add local.carry
+			local.pl.flags["coop_bar_plank"] = 0
+			waitthread bar_log ( "plank returned to pile " + local.carry + " by " + local.pl.netname )
+		}
+		waitthread bar_hud local.pl 0
+		waitthread coop_mod/actprompt.scr::hide local.pl "barricade"
+		end
+	}
+	waitthread bar_hud local.pl local.carry
+
+	// what is in reach: the nearest open / damaged slot, the nearest pile with planks
+	local.o = local.pl.origin
+	local.slot = 0
+	local.sd = 80
+	for( local.i = 1; local.i <= level.bar_nSlots; local.i++ ){
+		if( level.bar_busy[local.i] == 1 ){ continue }
+		local.u = level.bar_sUse[local.i]
+		local.dz = local.o[2] - local.u[2]
+		if( local.dz > 48 || local.dz < 0 - 24 ){ continue }
+		local.d2 = local.u - local.o
+		local.d2[2] = 0
+		local.d = vector_length local.d2
+		if( local.d < local.sd ){
+			local.w = waitthread bar_slot_work local.i
+			if( local.w > 0 ){
+				local.sd = local.d
+				local.slot = local.i
+			}
+		}
+	}
+	local.pile = 0
+	local.pd = 72
+	for( local.k = 1; local.k <= level.bar_nStacks; local.k++ ){
+		if( level.bar_kLeft[local.k] < 1 ){ continue }
+		local.d = vector_length( level.bar_kOrg[local.k] - local.o )
+		if( local.d < local.pd ){
+			local.pd = local.d
+			local.pile = local.k
+		}
+	}
+
+	local.act = 0
+	if( local.carry > 0 && local.slot > 0 ){
+		local.p = waitthread bar_slot_work local.slot
+		if( level.bar_pDone[local.slot][local.p] == 1 ){
+			waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Repair"
+		}else{
+			waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Board_up"
+		}
+		local.act = 1
+	}else if( local.carry == 0 && local.pile > 0 ){
+		waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Take_plank"
+		local.act = 2
+	}else if( local.carry == 0 && local.slot > 0 ){
+		waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:dim:cap=Need_a_plank"
+	}else{
+		waitthread coop_mod/actprompt.scr::hide local.pl "barricade"
+	}
+
+	// USE: one press, one action (the hold must be released before the next)
+	if( local.pl.useheld != 1 ){
+		local.pl.flags["coop_bar_latch"] = 0
+		end
+	}
+	if( local.pl.flags["coop_bar_latch"] == 1 ){ end }
+	if( local.act == 0 ){ end }
+	local.pl.flags["coop_bar_latch"] = 1
+	if( local.act == 2 ){
+		local.ok = waitthread bar_pile_take local.pile
+		if( local.ok == 1 ){
+			local.pl.flags["coop_bar_plank"] = local.pile
+			local.pl playsound snd_landing_wood
+			waitthread coop_mod/feed.scr::feed_player local.pl 2 "plank" "Plank - board up a window with it"
+			waitthread bar_log ( "take pile=" + local.pile + " left=" + level.bar_kLeft[local.pile] + " by " + local.pl.netname )
+			waitthread bar_objective_start
+		}
+		end
+	}
+	local.p = waitthread bar_slot_work local.slot
+	if( local.p < 1 ){ end }
+	local.pl.flags["coop_bar_plank"] = 0
+	waitthread coop_mod/actprompt.scr::hide local.pl "barricade"
+	thread bar_nail local.slot local.p local.pl
+}end
+
+
+// item row: "1" while carrying, hidden otherwise; change-only, and again every 10 s (a stufftext to a client that is
+// still loading is dropped without a trace, bug-595)
+bar_hud local.pl local.carry:{
+	local.v = 0
+	if( local.carry > 0 ){ local.v = 1 }
+	local.noHud = waitthread coop_mod/menumirror.scr::coop_noGameplayHud
+	if( local.noHud == 1 ){ local.v = 0 }
+	local.last = local.pl.flags["coop_bar_hud"]
+	local.next = local.pl.flags["coop_bar_hudNext"]
+	if( local.next == NIL ){ local.next = 0 }
+	if( local.last == local.v && level.time < local.next ){ end }
+	local.pl.flags["coop_bar_hud"] = local.v
+	local.pl.flags["coop_bar_hudNext"] = level.time + 10
+	if( local.v == 1 ){
+		local.pl stufftext "set coop_hudPlank 1"
+	}else{
+		local.pl stufftext "set coop_hudPlank -"
+	}
+}end
+
+
+//=========================================================================
+// OBJECTIVE (secondary, never required)
+//=========================================================================
+bar_zone_watch:{
+	local.a = level.bar_zoneMin
+	local.b = level.bar_zoneMax
+	if( local.a == NIL || local.b == NIL ){ end }
+	while( level.bar_active == 1 && level.bar_objOn != 1 ){
+		wait 0.5
+		for( local.pi = 1; local.pi <= $player.size; local.pi++ ){
+			local.pl = $player[local.pi]
+			if( local.pl == NULL ){ continue }
+			if( local.pl.flags["coop_isActive"] != 1 ){ continue }
+			local.o = local.pl.origin
+			if( local.o[0] < local.a[0] || local.o[1] < local.a[1] || local.o[2] < local.a[2] ){ continue }
+			if( local.o[0] > local.b[0] || local.o[1] > local.b[1] || local.o[2] > local.b[2] ){ continue }
+			waitthread bar_objective_start
+			break
+		}
+	}
+}end
+
+
+// [API] raise "Board up the Church (n/N)" now (idempotent)
+bar_objective_start:{
+	if( level.bar_active != 1 ){ end }
+	if( level.bar_objOn == 1 ){ end }
+	level.bar_objOn = 1
+	// the first side line 3..5 that the extra-objectives system is not showing (rows 1-2 are officer / radio)
+	local.row = 0
+	for( local.ln = 3; local.ln <= 5; local.ln++ ){
+		if( local.row == 0 && level.objx_lstat[local.ln] == NIL ){ local.row = local.ln }
+	}
+	if( local.row == 0 ){ local.row = 5 }
+	level.bar_objRow = local.row
+	level.objx_lineUse[local.row] = 999999		// objx.scr::ox_line_alloc picks the least-used row: keep it off ours
+	level.bar_lastCount = 0 - 1
+	waitthread bar_log ( "objective on row " + local.row )
+	waitthread bar_progress
+	waitthread coop_mod/feed.scr::feed_all 1 "bar_new" ( "New objective: " + level.bar_objText )
+	exec coop_mod/replace.scr::playsound objective_text
+	thread bar_reassert
+}end
+
+
+bar_objline:{
+	local.c = waitthread bar_count
+	//[run 3: a completed line read "(6/7)" with its tick after a blast] once done, the line stays at the full count
+	if( level.bar_objDone == 1 ){ local.c = level.bar_nSlots }
+	local.t = ( level.bar_objText + " (" + local.c + "/" + level.bar_nSlots + ")" )
+}end local.t
+
+
+// called on every change of a slot: re-sends the line when the count moved, completes it once all are boarded
+bar_progress:{
+	if( level.bar_objOn != 1 ){ end }
+	local.c = waitthread bar_count
+	if( local.c == level.bar_lastCount ){ end }
+	level.bar_lastCount = local.c
+	local.t = waitthread bar_objline
+	local.st = 2
+	if( level.bar_objDone == 1 ){ local.st = 3 }
+	if( local.c >= level.bar_nSlots && level.bar_objDone != 1 ){
+		level.bar_objDone = 1
+		local.st = 3
+		waitthread coop_mod/objectives.scr::coop_obj_push level.bar_objRow local.st local.t
+		waitthread coop_mod/feed.scr::feed_all 1 "bar_done" "Objective complete: the church is boarded up"
+		exec coop_mod/replace.scr::playsound objective_text
+		waitthread bar_log "objective complete"
+		end
+	}
+	waitthread coop_mod/objectives.scr::coop_obj_push level.bar_objRow local.st local.t
+}end
+
+
+// a per-player obj_setup.cfg may wipe coop_so* just after the first push: send again a few times
+bar_reassert:{
+	for( local.n = 0; local.n < 4; local.n++ ){
+		wait 2.5
+		local.t = waitthread bar_objline
+		local.st = 2
+		if( level.bar_objDone == 1 ){ local.st = 3 }
+		waitthread coop_mod/objectives.scr::coop_obj_push level.bar_objRow local.st local.t
+	}
+}end
+
+
+// respawn / late join: obj_setup.cfg re-seeds coop_so* every spawn, so the line goes back after it
+bar_spawn_watch:{
+	while( level.bar_active == 1 ){
+		level waittill playerspawn
+		local.sp = parm.other
+		if( local.sp != NULL && local.sp != NIL ){ local.sp thread bar_repush_delayed }
+	}
+}end
+
+
+bar_repush_delayed:{
+	wait 1.2
+	if( self == NULL ){ end }
+	self.flags["coop_bar_hud"] = NIL
+	if( level.bar_objOn != 1 ){ end }
+	local.t = waitthread bar_objline
+	local.st = 2
+	if( level.bar_objDone == 1 ){ local.st = 3 }
+	waitthread coop_mod/objectives.scr::coop_obj_push_one self level.bar_objRow local.st local.t
+}end
+
+
+//=========================================================================
+// DEV (coop_barTest): 1 = the host gets a plank; 2 = board every slot; 3 = a grenade-sized blast at slot 1 (and 2 at
+// slot 2: a Panzerfaust-sized one); 4 = teleport the host to slot <coop_barTestSlot>, facing it; 5 = open every slot
+//=========================================================================
+bar_devwatch:{
+	while( level.bar_active == 1 ){
+		wait 0.5
+		local.v = getcvar( "coop_barTest" )
+		if( local.v == "" || local.v == "0" ){ continue }
+		setcvar "coop_barTest" "0"
+		local.h = $player[1]
+		waitthread bar_log ( "devtest " + local.v )
+		if( local.v == "1" && local.h != NULL ){ local.h.flags["coop_bar_plank"] = 1 }
+		if( local.v == "2" ){
+			waitthread bar_objective_start
+			for( local.i = 1; local.i <= level.bar_nSlots; local.i++ ){
+				for( local.p = 1; local.p <= level.bar_sNeed[local.i]; local.p++ ){
+					if( level.bar_pDone[local.i][local.p] != 1 ){ thread bar_nail local.i local.p local.h }
+				}
+			}
+		}
+		if( local.v == "3" ){
+			local.q = level.bar_sUse[1] - level.bar_sMid[1]
+			local.at = level.bar_sMid[1] + ( local.q * 0.3 )
+			radiusdamage local.at 200 220
+			local.q = level.bar_sUse[2] - level.bar_sMid[2]
+			local.at = level.bar_sMid[2] + ( local.q * 0.3 )
+			radiusdamage local.at 400 300
+		}
+		if( local.v == "4" && local.h != NULL ){
+			local.i = int( getcvar( "coop_barTestSlot" ) )
+			if( local.i < 1 || local.i > level.bar_nSlots ){ local.i = 1 }
+			local.u = level.bar_sUse[local.i]
+			local.m = level.bar_sMid[local.i]
+			local.d = local.u - local.m
+			local.d[2] = 0
+			local.d = vector_normalize local.d
+			local.h.origin = local.u + ( local.d * 60 ) + ( 0 0 4 )
+			local.nd = ( 0 0 0 ) - local.d
+			local.va = vector_toangles local.nd
+			local.h.viewangles = local.va
+		}
+		if( local.v == "6" && local.h != NULL ){ thread bar_probe local.h }
+		if( local.v == "7" && level.bar_probe != NIL && level.bar_probe != NULL ){
+			level.bar_probe.fixedleash = 0
+			level.bar_probe.leash = 4000
+			level.bar_probe ai_on
+			local.dst = local.h.origin
+			level.bar_probe runto local.dst		//a path request to the host inside: windows are not walkable, the route is a door
+		}
+		if( local.v == "5" ){
+			for( local.i = 1; local.i <= level.bar_nSlots; local.i++ ){
+				for( local.p = 1; local.p <= level.bar_sNeed[local.i]; local.p++ ){
+					if( level.bar_pDone[local.i][local.p] == 1 ){ waitthread bar_band_open local.i local.p }
+				}
+			}
+		}
+	}
+}end
+
+
+// dev 6: a German stood outside slot <coop_barTestSlot>, 160 u out, facing in; once a second it logs whether the engine
+// lets him see the host (Sentient::CanSee, MASK_CANSEE) and what a shot line from his eye to the host's head meets first
+// (MASK_SHOT = 1107569409); dev 7 turns him loose on the host (does he come in through a door?)
+bar_probe local.h:{
+	local.i = int( getcvar( "coop_barTestSlot" ) )
+	if( local.i < 1 || local.i > level.bar_nSlots ){ local.i = 1 }
+	local.u = level.bar_sUse[local.i]
+	local.m = level.bar_sMid[local.i]
+	local.d = local.m - local.u
+	local.d[2] = 0
+	local.d = vector_normalize local.d
+	local.at = local.m + ( local.d * 160 )
+	local.at[2] = local.m[2] + 40
+	local.g = traced ( local.at ) ( local.at - ( 0 0 400 ) ) 0 ( 0 0 0 ) ( 0 0 0 ) 1
+	local.gnd = local.g["endpos"]
+	if( level.bar_probe != NIL && level.bar_probe != NULL ){ level.bar_probe remove }
+	local.ai = spawn "models/human/german_wehrmact_soldier.tik"
+	local.ai.origin = local.gnd + ( 0 0 2 )
+	local.nd = ( 0 0 0 ) - local.d
+	local.ai.angles = vector_toangles local.nd
+	local.ai.health = 100000
+	local.ai.enableEnemy = 1
+	local.ai.fixedleash = 1
+	local.ai.leash = 0
+	local.ai forceactivate
+	level.bar_probe = local.ai
+	waitthread bar_log ( "probe slot=" + local.i + " at " + local.ai.origin )
+	local.n = 0
+	while( local.ai != NULL && local.h != NULL && local.n < 600 ){
+		wait 1
+		local.n++
+		if( local.ai == NULL || local.h == NULL ){ break }
+		local.see = 0
+		if( local.ai cansee local.h 360 6000 ){ local.see = 1 }
+		local.e0 = local.ai.origin + ( 0 0 64 )
+		local.e1 = local.h.origin + ( 0 0 60 )
+		local.t = traced ( local.e0 ) ( local.e1 ) 0 ( 0 0 0 ) ( 0 0 0 ) 1107569409
+		local.hit = "world"
+		local.te = local.t["entity"]
+		if( local.te != NIL && local.te != NULL ){ local.hit = local.te.classname }
+		if( local.t["fraction"] >= 1.0 ){ local.hit = "nothing" }
+		local.c = waitthread bar_count
+		waitthread bar_log ( "probe t=" + local.n + " see=" + local.see + " shot=" + local.hit + " frac=" + local.t["fraction"] + " boarded=" + local.c + " ai=" + local.ai.origin + " hp=" + local.h.health )
+	}
+}end
