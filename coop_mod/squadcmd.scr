@@ -728,6 +728,24 @@ guard:{
 		// the under-fire RESPONSE is opt-in (coop_sqGuard 1) until it measurably beats doing nothing: the 2026-11-16
 		// A/B had men 15.5 s in the open with it vs 5.0 s without. Hit detection and the measurement always run.
 		if( getcvar( "coop_sqGuard" ) != "1" ){ local.fix = 0 }
+		// every live enemy any squadmate has: a man who sees one of them takes it (SHARE, below)
+		local.sn = 0
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqSt[local.i] == 0 ){ continue }
+			local.q = level.coop_sqE[local.i]
+			if( local.q == NULL ){ continue }
+			local.x = local.q.enemy
+			if( local.x == NIL || local.x == NULL ){ continue }
+			if( !( isalive local.x ) ){ continue }
+			local.dup = 0
+			for( local.k = 1; local.k <= local.sn; local.k++ ){
+				if( local.shared[local.k] == local.x ){ local.dup = 1 }
+			}
+			if( local.dup == 0 && local.sn < 8 ){
+				local.sn++
+				local.shared[local.sn] = local.x
+			}
+		}
 		// hits, by the health drop since the last look (an actor's `waittill damage` never woke hitWatch in the
 		// 2026-11-16 proof run: health fell and no hit was stamped)
 		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
@@ -779,8 +797,20 @@ guard:{
 			local.e = local.a.enemy
 			local.idle = 0
 			if( local.th == "idle" || local.th == "curious" ){ local.idle = 1 }
-			if( local.e == NIL || local.e == NULL ){ local.idle = 0 }
-			else if( !( isalive local.e ) ){ local.idle = 0 }
+			local.how = "with a live enemy"
+			local.has = 1
+			if( local.e == NIL || local.e == NULL ){ local.has = 0 }
+			else if( !( isalive local.e ) ){ local.has = 0 }
+			if( local.has == 0 ){
+				// SHARE (2026-11-16 hold-phase proof: men who could see a rifleman their mates were fighting never took him
+				// as their own enemy): the first enemy of the squad this man can see becomes his
+				local.e = NIL
+				for( local.k = 1; local.k <= local.sn && local.e == NIL; local.k++ ){
+					if( local.a cansee local.shared[local.k] ){ local.e = local.shared[local.k] }
+				}
+				local.how = "seeing the squad's enemy"
+				if( local.e == NIL ){ local.idle = 0 }
+			}
 			if( local.a.coop_allyDown == 1 || local.a.coop_psqBusy == 1 || local.a.coop_sqMoving == 1 ){ local.idle = 0 }
 			if( local.idle == 1 ){
 				if( waitthread onGun local.a ){ local.idle = 0 }
@@ -795,7 +825,7 @@ guard:{
 				local.a.coop_sqIdleT = 0
 				local.a.enableEnemy = 1
 				local.a attackentity local.e
-				println( "^~^~^ SQCMD wake ent " + local.a.entnum + " (" + local.th + " with a live enemy " + local.e.entnum + ")" )
+				println( "^~^~^ SQCMD wake ent " + local.a.entnum + " (" + local.th + " " + local.how + " " + local.e.entnum + ")" )
 			}
 		}
 		if( local.log == 1 && level.coop_sqDevDown != NIL && level.coop_sqDevDown != NULL ){
@@ -1270,6 +1300,7 @@ devAmbush local.p:{
 		local.e.health = 30000
 		local.n++
 		level.coop_sqFoe[local.n] = local.e
+		level.coop_sqFoeAt[local.n] = local.g
 		local.t = level.coop_sqE[( ( local.k % level.coop_sqN ) + 1 )]
 		if( local.t != NULL ){ local.e attackentity local.t }
 		println( "^~^~^ SQCMD devAmbush foe " + local.e.entnum + " at " + local.g + " heading " + local.best )
@@ -1284,8 +1315,20 @@ devAmbush local.p:{
 		local.tick++
 		for( local.k = 1; local.k <= level.coop_sqFoeN; local.k++ ){
 			local.e = level.coop_sqFoe[local.k]
-			if( local.e == NULL ){ continue }
-			if( !( isalive local.e ) ){ continue }
+			local.lost = 0
+			if( local.e == NULL ){ local.lost = 1 }
+			else if( !( isalive local.e ) ){ local.lost = 1 }
+			if( local.lost == 1 ){
+				// a rifleman the game took out anyway (a head shot / gib kill goes round health): a fresh one on his spot
+				local.e = spawn local.m
+				local.e.origin = level.coop_sqFoeAt[local.k]
+				local.e.angles = ( 0 ( local.best + 180 ) 0 )
+				local.e german
+				local.e.health = 30000
+				level.coop_sqFoe[local.k] = local.e
+				println( "^~^~^ SQFOE replaced " + local.k + " with " + local.e.entnum )
+				continue
+			}
 			if( local.e.health < 30000 ){
 				local.dmg = local.dmg + ( 30000 - local.e.health )
 				local.e.health = 30000
@@ -1297,11 +1340,22 @@ devAmbush local.p:{
 			if( local.a == NULL ){ continue }
 			if( !( isalive local.a ) ){ continue }
 			local.sees = 0
+			local.fov = 0
 			for( local.k = 1; local.k <= level.coop_sqFoeN; local.k++ ){
 				local.e = level.coop_sqFoe[local.k]
 				if( local.e == NULL ){ continue }
 				if( !( isalive local.e ) ){ continue }
-				if( local.a cansee local.e ){ local.sees = 1 }
+				if( local.a cansee local.e ){
+					local.sees = 1
+					// and in front of him (the engine's sight is a 90 degree cone round his facing)
+					local.v = local.e.origin - local.a.origin
+					local.va = vector_toangles local.v
+					local.df = local.va[1] - local.a.angles[1]
+					while( local.df > 180 ){ local.df = local.df - 360 }
+					while( local.df < ( 0 - 180 ) ){ local.df = local.df + 360 }
+					if( local.df < 0 ){ local.df = 0 - local.df }
+					if( local.df <= 45 ){ local.fov = 1 }
+				}
 			}
 			local.th = local.a.thinkstate
 			local.he = 0
@@ -1310,7 +1364,7 @@ devAmbush local.p:{
 			if( local.a.coop_sqHits != NIL ){ local.hn = local.a.coop_sqHits }
 			local.dn = 0
 			if( local.a.coop_allyDown == 1 ){ local.dn = 1 }
-			println( "^~^~^ SQSEE ent " + local.a.entnum + " t=" + level.time + " think " + local.th + " enemy " + local.he + " sees " + local.sees + " hits " + local.hn + " down " + local.dn + " acquire " + local.a.enableEnemy )
+			println( "^~^~^ SQSEE ent " + local.a.entnum + " t=" + level.time + " think " + local.th + " enemy " + local.he + " sees " + local.sees + " hits " + local.hn + " down " + local.dn + " acquire " + local.a.enableEnemy + " infront " + local.fov )
 		}
 		if( local.tick % 5 == 0 ){ println( "^~^~^ SQFOE damage taken so far " + int( local.dmg ) ) }
 	}
