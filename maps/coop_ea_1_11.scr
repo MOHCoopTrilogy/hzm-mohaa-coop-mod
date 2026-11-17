@@ -106,6 +106,7 @@ main:{
 	thread ea_sounddefs
 	thread ea_player_squad
 	thread ea_counter_hud		//[user 2026-11-16] the church defence's enemies-remaining readout
+	thread ea_counter_backstop		//[2026-11-17] the defence never hangs on unreachable attackers
 	if( getcvar "coop_eaChurchPush" != "0" ){ level.coop_churchPush = 1 }		//[user 2026-11-16] officer.scr wave hunt: the church door / window rule (ea_church_step)
 	thread ea_void_watch		//[2026-11-16] an actor that fell out of the world is killed (counts for counters)
 	thread ea_tower_sniper		//[user 2026-11-16] a German sniper in the church tower over the ammo dump
@@ -1665,7 +1666,10 @@ ea_scene_play local.n:{
 		if( getcvar "coop_eaHeldProp" == "1" && local.ics == "ea_ics_explainsplan" && level.ea_held_tik != NIL && level.ea_held_tik["ppsh"] != NIL ){
 			//his own gun is taken off him for the scene (a `holster` hung it on his back: two guns, discbot v209) and given
 			//back at the end by the mod's arming recipe
-			local.e waitthread global/weapon.scr::start "none"
+			//"weaponless" is weapon.scr's literal "none" give, the engine's explicit disarm (EventGiveWeaponInternal); a plain
+			//"none" maps to an empty give, which keeps his gun (discbot v211: his own PPSh stood upright on the clip's tag)
+			local.e waitthread global/weapon.scr::start "weaponless"
+			println( "^~^~^ EASCENE " + level.ea_sc_name[local.n] + " own gun off: weapongroup " + local.e.weapongroup )
 			local.hp = spawn script_model model level.ea_held_tik["ppsh"]
 			local.hp notsolid
 			local.e.flags["ea_heldProp"] = local.hp
@@ -3506,30 +3510,39 @@ ea_counter_push local.k:{
 	}
 	if( local.in != NIL ){ self.flags["ea_chIn"] = local.in }
 	local.logged = 0
-	local.lastO = self.origin
-	local.still = 0
+	//register for the defence backstop (ea_counter_backstop)
+	if( level.ea_cpN == NIL ){ level.ea_cpN = 0 }
+	level.ea_cpN++
+	level.ea_cpMen[level.ea_cpN] = self
+	self.flags["ea_cpGate"] = level.ea_so_pos[local.k]
+	//[2026-11-17, discbot v214: "2 remaining" for 39 min] PROGRESS, not movement: the man's distance to the church (the nave
+	//point he heads for) must fall 48u every 20 s. v198's "has not moved 24u" never fired for the two door men by the
+	//churchyard gate: they kept shuffling and saw the player through it (Path not found into the nave from their side)
+	local.goal = local.in
+	if( local.goal == NIL ){ local.goal = ( 5137 -2218 -515 ) }
+	local.best = vector_length( self.origin - local.goal )
+	local.bestT = level.time
 	while( self != NULL && ( isalive self ) ){
 		self forceactivate
-		//[2026-11-16, discbot v197: the defence held at "2 remaining" for 34 min] two SQ01 men stood 2000u west of the church
-		//("Path not found" from their spawn area, never in contact). One who has not moved 24u in 12 s and sees no player
-		//is put on his gate objective by the church (the ea_go_t rule) once neither spot is in a player's view
-		if( vector_length( self.origin - local.lastO ) < 24 ){ local.still = local.still + 1.5 }else{ local.still = 0 }
-		local.lastO = self.origin
-		if( local.still >= 12 && self.flags["ea_cpTp"] != 1 ){
-			local.np = waitthread ea_nearest_player self.origin
-			local.sees = 0
-			if( local.np != NULL ){
-				if( self cansee local.np ){ local.sees = 1 }
-			}
-			local.tg = level.ea_so_pos[local.k]
-			if( local.sees == 0 && vector_length( self.origin - local.tg ) > 400 && ( waitthread ea_seen self.origin ) != 1 && ( waitthread ea_seen local.tg ) != 1 ){
-				self.flags["ea_cpTp"] = 1
-				println( "^~^~^ EACOUNTERPUSH " + self.entnum + " stuck at " + self.origin + ": put on his gate objective " + local.tg )
+		local.dg = vector_length( self.origin - local.goal )
+		if( local.dg < local.best - 48 ){
+			local.best = local.dg
+			local.bestT = level.time
+		}
+		if( ( waitthread ea_in_nave self.origin ) == 1 ){ local.bestT = level.time }
+		if( level.time - local.bestT >= 20 ){
+			self.flags["ea_cpStuck"] = 1
+			//no progress: onto his gate objective by the church when it is closer than he is and neither spot is seen
+			local.tg = self.flags["ea_cpGate"]
+			if( vector_length( local.tg - local.goal ) < local.dg - 200 && ( waitthread ea_seen self.origin ) != 1 && ( waitthread ea_seen local.tg ) != 1 ){
+				println( "^~^~^ EACOUNTERPUSH " + self.entnum + " no progress to the church for 20 s at " + self.origin + ": put on his gate objective " + local.tg )
 				self.origin = local.tg + ( 0 0 8 )
 				self droptofloor
-				local.lastO = self.origin
-				local.still = 0
+				local.best = vector_length( self.origin - local.goal )
+				local.bestT = level.time
 			}
+		}else{
+			self.flags["ea_cpStuck"] = 0
 		}
 		local.p = waitthread ea_nearest_player self.origin
 		if( local.p != NULL ){
@@ -3622,6 +3635,71 @@ ea_church_watch:{
 		if( vector_length( self.origin - ( 5136 -1988 -515 ) ) > 1600 ){ continue }
 		local.r = waitthread ea_church_step self local.p
 		if( local.r == 1 ){ self.flags["ea_goK"] = 0 }
+	}
+}end
+
+//[2026-11-17] the church defence backstop: if the men still owed to the end (the HUD number) has not changed for 90 s
+//and no counter man is in contact (sees a player within 800u), every remaining man outside the nave whom no player sees is
+//put on his gate objective (retried every 30 s). After 4 min without change, a remaining man who is outside the nave, in
+//no player's view and has made no progress is removed and counts as dead - a safety net (FIDELITY C37): the end waits
+//for these men's deaths and the original's men always reach the church
+ea_counter_backstop:{
+	local.last = -1
+	local.lastT = level.time
+	local.moveT = 0
+	while( level.ea_ended != 1 ){
+		wait 3
+		if( level.ea_cpN == NIL ){ continue }
+		local.alive = 0
+		local.contact = 0
+		for( local.k = 1; local.k <= level.ea_cpN; local.k++ ){
+			local.e = level.ea_cpMen[local.k]
+			if( local.e == NIL || local.e == NULL ){ continue }
+			if( !( isalive local.e ) ){ continue }
+			local.alive++
+			local.p = waitthread ea_nearest_player local.e.origin
+			if( local.p != NULL ){
+				if( vector_length( local.p.origin - local.e.origin ) < 800 && ( local.e cansee local.p ) ){ local.contact = 1 }
+			}
+		}
+		if( local.alive != local.last ){
+			local.last = local.alive
+			local.lastT = level.time
+			continue
+		}
+		if( local.alive == 0 || local.contact == 1 ){
+			local.lastT = level.time
+			continue
+		}
+		local.still = level.time - local.lastT
+		if( local.still >= 90 && level.time - local.moveT >= 30 ){
+			local.moveT = level.time
+			for( local.k = 1; local.k <= level.ea_cpN; local.k++ ){
+				local.e = level.ea_cpMen[local.k]
+				if( local.e == NIL || local.e == NULL ){ continue }
+				if( !( isalive local.e ) ){ continue }
+				if( ( waitthread ea_in_nave local.e.origin ) == 1 ){ continue }
+				local.tg = local.e.flags["ea_cpGate"]
+				if( local.tg == NIL ){ continue }
+				if( vector_length( local.e.origin - local.tg ) > 200 && ( waitthread ea_seen local.e.origin ) != 1 && ( waitthread ea_seen local.tg ) != 1 ){
+					println( "^~^~^ EACOUNTERBACKSTOP " + local.e.entnum + " (" + int( local.still ) + " s no change) put on his gate objective " + local.tg )
+					local.e.origin = local.tg + ( 0 0 8 )
+					local.e droptofloor
+				}
+			}
+		}
+		if( local.still >= 240 ){
+			for( local.k = 1; local.k <= level.ea_cpN; local.k++ ){
+				local.e = level.ea_cpMen[local.k]
+				if( local.e == NIL || local.e == NULL ){ continue }
+				if( !( isalive local.e ) ){ continue }
+				if( ( waitthread ea_in_nave local.e.origin ) == 1 ){ continue }
+				if( local.e.flags["ea_cpStuck"] != 1 ){ continue }
+				if( ( waitthread ea_seen local.e.origin ) == 1 ){ continue }
+				println( "^~^~^ EACOUNTERBACKSTOP " + local.e.entnum + " (" + int( local.still ) + " s no change) unreachable at " + local.e.origin + ": removed, counted" )
+				local.e damage $world 5000 $world local.e.origin ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+			}
+		}
 	}
 }end
 
@@ -4842,9 +4920,10 @@ ea_mgs:{
 	level.ea_hasSeat = 0
 	thread ea_seat_probe
 	level.ea_hasHeadLim = 0
-	//[2026-11-17] the headlooklimit engine (dbhead-eng) is not in a released game.dll yet: probing on one without it logs
-	//"Script 'maps/coop_ea_1_11_head.scr' was not properly loaded". Off until that engine ships (coop_eaHeadLim 1 = probe)
-	if( getcvar "coop_eaHeadLim" == "1" ){ thread ea_head_probe }
+	//[2026-11-17] the headlooklimit engine ships with v1.10.87 (rel-1.10.38-engine 160b4047): probed by default. On an older
+	//game.dll the probe file fails to load (one 'was not properly loaded' line) and the head look keeps the stock 60 deg
+	//reach with the body held; coop_eaHeadLim 0 skips the probe
+	if( getcvar "coop_eaHeadLim" != "0" ){ thread ea_head_probe }
 	if( level.ea_mmgSeatBack == NIL ){ level.ea_mmgSeatBack = 62.4 }
 	if( level.ea_mmgSeatDown == NIL ){ level.ea_mmgSeatDown = 71.8 }
 	for( local.i = 1; local.i <= level.ea_mg_n; local.i++ ){
