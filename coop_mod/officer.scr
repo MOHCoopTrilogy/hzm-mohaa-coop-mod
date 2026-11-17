@@ -129,6 +129,8 @@ coop_officer_wait_goloud:{
 
 
 coop_officer_init:{
+	//[bug-11375 dev] headless check of the officer's reward drop: inert unless coop_st_officer_mode is binocdrop
+	if( getcvar "coop_st_officer_mode" == "binocdrop" ){ thread coop_offdrop_selftest }
 	//[user 2026-08-11] PER-MAP OPT-OUT. A map sets level.coop_noOfficerWaves = 1 to run without the
 	//officer reinforcement wave system entirely. Added for m6l2a, whose own alarmer.scr already
 	//spawns reinforcements from ~15 alarm_spawndetector entities - stacking coop officer waves on
@@ -4607,6 +4609,8 @@ coop_officer_death_drops local.dead_pos:{
 	if( level.coop_officer_smoke_drop == 0 ){ local.do_para = 0 }
 	local.do_binoc = 1
 	if( level.coop_feature_binoc == 0 ){ local.do_binoc = 0 }
+	//[bug-11375 dev] coop_st_officer_mode binocdrop (coop_offdrop_selftest): the binoculars, never the coin flip
+	if( local.do_binoc == 1 && getcvar "coop_st_officer_mode" == "binocdrop" ){ local.do_para = 0 }
 
 	//[bug-4005 rewards] ONE reward per officer, never both: a coin flip between the binoculars (airstrike) and the
 	//signal smoke (paradrop). A map with one of them switched off simply drops the other. A fully INDOOR map (no
@@ -4678,19 +4682,26 @@ coop_officer_death_drops local.dead_pos:{
 	}
 
 	if( local.do_binoc == 1 ){
-		// Binoculars - visible pickup model + press Use to equip
-		local.binoc_pos = local.dead_pos + (0 -60 0)
-		local.binoc_vis = spawn script_model
-		local.binoc_vis model "models/items/binoculars.tik"
-		local.binoc_vis.origin = local.binoc_pos
-		local.binoc_vis notsolid
-		local.binoc_vis rendereffects "+fullbright"
-		local.binoc = spawn trigger_use
-		local.binoc.origin = local.binoc_pos
-		local.binoc solid
-		local.binoc setsize ( -12 -12 0) (12 12 40)
-		thread coop_spawn_binoc_glow local.binoc_pos
-		thread coop_binoc_wait_pickup local.binoc local.binoc_vis
+		//[bug-11375] the officer's binoculars go down the SAME path as every other reward drop (coop_reward_spawn_drop):
+		//ground-snapped by coop_reward_validate, the standard pickup glow, the keepalive, and the binoc action prompt on
+		//approach (walk over them, or press USE). The old drop sat at the RAW death origin + 60u with no ground snap (on
+		//sloped converted terrain it sank into the ground or hung in the air) under a small pure-red light that the night
+		//grade of the disc maps all but swallowed, and nothing told a player he was standing by it (Sealed Orders 2026-11-17).
+		//60u off the corpse so the body does not cover them, unless a wall is in the way (then at the corpse).
+		local.bp = NIL
+		local.bq = local.dead_pos + ( 0 -60 0 )
+		local.ba = local.dead_pos + ( 0 0 16 )
+		local.bb = local.bq + ( 0 0 16 )
+		local.btr = traced ( local.ba ) ( local.bb ) 0 ( -8 -8 0 ) ( 8 8 8 ) 1
+		if( local.btr["startSolid"] != 1 && local.btr["allSolid"] != 1 && local.btr["fraction"] >= 1.0 ){
+			local.bp = exec coop_mod/officer.scr::coop_reward_validate local.bq
+		}
+		local.bfb = exec coop_mod/officer.scr::coop_reward_validate local.dead_pos
+		if( local.bp == NIL ){ local.bp = local.bfb }
+		if( local.bp == NIL ){ local.bp = local.dead_pos }
+		if( local.bfb == NIL ){ local.bfb = local.bp }
+		println( "^~^~^ OFFICER_BINOC dead=" + local.dead_pos + " spot=" + local.bp + " fb=" + local.bfb )
+		thread coop_reward_spawn_drop "binoc" local.bp local.bfb
 	}
 }end
 
@@ -5448,11 +5459,15 @@ coop_reward_dropspot local.player local.lastpos local.lastgood:{
 
 // Spawns the persistent walk-over pickup for kind "binoc" or "smoke" at pos; fb = fallback (last valid) position.
 coop_reward_spawn_drop local.kind local.pos local.fb:{
+	//[bug-11375] the binoculars glow is the mod's standard pickup glow (keyitems.scr's dropped-weapon beacon: warm amber,
+	//140u, 12u up). It was pure red: the dimmest colour on a dark night grade, and red is the mod's DOWNED-player marker
 	local.model = "models/items/binoculars.tik"
-	local.gcol = ( 1 0 0 )
+	local.gcol = ( 1 0.7 0.2 )
+	local.grad = 140
 	if( local.kind == "smoke" ){
 		local.model = "models/weapons/coop_smoke_grenade.tik"
 		local.gcol = ( 1 0.9 0.2 )
+		local.grad = 150
 	}
 	local.trig = spawn trigger_multiple
 	if( local.trig == NULL ){ end }	// entity pool exhausted
@@ -5466,21 +5481,106 @@ coop_reward_spawn_drop local.kind local.pos local.fb:{
 		local.vis rendereffects "+fullbright"
 		local.trig.rvis = local.vis
 	}
-	local.glow = spawn script_model
+	local.gok = waitthread coop_reward_glow_ok local.pos
+	local.glow = NULL
+	local.trig.rglow = NULL		// read as an entity by coop_reward_take / coop_reward_keepalive: never left NIL
+	if( local.gok == 1 ){ local.glow = spawn script_model }
 	if( local.glow != NULL ){
 		local.glow model "models/fx/dummy.tik"
-		local.glow.origin = local.pos + (0 0 8)
+		local.glow.origin = local.pos + (0 0 12)
 		local.glow light local.gcol
-		local.glow lightRadius 150
+		local.glow lightRadius local.grad
 		local.glow lightOn
 		local.glow notsolid
 		local.trig.rglow = local.glow
 		if( local.kind == "smoke" ){ level.coop_smoke_beacon = local.glow } else { level.coop_binoc_beacon = local.glow }
 	}
 	level.coop_rewardTrig[local.kind] = local.trig
-	println( "^~^~^ REWARD_SPAWN kind=" + local.kind + " pos=" + local.pos + " fb=" + local.fb )
+	println( "^~^~^ REWARD_SPAWN kind=" + local.kind + " pos=" + local.pos + " fb=" + local.fb + " glow=" + local.gok )
 	thread coop_reward_redrop_wait local.kind local.trig
 	thread coop_reward_keepalive local.trig local.fb local.model
+	if( local.kind == "binoc" ){ thread coop_reward_prompt local.kind local.trig }
+}end
+
+
+//[bug-11375] May a reward drop light a glow here? Not on Their Dying Breath within 300u of a scene or pose point, nor within
+//200u of a gun crew's spot: the renderer lights a whole model by every dynamic light near it, so a pickup glow there lights
+//the original's people (maps/coop_ea_1_11.scr ea_pickup_glow, the same rules). The arrays exist on that map only.
+coop_reward_glow_ok local.o:{
+	if( level.ea_ps_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_ps_n; local.k++ ){
+			if( level.ea_ps_pos[local.k] != NIL && vector_length( level.ea_ps_pos[local.k] - local.o ) < 300 ){
+				println( "^~^~^ REWARD_GLOW none at " + local.o + ": pose point " + level.ea_ps_name[local.k] + " by it" )
+				end 0
+			}
+		}
+	}
+	if( level.ea_sc_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_sc_n; local.k++ ){
+			if( level.ea_sc_pos[local.k] != NIL && vector_length( level.ea_sc_pos[local.k] - local.o ) < 300 ){
+				println( "^~^~^ REWARD_GLOW none at " + local.o + ": scene point " + level.ea_sc_name[local.k] + " by it" )
+				end 0
+			}
+		}
+	}
+	if( level.ea_mgGun != NIL && level.ea_mg_n != NIL ){
+		for( local.k = 1; local.k <= level.ea_mg_n; local.k++ ){
+			local.gn = level.ea_mgGun[local.k]
+			if( local.gn == NIL || local.gn == NULL ){ continue }
+			if( local.gn.ea_spot == NIL ){ continue }
+			if( vector_length ( local.gn.ea_spot - local.o ) < 200 ){
+				println( "^~^~^ REWARD_GLOW none at " + local.o + ": mg " + local.k + "'s crew stands by it" )
+				end 0
+			}
+		}
+	}
+}end 1
+
+
+//[bug-11375] The action prompt for a dropped reward (actprompt.scr, the icon + bound key every pickup uses): the binoc icon
+//comes up for a living, up player within 128u of it (72u of height), and goes when he leaves, dies or someone takes them.
+//USE within 72u takes them too (the officer's drop used to be press-USE; walking over them still works). Nobody can take a
+//second pair while one is held (coop_reward_redrop_wait's rule), so then no prompt shows.
+coop_reward_prompt local.kind local.trig:{
+	local.own = "reward_" + local.kind
+	local.spec = local.kind
+	while( local.trig != NULL ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			local.near = 0
+			local.d = 9999
+			if( local.trig != NULL && isAlive local.p && local.p.flags["coop_isActive"] == 1 && local.p.flags["coop_dbno_active"] != 1 && level.coop_binoc_given != 1 ){
+				local.dv = local.p.origin - local.trig.origin
+				local.dz = local.dv[2]
+				local.dv[2] = 0
+				local.d = vector_length( local.dv )
+				if( local.d < 128 && local.dz < 72 && local.dz > ( 0 - 72 ) ){ local.near = 1 }
+			}
+			if( local.near == 1 ){
+				if( local.p.flags["coop_rwPrompt"] != 1 ){
+					local.p.flags["coop_rwPrompt"] = 1
+					waitthread coop_mod/actprompt.scr::show local.p local.own local.spec
+				}
+				if( local.d < 72 && local.p.useheld == 1 ){
+					println( "^~^~^ REWARD_USE kind=" + local.kind + " by=" + local.p.netname )
+					waitthread coop_reward_take local.kind local.trig local.p
+				}
+			} else if( local.p.flags["coop_rwPrompt"] == 1 ){
+				local.p.flags["coop_rwPrompt"] = NIL
+				waitthread coop_mod/actprompt.scr::hide local.p local.own
+			}
+		}
+		wait 0.2
+	}
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.flags["coop_rwPrompt"] == 1 ){
+			local.p.flags["coop_rwPrompt"] = NIL
+			waitthread coop_mod/actprompt.scr::hide local.p local.own
+		}
+	}
 }end
 
 
@@ -5496,6 +5596,15 @@ coop_reward_redrop_wait local.kind local.trig:{
 		}
 	}
 	if( local.trig == NULL || local.player == NULL ){ end }
+	waitthread coop_reward_take local.kind local.trig local.player
+}end
+
+
+//[bug-11375] Hands a dropped reward to a player: the walk-over (coop_reward_redrop_wait) and USE at the prompt
+//(coop_reward_prompt) both come here, and the first one takes it (rtaken), so it can never be given twice.
+coop_reward_take local.kind local.trig local.player:{
+	if( local.trig == NULL || local.player == NULL ){ end }
+	if( local.trig.rtaken == 1 ){ end }
 	local.vis = local.trig.rvis
 	local.glow = local.trig.rglow
 	if( local.kind == "smoke" ){
@@ -5503,6 +5612,7 @@ coop_reward_redrop_wait local.kind local.trig:{
 	} else {
 		if( level.coop_binoc_given == 1 ){ end }	// someone already holds the binoculars: this is a duplicate
 	}
+	local.trig.rtaken = 1
 	local.trig remove
 	if( local.vis != NULL ){ local.vis delete }
 	if( local.glow != NULL ){ local.glow delete }
@@ -5555,7 +5665,7 @@ coop_reward_keepalive local.trig local.fb local.model:{
 			local.trig.origin = local.n
 			local.vis.origin = local.n
 			local.g = local.trig.rglow
-			if( local.g != NULL ){ local.g.origin = local.n + (0 0 8) }
+			if( local.g != NULL ){ local.g.origin = local.n + (0 0 12) }
 			println( "^~^~^ REWARD_RELOCATE kind=" + local.model + " from=" + local.p + " to=" + local.n )
 		}
 	}
@@ -5566,6 +5676,53 @@ coop_binoc_spawn_pickup local.pos:{
 	local.sp = exec coop_mod/officer.scr::coop_reward_validate local.pos
 	if( local.sp == NIL ){ local.sp = local.pos }
 	thread coop_reward_spawn_drop "binoc" local.sp local.sp
+}end
+
+//[bug-11375 dev] coop_st_officer_mode binocdrop: kill the map's officer (or, with none spawned in 40 s - a headless server
+//has no player to start him - run his death drops at his anchor), then report where the binoculars landed: the ground under
+//the pickup (a 48u trace down must hit, not start in solid), the glow and the prompt thread. Markers: ^~^~^ OFFDROPTEST
+coop_offdrop_selftest:{
+	if( level.coop_offDropTestRan == 1 ){ end }
+	level.coop_offDropTestRan = 1
+	waitthread coop_mod/main.scr::waitForMainScript
+	local.t = 0
+	while( ( level.coop_officer == NIL || level.coop_officer == NULL ) && local.t < 40 ){
+		wait 1
+		local.t++
+	}
+	//coop_officer_init waits for a player before it reads the map's officer config, so a headless boot reads it here
+	if( level.coop_officer_anchor == NIL ){ exec coop_mod/officer_positions.scr::getAnchor }
+	if( level.coop_officer != NIL && level.coop_officer != NULL && ( isAlive level.coop_officer ) ){
+		println( "^~^~^ OFFDROPTEST killing the officer at " + level.coop_officer.origin )
+		level.coop_officer damage $world 99999 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+	} else if( level.coop_officer_anchor != NIL ){
+		println( "^~^~^ OFFDROPTEST no officer after " + local.t + " s: death drops at the anchor " + level.coop_officer_anchor )
+		thread coop_officer_death_drops level.coop_officer_anchor
+	} else {
+		println( "^~^~^ OFFDROPTEST FAIL no officer and no anchor on " + level.coop_mapname )
+		end
+	}
+	wait 4
+	local.tr = level.coop_rewardTrig["binoc"]
+	if( local.tr == NIL || local.tr == NULL ){
+		println( "^~^~^ OFFDROPTEST FAIL no binoc pickup on " + level.coop_mapname )
+		end
+	}
+	local.p = local.tr.origin
+	local.from = local.p
+	local.from[2] = local.from[2] + 6
+	local.to = local.p
+	local.to[2] = local.to[2] - 48
+	local.g = traced ( local.from ) ( local.to ) 0 ( 0 0 0 ) ( 0 0 0 ) 1
+	local.ge = local.g["endpos"]
+	local.gap = local.p[2] - local.ge[2]
+	local.ok = 1
+	if( local.g["startSolid"] == 1 || local.g["allSolid"] == 1 || local.g["fraction"] >= 1.0 ){ local.ok = 0 }
+	local.gl = 0
+	if( local.tr.rglow != NIL && local.tr.rglow != NULL ){ local.gl = 1 }
+	local.vs = 0
+	if( local.tr.rvis != NIL && local.tr.rvis != NULL ){ local.vs = 1 }
+	println( "^~^~^ OFFDROPTEST binoc map=" + level.coop_mapname + " pos=" + local.p + " ground=" + local.ge + " above=" + local.gap + " grounded=" + local.ok + " glow=" + local.gl + " vis=" + local.vs )
 }end
 
 // [bug-4005] The signal smoke has been THROWN: it is spent for that player, for good. Called by paradrop.scr::smokeDropZone.
