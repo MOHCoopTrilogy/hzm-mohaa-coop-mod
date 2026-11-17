@@ -16,8 +16,15 @@
 // cleared (everyone follows his new owner). A squadmate who turns up later goes to the player with the fewest.
 // A man follows HIS OWNER (parasquad.scr brain, per member; the squad anchor while the owner is dead).
 //
-// COMMANDS (cgame cg_coopsquad.c, one key: N by default, hold = send, tap = recall; the Tab wheel's Squad slice
-// for the pad). Both reach here on the name bus: " ,sqs" / " ,sqr" (player.scr bus 54).
+// COMMANDS (user 2026-11-16 redesign; cgame cg_coopsquad.c, the +coopsquad key and the Tab / Y wheel's Squad slice):
+//   TAP     follow <-> hold. HOLD HERE: each man takes the nearest cover round where he stands (against the known
+//           enemy, else the way his player looks) and fights from it.
+//   HOLD    a placement marker on the ground (cgame: snaps to cover, refuses water / the void / too far / a wall);
+//   RELEASE the squad moves there, spreads into cover round it, and holds (the state turns HOLDING on arrival).
+// Orders come as USERINFO keys sq_n (sequence) / sq_v (verb t|m + cover 0|1) / sq_x sq_y sq_z (input, 5 a second).
+// The old name-bus tokens " ,sqs" / " ,sqr" (player.scr bus 54) still work: send to the aim / recall.
+// HUD: coop_hudSquad "<live men><f|h|m>" (following / holding / moving), "-" = no squad: the state icon in the item
+// row above the health (with the squad key under it) and on the wheel's Squad slice.
 //   SEND    a trace down the player's aim finds the point; his squadmates spread across it, each takes the best
 //           cover near his place against the known enemy (else against the way the player is looking)
 //           (parasquad.scr::coverNear), runs there (sendMove: pathed, else straight) and HOLDS: his post (the tether) sits
@@ -53,6 +60,7 @@ run:{
 	println( "^~^~^ SQCMD run" )
 	level.coop_sqLogT = 0
 	thread guard
+	thread input
 	if( getcvar( "coop_dev" ) == "1" && getcvar( "coop_sqFireTest" ) == "1" ){ thread devAuto }
 	while( 1 ){
 		wait 1
@@ -134,6 +142,11 @@ roster:{
 		}
 		level.coop_sqPos[local.i] = local.a.origin
 		if( level.coop_sqGod == 1 && local.a.coop_sqNoGod != 1 ){ local.a nodamage }
+		if( level.coop_sqGod == 2 && local.a.coop_sqNoGod != 1 && local.a.coop_allyDown != 1 ){
+			local.base = 0
+			if( local.a.flags["ea_psqOff"] != NIL ){ local.base = local.a.flags["ea_psqOff"] }
+			if( local.a.health < ( local.base + 1000 ) ){ local.a.health = local.base + 2000 }
+		}
 		waitthread unstick local.a	// dev: coop_sqGod 1 (tests on a live mission)
 		if( local.a.coop_allyDown == 1 ){ level.coop_sqSt[local.i] = 2 } else { level.coop_sqSt[local.i] = 1 }
 	}
@@ -238,13 +251,13 @@ ownerYaw local.o:{
 //=========================================================================
 // SEND: where the player aims
 //=========================================================================
-send local.p:{
+send local.p local.at local.cov:{
 	local.n = 0
 	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
 		if( level.coop_sqSt[local.i] != 1 ){ continue }
 		if( level.coop_sqOwn[local.i] != local.p ){ continue }
 		local.a = level.coop_sqE[local.i]
-		if( local.a.coop_psqMounted == 1 ){ continue }	// the .30 cal stays on its gun
+		if( waitthread onGun local.a ){ continue }	// a gunner stays on his gun
 		local.n++
 		local.m[local.n] = local.a
 	}
@@ -254,15 +267,21 @@ send local.p:{
 	}
 	local.eye = local.p.origin + ( 0 0 54 )
 	local.fw = angles_toforward local.p.viewangles
-	local.tr = traced local.eye ( local.eye + ( vector_scale local.fw 4000 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
-	local.hit = local.tr["endpos"]
-	if( local.tr["fraction"] >= 1.0 ){ local.hit = local.eye + ( vector_scale local.fw 1500 ) }
-	// off the wall it hit and down to the floor; nothing there, then nearer the player
 	local.g = NIL
-	for( local.b = 24; local.b <= 600; local.b = local.b + 96 ){
-		local.c = local.hit - ( vector_scale local.fw local.b )
-		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( 0 0 48 ) )
-		if( local.g != NIL ){ break }
+	if( local.at != NIL ){
+		// the placement marker's point (the client checked range, water, footing and cover): the floor under it
+		local.hit = local.at
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.at + ( 0 0 48 ) )
+	} else {
+		local.tr = traced local.eye ( local.eye + ( vector_scale local.fw 4000 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		local.hit = local.tr["endpos"]
+		if( local.tr["fraction"] >= 1.0 ){ local.hit = local.eye + ( vector_scale local.fw 1500 ) }
+		// off the wall it hit and down to the floor; nothing there, then nearer the player
+		for( local.b = 24; local.b <= 600; local.b = local.b + 96 ){
+			local.c = local.hit - ( vector_scale local.fw local.b )
+			local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( 0 0 48 ) )
+			if( local.g != NIL ){ break }
+		}
 	}
 	if( local.g == NIL ){
 		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Can't send the squad there"
@@ -300,8 +319,13 @@ send local.p:{
 		}
 		local.lim = waitthread coop_mod/parasquad.scr::flatDist local.bg local.thrEye
 		local.lim = local.lim - 96
-		local.spot = waitthread coop_mod/parasquad.scr::coverNear local.bg local.thrEye local.a 160 local.lim
+		local.spot = NIL
 		local.cv = 1
+		if( local.j == 1 && local.cov == 1 ){
+			local.spot = local.g	// the marker snapped to cover: the first man takes exactly that spot
+		} else {
+			local.spot = waitthread coop_mod/parasquad.scr::coverNear local.bg local.thrEye local.a 160 local.lim
+		}
 		if( local.spot == NIL ){ local.spot = local.bg; local.cv = 0 }
 		local.a.coop_sqHold = local.spot
 		local.a.coop_sqTries = 0
@@ -327,7 +351,8 @@ send local.p:{
 sendMove local.a local.spot:{
 	if( local.a == NIL || local.a == NULL ){ end }
 	if( !( isalive local.a ) ){ end }
-	if( local.a.coop_psqBusy == 1 || local.a.coop_psqMounted == 1 ){ end }	// upkeep tries again
+	if( local.a.coop_psqBusy == 1 ){ end }	// upkeep tries again
+	if( waitthread onGun local.a ){ end }
 	local.a.coop_sqMoving = 1
 	local.a.coop_sqAbort = 0
 	local.a.coop_psqBusy = 1
@@ -603,6 +628,11 @@ publish:{
 			local.p.flags["coop_sqStarsS"] = local.s
 			local.p stufftext ( "set coop_sqStars " + local.s )
 		}
+		local.hs = waitthread squadState local.p
+		if( local.force == 1 || local.p.flags["coop_sqHudS"] != local.hs ){
+			local.p.flags["coop_sqHudS"] = local.hs
+			local.p stufftext ( "set coop_hudSquad " + local.hs )
+		}
 		local.mk = "none"
 		if( local.held == 0 ){ local.p.flags["coop_sqMark"] = NIL }
 		local.g = local.p.flags["coop_sqMark"]
@@ -657,7 +687,8 @@ hitWatch local.a:{
 		if( local.a == NULL ){ end }
 		local.a.coop_sqHitT = level.time
 		if( level.coop_sqGod == 2 && local.a.coop_allyDown != 1 && ( isalive local.a ) ){
-			if( local.a.flags["ea_psqOff"] != NIL ){ local.a.health = local.a.flags["ea_psqOff"] + 100 } else { local.a.health = 100 }
+			// a deep buffer: a burst between the hit and this line must not cross the down threshold (EA: health <= off)
+			if( local.a.flags["ea_psqOff"] != NIL ){ local.a.health = local.a.flags["ea_psqOff"] + 2000 } else { local.a.health = 2000 }
 		}
 	}
 }end
@@ -667,6 +698,7 @@ hitWatch local.a:{
 // think and only ever goes 'curious' when shot), his AI flag off, or the downed no-target bias
 unstick local.a:{
 	if( local.a.coop_allyDown == 1 || local.a.coop_psqBusy == 1 ){ end }
+	if( waitthread onGun local.a ){ end }
 	if( getcvar( "coop_sqFix" ) == "0" ){ end }
 	local.ti = local.a.type_idle
 	if( local.ti == "anim" ){
@@ -692,6 +724,25 @@ guard:{
 		if( getcvar( "coop_sqFireLog" ) == "1" ){ local.log = 1 }
 		local.fix = 1
 		if( getcvar( "coop_sqFix" ) == "0" ){ local.fix = 0 }
+		// hits, by the health drop since the last look (an actor's `waittill damage` never woke hitWatch in the
+		// 2026-11-16 proof run: health fell and no hit was stamped)
+		for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+			if( level.coop_sqSt[local.i] == 0 ){ continue }
+			local.a = level.coop_sqE[local.i]
+			if( local.a == NULL ){ continue }
+			if( !( isalive local.a ) ){ continue }
+			local.h = local.a.health
+			if( local.a.coop_sqHp != NIL && local.h < ( local.a.coop_sqHp - 0.5 ) ){
+				local.a.coop_sqHitT = level.time
+				if( level.coop_sqGod == 2 && local.a.coop_allyDown != 1 ){
+					local.base = 0
+					if( local.a.flags["ea_psqOff"] != NIL ){ local.base = local.a.flags["ea_psqOff"] }
+					local.a.health = local.base + 2000
+					local.h = local.a.health
+				}
+			}
+			local.a.coop_sqHp = local.h
+		}
 		if( local.log == 1 && level.coop_sqDevDown != NIL && level.coop_sqDevDown != NULL ){
 			local.dd = level.coop_sqDevDown
 			if( isalive local.dd ){
@@ -729,7 +780,7 @@ guard:{
 				if( local.log == 1 ){
 					local.th = local.a.thinkstate
 					local.ti = local.a.type_idle
-					println( "^~^~^ SQOPEN ent " + local.a.entnum + " t=" + level.time + " think " + local.th + " idle " + local.ti + " busy " + local.a.coop_psqBusy + " moving " + local.a.coop_sqMoving )
+					println( "^~^~^ SQOPEN ent " + local.a.entnum + " t=" + level.time + " think " + local.th + " idle " + local.ti )
 				}
 			}
 			if( local.fix == 0 || local.c != 0 ){ continue }
@@ -760,7 +811,8 @@ guard:{
 // hit in the open: off any move, into the nearest cover he can fight from, else low where he is - and fighting
 underFire local.a local.eye:{
 	if( local.a == NULL ){ end }
-	if( local.a.coop_allyDown == 1 || local.a.coop_psqMounted == 1 ){ end }
+	if( local.a.coop_allyDown == 1 ){ end }
+	if( waitthread onGun local.a ){ end }
 	if( local.a.coop_sqMoving == 1 ){
 		local.a.coop_sqAbort = 1
 		local.t = 0
@@ -805,10 +857,13 @@ devFire local.p:{
 	local.yaw = local.p.viewangles[1]
 	local.fw = angles_toforward ( 0 local.yaw 0 )
 	local.rt = angles_toforward ( 0 ( local.yaw - 90 ) 0 )
-	for( local.k = 0; local.k < 3; local.k++ ){
-		local.off = ( local.k - 1 ) * 160
-		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.p.origin + ( vector_scale local.fw 700 ) + ( vector_scale local.rt local.off ) + ( 0 0 64 ) )
+	local.n = 0
+	for( local.k = 0; local.k < 9 && local.n < 3; local.k++ ){
+		local.off = ( ( local.k % 3 ) - 1 ) * 160
+		local.dd = 520 + ( int( local.k / 3 ) * 120 )
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.p.origin + ( vector_scale local.fw local.dd ) + ( vector_scale local.rt local.off ) + ( 0 0 64 ) )
 		if( local.g == NIL ){ continue }
+		local.n++
 		local.e = spawn local.m
 		local.e.origin = local.g
 		local.e.angles = ( 0 ( local.yaw + 180 ) 0 )
@@ -920,3 +975,129 @@ devAuto:{
 	println( "^~^~^ SQPHASE moved end t=" + level.time )
 	println( "^~^~^ SQPHASE done" )
 }end
+
+//=========================================================================
+// ORDERS from the client (userinfo sq_n / sq_v / sq_x / sq_y / sq_z, cgame cg_coopsquad.c CG_SquadOrder)
+//=========================================================================
+input:{
+	while( 1 ){
+		wait 0.2
+		for( local.j = 1; local.j <= $player.size; local.j++ ){
+			local.p = $player[local.j]
+			if( local.p == NULL ){ continue }
+			local.n = info_valueforkey local.p.userinfo "sq_n"
+			if( local.n == NIL || local.n == "" ){ continue }
+			if( local.p.flags["coop_sqSeq"] == local.n ){ continue }
+			if( local.p.flags["coop_sqSeq"] == NIL ){
+				// the first value seen this map is a baseline, never run: the cgame sets sq_n 0 on every map load, so an
+				// order carried over in the userinfo from the last map cannot fire again here
+				local.p.flags["coop_sqSeq"] = local.n
+				continue
+			}
+			local.p.flags["coop_sqSeq"] = local.n
+			if( getcvar( "coop_squadCmd" ) == "0" ){ continue }
+			if( local.p.dmteam == "spectator" ){ continue }
+			if( !( isalive local.p ) ){ continue }
+			local.v = info_valueforkey local.p.userinfo "sq_v"
+			if( local.v == NIL || local.v == "" ){ continue }
+			local.verb = local.v[0]
+			if( local.verb == "t" ){ thread toggle local.p; continue }
+			if( local.verb == "m" ){
+				local.x = float( info_valueforkey local.p.userinfo "sq_x" )
+				local.y = float( info_valueforkey local.p.userinfo "sq_y" )
+				local.z = float( info_valueforkey local.p.userinfo "sq_z" )
+				local.cov = 0
+				if( local.v.size > 1 ){
+					if( local.v[1] == "1" ){ local.cov = 1 }
+				}
+				println( "^~^~^ SQCMD move order p=" + local.p.entnum + " to ( " + local.x + " " + local.y + " " + local.z + " ) cover " + local.cov )
+				thread send local.p ( local.x local.y local.z ) local.cov
+			}
+		}
+	}
+}end
+
+// this player's squad state: m = a man is on his way somewhere, h = a man holds a place, f = all follow, "" = no squad
+squadState local.p:{
+	local.r = ""
+	local.n = 0
+	local.mv = 0
+	local.hd = 0
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] == 0 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		local.n++
+		if( local.a.coop_sqHold == NIL ){ continue }
+		if( local.a.coop_sqMoving == 1 ){ local.mv = 1 } else { local.hd = 1 }
+	}
+	if( local.n == 0 ){ end "-" }
+	local.c = "f"
+	if( local.hd == 1 ){ local.c = "h" }
+	if( local.mv == 1 ){ local.c = "m" }
+	local.r = "" + local.n + local.c
+}end local.r
+
+// TAP: holding or on the way somewhere -> follow me; following -> hold here
+toggle local.p:{
+	local.st = waitthread squadState local.p
+	if( local.st == "-" ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "You have no squad to command"
+		end
+	}
+	local.c = local.st[( local.st.size - 1 )]
+	if( local.c == "f" ){
+		waitthread holdHere local.p
+	} else {
+		waitthread recall local.p
+	}
+}end
+
+// HOLD HERE: each man into the nearest cover round where he stands (against the known enemy, else the way his player
+// looks), and he fights from it
+holdHere local.p:{
+	local.n = 0
+	local.fw = angles_toforward ( 0 local.p.viewangles[1] 0 )
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] != 1 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		if( waitthread onGun local.a ){ continue }
+		local.eye = NIL
+		local.e = local.a.enemy
+		if( local.e != NIL && local.e != NULL ){
+			if( isalive local.e ){ local.eye = local.e.origin + ( 0 0 56 ) }
+		}
+		if( local.eye == NIL ){ local.eye = local.a.origin + ( vector_scale local.fw 700 ) + ( 0 0 56 ) }
+		local.lim = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.eye
+		local.lim = local.lim - 96
+		local.spot = waitthread coop_mod/parasquad.scr::coverNear local.a.origin local.eye local.a 160 local.lim
+		if( local.spot == NIL ){ local.spot = local.a.origin }
+		local.a.coop_sqHold = local.spot
+		local.a.coop_sqTries = 0
+		local.a.coop_sqBusyT = 0
+		local.n++
+		if( vector_length( local.spot - local.a.origin ) > 48 ){
+			thread sendMove local.a local.spot
+		} else if( local.a.coop_psqBusy != 1 ){
+			waitthread coop_mod/parasquad.scr::post local.a local.spot 160
+			local.a.coop_paraCrouch = 65
+		}
+		println( "^~^~^ SQCMD holdhere ent " + local.a.entnum + " at " + local.spot )
+	}
+	local.p.flags["coop_sqMark"] = NIL
+	println( "^~^~^ SQCMD hold here p=" + local.p.entnum + " n=" + local.n )
+	if( local.n > 0 ){ waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squad holding - taking cover here" }
+}end
+
+// a man on a gun is never moved, re-thought or ordered by this file: the paratroopers' .30 cal (parasquad.scr
+// coop_psqMounted), a Dying Breath MG / MMG man (maps/coop_ea_1_11.scr flags ea_mg / ea_mmg, .turret while seated), or
+// any actor whose idle think is the machine-gunner one (resetting it would pull him off the gun)
+onGun local.a:{
+	if( local.a == NIL || local.a == NULL ){ end 0 }
+	if( local.a.coop_psqMounted == 1 ){ end 1 }
+	if( local.a.flags["ea_mg"] == 1 || local.a.flags["ea_mmg"] == 1 ){ end 1 }
+	if( local.a.turret != NIL && local.a.turret != NULL ){ end 1 }
+	local.ti = local.a.type_idle
+	if( local.ti == "machinegunner" ){ end 1 }
+}end 0
