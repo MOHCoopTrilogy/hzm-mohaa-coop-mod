@@ -19,9 +19,20 @@ main:{
 	level.coop_aaMap = 1
 	waitthread maps/coop_ea_1_11_data.scr::init		//converter output, single frame, no waits
 	waitthread ea_place_fixes
-	//[eapolish] no coop officer waves: the original's own counter-attacks run here, and the officer system's
-	//objective completed the map when the self-test killed an officer (the map restarted mid-mission)
-	level.coop_noOfficerWaves = 1
+	//[user 2026-11-16, approved deviation, FIDELITY C30] the coop officer is ON here (eapolish had him off): "officer should
+	//spawn after you get down into the cellar to the partisans. Have his reinforcements come from beyond the bridge and
+	//push in to cover the officer". His spot is the user's viewpos (-3034 -3697 -274, yaw 81) and his waves' zone is past
+	//the bridge (coop_mod/officer_positions.scr coop_ea_1_11); officer.scr holds him (coop_officer_hold) until ea_officer_gate
+	//sees a player in the cellar and nobody sees his spot; his waves push to positions around him (coop_waveGuardOfficer)
+	//rather than hunting players; the allied AI ignore him (ea_officer_ignore). coop_eaOfficer 0 = off (the original)
+	if( getcvar "coop_eaOfficer" == "0" ){
+		level.coop_noOfficerWaves = 1
+	}else{
+		level.coop_officer_hold = 1
+		level.coop_waveGuardOfficer = 1
+		thread ea_officer_gate
+		thread ea_officer_ignore
+	}
 	//[user 2026-11-12] only the original's own barks: the mod's stock pools and the engine's native barks stay silent
 	level.coop_discBarksOnly = 1
 	//[sweep 2026-11-13, SWEEP_ea_1_11.md] nothing the original does not have: no mod enemy replicas at 2+ players (their
@@ -95,6 +106,7 @@ main:{
 	thread ea_sounddefs
 	thread ea_player_squad
 	thread ea_counter_hud		//[user 2026-11-16] the church defence's enemies-remaining readout
+	if( getcvar "coop_eaChurchPush" != "0" ){ level.coop_churchPush = 1 }		//[user 2026-11-16] officer.scr wave hunt: the church door / window rule (ea_church_step)
 	thread ea_tower_sniper		//[user 2026-11-16] a German sniper in the church tower over the ammo dump
 	if( getcvar "coop_dev" == "1" ){ thread ea_mg_census }		//[2026-11-16] dev: every MG nest's crew state on change (EAMGCENSUS)
 	thread coop_mod/barricade.scr::bar_init		//[user 2026-11-16] board up the church: plank piles (cellar + aisles), 7 window slots, secondary objective "Board up the Church (n/7)" (barricade agent)
@@ -2078,6 +2090,7 @@ ea_say local.cue local.src:{
 				if( level.ea_jaw[local.a] != NIL && ( waitthread ea_own_model local.src ) == 1 ){
 					local.src say level.ea_jaw[local.a]
 					local.jaw = 1
+					local.jh0 = local.src.health
 					println( "^~^~^ EAJAW " + level.ea_jaw[local.a] + " on " + local.src.entnum )
 				}
 			}
@@ -2093,12 +2106,12 @@ ea_say local.cue local.src:{
 		if( local.w > 0 ){
 			wait local.w
 			//the jaw clip loops (a one-shot was dropped after ~1.5 s): it stops with the line
-			if( local.jaw == 1 ){ waitthread ea_jaw_stop local.src }
+			if( local.jaw == 1 ){ waitthread ea_jaw_stop local.src local.jh0 }
 			end
 		}
 	}
 	wait 2
-	if( local.jaw == 1 ){ waitthread ea_jaw_stop local.src }
+	if( local.jaw == 1 ){ waitthread ea_jaw_stop local.src local.jh0 }
 }end
 
 //[user 2026-11-16] the officer waits until a player is down in the partisans' cellar (the meeting-house basement round
@@ -2159,9 +2172,14 @@ ea_officer_ignore:{
 }end
 
 //a `say` with no anim stops the say slot (Actor::EventSayAnim, no arguments)
-ea_jaw_stop local.src:{
+ea_jaw_stop local.src local.h0:{
 	if( local.src == NIL || local.src == NULL ){ end }
 	if( !( isalive local.src ) ){ end }
+	//`say` with no argument only works while the say slot is still playing (Actor::EventSayAnim: m_bLevelSayAnim), else
+	//"bad number of arguments" (discbot v194, 2026-11-16). Pain ends the say slot itself: a speaker hurt during the line,
+	//or in pain now, has nothing left to stop
+	if( local.h0 != NIL && local.src.health < local.h0 ){ end }
+	if( local.src.thinkstate == "pain" || local.src.thinkstate == "killed" ){ end }
 	local.src say
 }end
 
@@ -3136,6 +3154,10 @@ ea_actor_goal local.i:{
 	//squads hold their first objective at the churchyard gate (the original sends them into the church only after kills,
 	//JA_Counter_Reinforcements_Killed01); here they press on into the church at the defenders. coop_eaCounterPush 0 = hold
 	if( getcvar "coop_eaCounterPush" != "0" && ( local.sq == "SQ01_GermanCounterattck" || local.sq == "SQ02_GermanCounterAttack" ) ){ self thread ea_counter_push local.best }
+	//[user 2026-11-16] the graveyard groups press into the church too when a defender holds it (coop_eaChurchPush 0 = off)
+	if( getcvar "coop_eaChurchPush" != "0" && level.ea_sp_team[self.flags["ea_sp"]] == "axis" ){
+		if( ( waitthread coop_mod/main.scr::containsText local.sq "_Graveyard" 0 ) == 1 ){ self thread ea_church_watch }
+	}
 }end
 
 //[user 2026-11-16, approved deviation: "we need an enemies remaining counter on this part"] the church defence: from the
@@ -3292,31 +3314,122 @@ ea_counter_push local.k:{
 	}
 	if( self == NULL || !( isalive self ) ){ end }
 	self.flags["ea_goK"] = 0
+	//[bug-11331] the 512u default leash stopped pushers short; this one ranges over the whole churchyard
 	self.leash = 4096
+	self.fixedleash = 0
 	self.nosurprise = 1
 	local.ang = ( 0 0 0 )
 	local.ang[1] = ( randomint 6 ) * 60
 	local.off = angles_toforward local.ang
+	//the original's own church objective for this squad (SQ0x_GermanCounterAttack_02, on the nave floor)
+	local.in = NIL
+	for( local.j = 1; local.j <= level.ea_so_n; local.j++ ){
+		if( level.ea_so_sq[local.j] == level.ea_so_sq[local.k] && level.ea_so_num[local.j] == 2 ){ local.in = level.ea_so_pos[local.j] }
+	}
+	if( local.in != NIL ){ self.flags["ea_chIn"] = local.in }
 	local.logged = 0
 	while( self != NULL && ( isalive self ) ){
 		self forceactivate
 		local.p = waitthread ea_nearest_player self.origin
 		if( local.p != NULL ){
-			local.d = vector_length( self.origin - local.p.origin )
 			if( local.logged == 0 ){
 				local.logged = 1
-				println( "^~^~^ EACOUNTERPUSH " + self.entnum + " pushes from " + self.origin + " (" + int( local.d ) + "u from the nearest player)" )
+				println( "^~^~^ EACOUNTERPUSH " + self.entnum + " pushes from " + self.origin + " (" + int( vector_length( self.origin - local.p.origin ) ) + "u from the nearest player)" )
 			}
-			if( local.d > 450 || !( self cansee local.p ) ){
-				waitthread coop_mod/officer.scr::coop_push_toward self local.p local.off 200
-			}else{
-				self attackentity local.p
-				self favoriteenemy local.p
+			local.r = waitthread ea_church_step self local.p
+			if( local.r == 0 ){
+				if( vector_length( self.origin - local.p.origin ) > 450 || !( self cansee local.p ) ){
+					waitthread coop_mod/officer.scr::coop_push_toward self local.p local.off 200
+				}else{
+					self attackentity local.p
+					self favoriteenemy local.p
+				}
 			}
 		}
 		wait 1.5
 	}
 }end
+
+//[user 2026-11-16: "smart enough to try to get inside of the church through the doorway" / "I'm good with them pushing up
+//towards it and shooting through windows"] ONE step of the church rule for any pusher (the counter-attack, the graveyard
+//groups, the officer's reinforcements - officer.scr coop_wave_hunt calls it while level.coop_churchPush is 1). Returns 1
+//when it gave the man his move this tick, 0 when the caller's own push / fight should run.
+//Half the men (odd entity numbers) are DOOR men: with a defender inside the nave they walk to a point INSIDE it (their
+//squad's church objective, else the nave centre) so the engine's path takes a doorway, until within 250u of a defender.
+//The rest are WINDOW men: they fight from wherever they see a defender within 1200u (an open window is a firing point)
+//and go in by the doors only after 8 s without sight of anyone (boarded windows, a blind wall). Logs role, entry, contact
+ea_church_step local.a local.p:{
+	if( local.a == NULL || !( isalive local.a ) || local.p == NULL ){ end 0 }
+	if( local.a.flags["ea_mg"] == 1 || local.a.flags["ea_mgGo"] == 1 ){ end 0 }
+	//only men already near the church (2400u of the nave centre): the officer's waves past the bridge, 5-8000u off, were
+	//pulled across the map at a defender in the church (discbot v194) - they keep their own hunt / guard until they are close
+	if( vector_length( local.a.origin - ( 5136 -1988 -515 ) ) > 2400 ){ end 0 }
+	local.pin = waitthread ea_in_nave local.p.origin
+	local.sin = waitthread ea_in_nave local.a.origin
+	local.d = vector_length( local.a.origin - local.p.origin )
+	local.sees = 0
+	if( local.a cansee local.p ){ local.sees = 1 }
+	if( local.a.flags["ea_chRole"] == NIL ){
+		if( local.pin != 1 ){ end 0 }
+		local.a.flags["ea_chRole"] = "window"
+		if( local.a.entnum % 2 == 1 ){ local.a.flags["ea_chRole"] = "door" }
+		local.a.flags["ea_chT"] = level.time
+		local.a.flags["ea_chBlind"] = 0
+		local.a.leash = 4096
+		local.a.fixedleash = 0
+		println( "^~^~^ EACHURCH " + local.a.entnum + " (" + local.a.flags["ea_chRole"] + ") from " + local.a.origin + " (" + int( local.d ) + "u)" )
+	}
+	local.t = int( level.time - local.a.flags["ea_chT"] )
+	if( local.sin == 1 && local.a.flags["ea_chInLog"] != 1 ){
+		local.a.flags["ea_chInLog"] = 1
+		println( "^~^~^ EACHURCH " + local.a.entnum + " entered the church at " + local.a.origin + " +" + local.t + " s" )
+	}
+	if( local.sees == 1 && local.d < 800 && local.a.flags["ea_chContact"] != 1 ){
+		local.a.flags["ea_chContact"] = 1
+		println( "^~^~^ EACHURCH " + local.a.entnum + " contact at " + int( local.d ) + "u +" + local.t + " s (inside " + local.sin + ")" )
+	}
+	if( local.sees == 1 ){ local.a.flags["ea_chBlind"] = 0 }else{ local.a.flags["ea_chBlind"] = local.a.flags["ea_chBlind"] + 1.5 }
+	if( local.pin != 1 || local.sin == 1 ){ end 0 }
+	local.enter = 0
+	if( local.a.flags["ea_chRole"] == "door" && !( local.sees == 1 && local.d < 250 ) ){ local.enter = 1 }
+	if( local.a.flags["ea_chRole"] == "window" ){
+		if( local.sees == 1 && local.d < 1200 ){
+			local.a attackentity local.p
+			local.a favoriteenemy local.p
+			end 1
+		}
+		if( local.a.flags["ea_chBlind"] >= 8 ){ local.enter = 1 }
+	}
+	if( local.enter == 0 ){ end 0 }
+	local.in = local.a.flags["ea_chIn"]
+	if( local.in == NIL ){ local.in = ( 5137 -2218 -515 ) }
+	local.a.movedoneradius = 48
+	local.a runto local.in
+	local.a forceactivate
+}end 1
+
+//the graveyard groups: once a defender is in the nave, a living man of a *_Graveyard squad within 1600u of the church
+//(not on a gun, not posed) takes the church rule; his staged order is dropped while it holds him
+ea_church_watch:{
+	while( self != NULL && ( isalive self ) ){
+		wait 1.5
+		if( self == NULL || !( isalive self ) ){ end }
+		if( self.flags["ea_pose"] != NIL && self.flags["ea_pose"] > 0 ){ continue }
+		local.p = waitthread ea_nearest_player self.origin
+		if( local.p == NULL ){ continue }
+		if( ( waitthread ea_in_nave local.p.origin ) != 1 ){ continue }
+		if( vector_length( self.origin - ( 5136 -1988 -515 ) ) > 1600 ){ continue }
+		local.r = waitthread ea_church_step self local.p
+		if( local.r == 1 ){ self.flags["ea_goK"] = 0 }
+	}
+}end
+
+//1 inside the church nave (the barricade agent's nave box: x 4778..5494, y -2516..-1460, z -560..-330)
+ea_in_nave local.o:{
+	if( local.o[0] < 4778 || local.o[0] > 5494 ){ end 0 }
+	if( local.o[1] < -2516 || local.o[1] > -1460 ){ end 0 }
+	if( local.o[2] < -560 || local.o[2] > -330 ){ end 0 }
+}end 1
 
 //[final sweep 2026-11-15] Action_ChangeGPSBehavior (converter 0.7.32 level.ea_ga_sq): the original hands a squad from its
 //scripted path to its squad AI (gags OfficerGPS / OfficerGPS01: the Nemesis grunts and the officers jumping into the
@@ -3408,6 +3521,18 @@ ea_go_t local.k:{
 			end
 		}
 		self forceactivate
+		//[2026-11-16, discbot soft-lock] a man the engine cannot path from at all (Nemesis_SQ02, spawned in the pit under the
+		//church: "Path not found" from every goal, counter JA_Counter01_IsComm_Destroyed held at 2/3, the defence never
+		//came) is put on his goal after his 3 re-orders, once neither his spot nor the goal is in any player's view
+		if( local.re >= 3 && vector_length( self.origin - local.o ) <= 16 && self.flags["ea_goTp"] != local.k ){
+			if( ( waitthread ea_seen self.origin ) != 1 && ( waitthread ea_seen local.p ) != 1 ){
+				self.flags["ea_goTp"] = local.k
+				println( "^~^~^ EAGO " + self.entnum + " stuck at " + self.origin + ": put on his goal " + local.p )
+				self.origin = local.p + ( 0 0 8 )
+				self droptofloor
+				continue
+			}
+		}
 		if( vector_length( self.origin - local.o ) > 16 || self.thinkstate != "idle" || local.re >= 3 ){ continue }
 		local.re++
 		if( level.ea_dev == 1 ){ println( "^~^~^ EAGO " + self.entnum + " not moving at " + self.origin + " to " + local.p + " try " + local.re ) }
