@@ -342,6 +342,7 @@ bar_loop:{
 
 
 bar_player local.pl:{
+	if( local.pl.flags["coop_bar_holding"] == 1 ){ end }		//bar_hold owns him until the bar fills or he lets go
 	local.carry = local.pl.flags["coop_bar_plank"]
 	if( local.carry == NIL ){ local.carry = 0 }
 	local.alive = 1
@@ -395,10 +396,12 @@ bar_player local.pl:{
 	if( local.carry > 0 && local.slot > 0 ){
 		local.p = waitthread bar_slot_work local.slot
 		if( level.bar_pDone[local.slot][local.p] == 1 ){
-			waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Repair"
+			waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Hold_to_repair"
 		}else{
-			waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Board_up"
+			waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Hold_to_board_up"
 		}
+		//(the ":hold" spec - ring + the cgame's own "Hold" caption - goes up only once the hold starts: with it up front
+		//the caption could not say board up / repair)
 		local.act = 1
 	}else if( local.carry == 0 && local.pile > 0 ){
 		waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:cap=Take_plank"
@@ -428,11 +431,81 @@ bar_player local.pl:{
 		}
 		end
 	}
+	//[user 2026-11-16] "placing boards must be a HOLD on the Use key": the slot is claimed for the hold (a second player
+	//sees nothing to do there: level.bar_busy), released whatever way the hold ends
 	local.p = waitthread bar_slot_work local.slot
 	if( local.p < 1 ){ end }
-	local.pl.flags["coop_bar_plank"] = 0
-	waitthread coop_mod/actprompt.scr::hide local.pl "barricade"
-	thread bar_nail local.slot local.p local.pl
+	level.bar_busy[local.slot] = 1
+	local.pl.flags["coop_bar_holding"] = 1
+	thread bar_hold local.pl local.slot local.carry
+}end
+
+
+// the hold at a slot: the crosshair ring (actprompt.scr::hold, the mod's hold-progress channel, as the alarm switch and the
+// DBNO revive use it) fills over coop_barHoldSec (default 1.75 s) while hammer knocks sound from the window; full = the
+// boards go up, released / moved off / downed = cancelled, the plank stays in hand
+bar_hold local.pl local.i local.carry:{
+	local.sec = float( getcvar( "coop_barHoldSec" ) )
+	if( local.sec < 0.5 ){ local.sec = 1.75 }
+	local.p = waitthread bar_slot_work local.i
+	if( level.bar_pDone[local.i][local.p] == 1 ){
+		waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:hold:cap=Hold_to_repair"
+	}else{
+		waitthread coop_mod/actprompt.scr::show local.pl "barricade" "plank:hold:cap=Hold_to_board_up"
+	}
+	waitthread coop_mod/actprompt.scr::hold local.pl ( local.sec * 1000 )
+	// the knocks come from the window, so everyone near hears the work (an origin at the opening)
+	local.snd = spawn script_origin
+	local.snd.origin = level.bar_sMid[local.i] + ( ( level.bar_sUse[local.i] - level.bar_sMid[local.i] ) * 0.1 )
+	local.t0 = level.time
+	local.next = level.time
+	local.res = "done"
+	waitthread bar_log ( "hold start slot=" + local.i + " step=" + local.p + " by " + local.pl.netname )
+	while( ( level.time - local.t0 ) < local.sec ){
+		if( level.time >= local.next ){
+			local.snd playsound snd_bh_wood
+			local.next = level.time + 0.32
+		}
+		waitframe
+		if( local.pl == NULL ){ local.res = "gone"; break }
+		if( local.pl.flags["coop_isActive"] != 1 || local.pl.health <= 0 || local.pl.flags["coop_dbno_active"] == 1 ){ local.res = "down"; break }
+		//TRAPS T23: last_ucmd is not continuous - one frame without the button mid-hold is not a release. Released =
+		//no USE for 0.15 s straight.
+		if( local.pl.useheld != 1 ){
+			if( local.off0 == NIL ){ local.off0 = level.time }
+			if( level.time - local.off0 >= 0.15 ){ local.res = "released"; break }
+		}else{
+			local.off0 = NIL
+		}
+		local.d2 = level.bar_sUse[local.i] - local.pl.origin
+		local.d2[2] = 0
+		if( vector_length local.d2 > 100 ){ local.res = "moved"; break }
+	}
+	if( local.res == "done" ){
+		local.snd playsound door_wood_close_stop		//the last nail: a solid wooden thunk
+	}
+	thread bar_snd_free local.snd
+	level.bar_busy[local.i] = 0
+	if( local.pl == NULL ){
+		// left the game mid-hold: the plank goes back on its pile
+		if( local.carry > 0 ){ waitthread bar_pile_add local.carry }
+		end
+	}
+	waitthread coop_mod/actprompt.scr::holdend local.pl
+	waitthread bar_log ( "hold " + local.res + " slot=" + local.i + " by " + local.pl.netname )
+	if( local.res == "done" ){
+		local.pl.flags["coop_bar_plank"] = 0
+		waitthread coop_mod/actprompt.scr::hide local.pl "barricade"
+		thread bar_nail local.i local.p local.pl
+	}
+	local.pl.flags["coop_bar_latch"] = 1		//a new hold needs a new press
+	local.pl.flags["coop_bar_holding"] = 0
+}end
+
+
+bar_snd_free local.e:{
+	wait 2
+	if( local.e != NULL ){ local.e remove }
 }end
 
 
