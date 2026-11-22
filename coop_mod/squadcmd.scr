@@ -102,6 +102,8 @@ cmd local.p local.data:{
 //=========================================================================
 roster:{
 	level.coop_sqGod = 0
+	level.coop_sqCoverLog = 0
+	if( getcvar( "coop_sqCoverLog" ) == "1" ){ level.coop_sqCoverLog = 1 }
 	if( getcvar( "coop_dev" ) == "1" ){
 		if( getcvar( "coop_sqGod" ) == "1" ){ level.coop_sqGod = 1 }
 		if( getcvar( "coop_sqGod" ) == "2" ){ level.coop_sqGod = 2 }
@@ -302,6 +304,21 @@ send local.p local.at local.cov:{
 	}
 	if( local.thr == NIL ){ local.thr = local.g + ( vector_scale local.yfw 700 ) }
 	local.thrEye = local.thr + ( 0 0 56 )
+	// the man nearest the marker goes first (he takes the spot closest to it), the rest after him by their distance:
+	// fewer crossed paths than the roster order
+	for( local.j = 2; local.j <= local.n; local.j++ ){
+		local.x = local.m[local.j]
+		local.dx = vector_length( local.x.origin - local.g )
+		local.k = local.j - 1
+		while( local.k >= 1 ){
+			local.mk = local.m[local.k]
+			if( vector_length( local.mk.origin - local.g ) <= local.dx ){ break }
+			local.m[( local.k + 1 )] = local.mk
+			local.k--
+		}
+		local.m[( local.k + 1 )] = local.x
+	}
+	waitthread pickReset
 	for( local.j = 1; local.j <= local.n; local.j++ ){
 		local.a = local.m[local.j]
 		local.off = 0
@@ -318,18 +335,26 @@ send local.p local.at local.cov:{
 				if( local.dz < 90 ){ local.bg = local.q }
 			}
 		}
-		local.lim = waitthread coop_mod/parasquad.scr::flatDist local.bg local.thrEye
-		local.lim = local.lim - 96
 		local.spot = NIL
 		local.cv = 1
 		if( local.j == 1 && local.cov == 1 ){
 			local.spot = local.g	// the marker snapped to cover: the first man takes exactly that spot
+			waitthread pickTake local.a local.g
 		} else {
-			local.spot = waitthread coop_mod/parasquad.scr::coverNear local.bg local.thrEye local.a 160 local.lim
+			// [user 2026-11-22] the nearest valid cover to the MARKER (the place the player chose), free, not crossing a
+			// mate's path, reachable from where he stands
+			local.spot = waitthread coverPick local.a local.g local.thrEye 224 local.g 1 "move"
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.g local.thrEye 384 local.g 1 "move2" }
+			if( level.coop_sqCoverLog == 1 ){ waitthread pickCompare local.a local.g local.thrEye local.spot "move" local.g }
 		}
-		if( local.spot == NIL ){ local.spot = local.bg; local.cv = 0 }
+		if( local.spot == NIL ){
+			local.spot = local.bg
+			local.cv = 0
+			waitthread pickTake local.a local.bg
+		}
 		local.a.coop_sqHold = local.spot
 		local.a.coop_sqTries = 0
+		local.a.coop_sqBacks = 0
 		local.a.coop_sqBusyT = 0
 		thread sendMove local.a local.spot
 		println( "^~^~^ SQCMD order ent " + local.a.entnum + " to " + local.spot + " cover " + local.cv )
@@ -352,6 +377,7 @@ send local.p local.at local.cov:{
 sendMove local.a local.spot:{
 	if( local.a == NIL || local.a == NULL ){ end }
 	if( !( isalive local.a ) ){ end }
+	if( level.coop_sqCoverLog == 1 ){ thread moveWatch local.a local.spot }
 	if( local.a.coop_psqBusy == 1 ){ end }	// upkeep tries again
 	if( waitthread onGun local.a ){ end }
 	local.a.coop_sqMoving = 1
@@ -415,8 +441,7 @@ sendMove local.a local.spot:{
 	}
 	local.left = vector_length( local.a.origin - local.a.coop_sqHold )
 	if( local.left < 220 ){
-		waitthread coop_mod/parasquad.scr::post local.a local.a.coop_sqHold 192
-		local.a.coop_paraCrouch = 65
+		waitthread inCover local.a local.a.coop_sqHold
 	} else {
 		waitthread coop_mod/parasquad.scr::post local.a local.a.origin 240
 	}
@@ -475,6 +500,33 @@ leg local.a local.pos local.straight local.tmo:{
 		if( local.a == NULL ){ break }
 		if( !( isalive local.a ) ){ break }
 		if( local.a.coop_sqAbort == 1 ){ break }
+		// [user 2026-11-22 "they need to get to the cover BEFORE they engage"] the run is made with the enemy think off;
+		// only an enemy within 200u (self-defence) stops it: he fights until none is that close (6 s at most), then runs on
+		if( local.t >= 0.5 ){
+			local.near = waitthread coop_mod/parasquad.scr::enemiesNear local.a.origin 200
+			if( local.near > 0 ){
+				local.a.enableEnemy = 1
+				local.a forceactivate
+				local.a.coop_sqSelfDef = 1
+				if( level.coop_sqCoverLog == 1 ){ println( "^~^~^ SQMOVE ent " + local.a.entnum + " self-defence: " + local.near + " enemy within 200u" ) }
+				local.w = 0
+				while( local.w < 6 ){
+					wait 0.5
+					local.w = local.w + 0.5
+					if( local.a == NULL ){ break }
+					if( !( isalive local.a ) ){ break }
+					local.near = waitthread coop_mod/parasquad.scr::enemiesNear local.a.origin 200
+					if( local.near == 0 ){ break }
+				}
+				if( local.a == NULL ){ break }
+				if( !( isalive local.a ) ){ break }
+				local.a.coop_sqSelfDef = 0
+				local.a.enableEnemy = 0
+				if( local.straight == 1 && local.way != NIL && local.way != NULL ){ local.a runto local.way } else { local.a runto local.pos }
+				local.stall = 0
+				local.o0 = local.a.origin
+			}
+		}
 		local.d = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.pos
 		if( local.d < 56 ){ break }
 		if( vector_length( local.a.origin - local.o0 ) > 5 ){ local.stall = 0 } else { local.stall = local.stall + 0.25 }
@@ -580,6 +632,18 @@ upkeep:{
 		local.d = vector_length( local.a.origin - local.a.coop_sqHold )
 		local.hot = 0
 		if( local.a.coop_sqHitT != NIL && level.time - local.a.coop_sqHitT < 6 ){ local.hot = 1 }
+		// [user 2026-11-22 "use the cover while they fight"] off the spot (a grenade dodge, a shove): back into cover once
+		// the grenade is gone - unless an enemy is within 200u (he fights that one where he is)
+		if( local.d > 72 && local.d <= 260 && local.a.thinkstate != "grenade" && local.a.coop_sqBacking != 1 ){
+			if( local.a.coop_sqBacks == NIL ){ local.a.coop_sqBacks = 0 }
+			if( local.a.coop_sqBacks < 8 ){
+				local.near = waitthread coop_mod/parasquad.scr::enemiesNear local.a.origin 200
+				if( local.near == 0 ){
+					local.a.coop_sqBacks++
+					thread backToCover local.a
+				}
+			}
+		}
 		if( local.d > 260 && local.hot == 0 ){
 			if( local.a.coop_sqTries == NIL ){ local.a.coop_sqTries = 0 }
 			if( local.a.coop_sqTries < 3 ){
@@ -1123,6 +1187,7 @@ devAuto:{
 			local.a = level.coop_sqE[local.i]
 			local.a.coop_sqHold = local.to
 			local.a.coop_sqTries = 0
+		local.a.coop_sqBacks = 0
 			thread sendMove local.a local.to
 		}
 	}
@@ -1214,6 +1279,7 @@ toggle local.p:{
 holdHere local.p:{
 	local.n = 0
 	local.fw = angles_toforward ( 0 local.p.viewangles[1] 0 )
+	waitthread pickReset
 	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
 		if( level.coop_sqSt[local.i] != 1 ){ continue }
 		if( level.coop_sqOwn[local.i] != local.p ){ continue }
@@ -1225,19 +1291,22 @@ holdHere local.p:{
 			if( isalive local.e ){ local.eye = local.e.origin + ( 0 0 56 ) }
 		}
 		if( local.eye == NIL ){ local.eye = local.a.origin + ( vector_scale local.fw 700 ) + ( 0 0 56 ) }
-		local.lim = waitthread coop_mod/parasquad.scr::flatDist local.a.origin local.eye
-		local.lim = local.lim - 96
-		local.spot = waitthread coop_mod/parasquad.scr::coverNear local.a.origin local.eye local.a 160 local.lim
+		// [user 2026-11-22 "they don't do a great job of actually making the nearest cover a priority"] the NEAREST valid
+		// cover by path distance from where he stands (coverPick); the old broad score is logged beside it for the proof
+		local.spot = waitthread coverPick local.a local.a.origin local.eye 192 local.a.origin 0 "hold"
+		// nothing within 192u: look further (the proof maps had no cover that close for most men in the open)
+		if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 384 local.a.origin 0 "hold2" }
+		if( level.coop_sqCoverLog == 1 ){ waitthread pickCompare local.a local.a.origin local.eye local.spot "hold" local.a.origin }
 		if( local.spot == NIL ){ local.spot = local.a.origin }
 		local.a.coop_sqHold = local.spot
 		local.a.coop_sqTries = 0
+		local.a.coop_sqBacks = 0
 		local.a.coop_sqBusyT = 0
 		local.n++
 		if( vector_length( local.spot - local.a.origin ) > 48 ){
 			thread sendMove local.a local.spot
 		} else if( local.a.coop_psqBusy != 1 ){
-			waitthread coop_mod/parasquad.scr::post local.a local.spot 160
-			local.a.coop_paraCrouch = 65
+			waitthread inCover local.a local.spot
 		}
 		println( "^~^~^ SQCMD holdhere ent " + local.a.entnum + " at " + local.spot )
 	}
@@ -1368,4 +1437,293 @@ devAmbush local.p:{
 		}
 		if( local.tick % 5 == 0 ){ println( "^~^~^ SQFOE damage taken so far " + int( local.dmg ) ) }
 	}
+}end
+
+//=========================================================================
+// COVER CHOICE (user 2026-11-22: "they don't do a great job of actually making the nearest cover a priority")
+//=========================================================================
+// One order's assignments: the spots taken and the straight lines the men will run along (no crossing).
+pickReset:{
+	level.coop_sqTakeN = 0
+}end
+
+pickTake local.a local.g:{
+	if( level.coop_sqTakeN == NIL ){ level.coop_sqTakeN = 0 }
+	level.coop_sqTakeN++
+	level.coop_sqTake[level.coop_sqTakeN] = local.g
+	level.coop_sqTakeFrom[level.coop_sqTakeN] = local.a.origin
+	level.coop_sqTakeBy[level.coop_sqTakeN] = local.a
+}end
+
+// 1 when the flat segments a-b and c-d cross (shared ends do not count)
+crosses local.a local.b local.c local.d:{
+	local.d1 = ( ( local.b[0] - local.a[0] ) * ( local.c[1] - local.a[1] ) ) - ( ( local.b[1] - local.a[1] ) * ( local.c[0] - local.a[0] ) )
+	local.d2 = ( ( local.b[0] - local.a[0] ) * ( local.d[1] - local.a[1] ) ) - ( ( local.b[1] - local.a[1] ) * ( local.d[0] - local.a[0] ) )
+	local.d3 = ( ( local.d[0] - local.c[0] ) * ( local.a[1] - local.c[1] ) ) - ( ( local.d[1] - local.c[1] ) * ( local.a[0] - local.c[0] ) )
+	local.d4 = ( ( local.d[0] - local.c[0] ) * ( local.b[1] - local.c[1] ) ) - ( ( local.d[1] - local.c[1] ) * ( local.b[0] - local.c[0] ) )
+	if( ( ( local.d1 > 0 && local.d2 < 0 ) || ( local.d1 < 0 && local.d2 > 0 ) ) && ( ( local.d3 > 0 && local.d4 < 0 ) || ( local.d3 < 0 && local.d4 > 0 ) ) ){ end 1 }
+}end 0
+
+// how far he would walk to local.g: the straight line where the ground is walkable in one (parasquad.scr::mgLine), else
+// the engine's path length (runto + pathdist 0.3 s later, parasquad.scr::mgReach's test); 0 = no way there
+walkDist local.a local.g:{
+	local.d = vector_length( local.g - local.a.origin )
+	if( local.d < 24 ){ end 1 }
+	if( waitthread coop_mod/parasquad.scr::mgLine local.a.origin local.g ){ end local.d }
+	if( local.a.coop_psqBusy == 1 ){ end 0 }
+	local.a runto local.g
+	wait 0.3
+	if( local.a == NULL ){ end 0 }
+	if( !( isalive local.a ) ){ end 0 }
+	local.pd = local.a.pathdist
+	if( local.pd <= 0 ){ end 0 }
+	// a path the long way round is no cover "near" him: m1l1 2026-11-22 took a spot 114u away by a 620u path while one
+	// 17u from it was 128u on foot (a straight walk); a detour over twice the line (+192u) is skipped, the search goes on
+	if( local.pd > ( local.d * 2 ) + 192 ){ end 0 }
+}end local.pd
+
+// the nearest valid cover. Candidates: local.ctr and rings of 48u out to local.maxr (16 a ring), on the ground within
+// 70u of its height, ranked by straight distance from local.from, then walked in that order (coverNear's own find is a candidate as well):
+//   taken     within 72u of a spot already given in this order, of another man's held spot, or of a player
+//   exposed   nothing between it and the known enemy's eye (parasquad.scr::cov 0), or a doorway (parasquad.scr::tight)
+//   crosses   his straight run to it crosses a run already given in this order
+//   no path   he cannot get there (walkDist 0)
+// The first that passes is the answer unless a later candidate could still be nearer: with local.byMarker 0 (HOLD,
+// from where he stands) the walk goes on while a candidate's straight distance is under the best path distance found
+// (a path is never shorter than the line), up to 10 path probes; with local.byMarker 1 (MOVE) the rank is the distance
+// to the marker and the first valid one wins. coop_sqCoverLog 1 prints every candidate looked at (SQCOVER).
+coverPick local.a local.ctr local.eye local.maxr local.from local.byMarker local.tag:{
+	local.log = 0
+	if( level.coop_sqCoverLog == 1 ){ local.log = 1 }
+	local.n = 0
+	local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.ctr + ( 0 0 48 ) )
+	if( local.g != NIL ){
+		local.n++
+		local.cg[local.n] = local.g
+	}
+	// the spot parasquad.scr::coverNear's own pattern finds is a candidate too (its rings sample other bearings: the
+	// 2026-11-22 proof had it find a 192u spot the 12-bearing rings missed, and the new pick walked 586u instead)
+	local.lim = waitthread coop_mod/parasquad.scr::flatDist local.ctr local.eye
+	local.lim = local.lim - 96
+	local.g = waitthread coop_mod/parasquad.scr::coverNear local.ctr local.eye local.a local.maxr local.lim
+	if( local.g != NIL ){
+		local.n++
+		local.cg[local.n] = local.g
+	}
+	for( local.r = 48; local.r <= local.maxr; local.r = local.r + 48 ){
+		for( local.j = 0; local.j < 16; local.j++ ){
+			local.c = local.ctr + ( vector_scale ( angles_toforward ( 0 ( ( local.j * 22.5 ) + local.r ) 0 ) ) local.r )
+			local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( 0 0 48 ) )
+			if( local.g == NIL ){ continue }
+			local.dz = local.g[2] - local.ctr[2]
+			if( local.dz < 0 ){ local.dz = 0 - local.dz }
+			if( local.dz > 70 ){ continue }
+			local.n++
+			local.cg[local.n] = local.g
+		}
+	}
+	// rank by straight (flat) distance from local.from: insertion sort
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.cd[local.i] = waitthread coop_mod/parasquad.scr::flatDist local.cg[local.i] local.from
+	}
+	for( local.i = 2; local.i <= local.n; local.i++ ){
+		local.xg = local.cg[local.i]
+		local.xd = local.cd[local.i]
+		local.k = local.i - 1
+		while( local.k >= 1 ){
+			if( local.cd[local.k] <= local.xd ){ break }
+			local.cg[( local.k + 1 )] = local.cg[local.k]
+			local.cd[( local.k + 1 )] = local.cd[local.k]
+			local.k--
+		}
+		local.cg[( local.k + 1 )] = local.xg
+		local.cd[( local.k + 1 )] = local.xd
+	}
+	local.best = NIL
+	local.bestPd = 999999
+	local.probes = 0
+	local.looked = 0
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.g = local.cg[local.i]
+		// HOLD: stop once nothing left can beat the best path (straight distance from him is a floor on the path)
+		if( local.best != NIL ){
+			if( local.byMarker == 1 ){ break }
+			if( local.cd[local.i] >= local.bestPd ){ break }
+		}
+		local.why = waitthread spotWhy local.a local.g local.eye
+		// can he get there, and how far is it on foot
+		local.pd = 0
+		if( local.why == "" ){
+			if( local.probes >= 10 ){ break }
+			local.probes++
+			local.pd = waitthread walkDist local.a local.g
+			if( local.a == NULL ){ end NIL }
+			if( local.pd <= 0 ){ local.why = "no path" }
+		}
+		local.looked++
+		if( local.log == 1 && local.looked <= 24 ){
+			local.res = "ok"
+			if( local.why != "" ){ local.res = local.why }
+			println( "^~^~^ SQCOVER " + local.tag + " ent " + local.a.entnum + " cand " + local.i + " at " + local.g + " d=" + int( local.cd[local.i] ) + " pd=" + int( local.pd ) + " " + local.res )
+		}
+		if( local.why != "" ){ continue }
+		// by marker: the first valid one; from him: the shortest path so far
+		local.score = local.pd
+		if( local.byMarker == 1 ){ local.score = local.cd[local.i] }
+		if( local.score < local.bestPd ){
+			local.best = local.g
+			local.bestPd = local.score
+		}
+	}
+	if( local.best != NIL ){ waitthread pickTake local.a local.best }
+	level.coop_sqPickPd = local.bestPd
+	if( local.log == 1 ){
+		if( local.best == NIL ){ println( "^~^~^ SQCOVER " + local.tag + " ent " + local.a.entnum + " NONE of " + local.n + " candidates (stays where he is, low)" ) }
+		else { println( "^~^~^ SQCOVER " + local.tag + " ent " + local.a.entnum + " CHOSE " + local.best + " score " + int( local.bestPd ) + " of " + local.n + " candidates, " + local.probes + " path probes" ) }
+	}
+}end local.best
+
+// why a spot is no good for him in this order ("" = it is): taken / exposed / doorway / crosses (see coverPick)
+spotWhy local.a local.g local.eye:{
+	for( local.k = 1; local.k <= level.coop_sqTakeN; local.k++ ){
+		if( level.coop_sqTakeBy[local.k] == local.a ){ continue }
+		if( vector_length( level.coop_sqTake[local.k] - local.g ) < 72 ){ end "taken" }
+	}
+	for( local.k = 1; local.k <= level.coop_sqN; local.k++ ){
+		if( level.coop_sqSt[local.k] != 1 ){ continue }
+		local.m = level.coop_sqE[local.k]
+		if( local.m == local.a || local.m == NULL ){ continue }
+		if( local.m.coop_sqHold != NIL ){
+			if( vector_length( local.m.coop_sqHold - local.g ) < 72 ){ end "taken" }
+		}
+	}
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.pl = $player[local.k]
+		if( local.pl == NULL ){ continue }
+		if( vector_length( local.pl.origin - local.g ) < 56 ){ end "taken" }
+	}
+	local.h = waitthread coop_mod/parasquad.scr::cov local.g local.eye
+	if( local.h != 1 && local.h != 2 ){ end "exposed" }
+	if( waitthread coop_mod/parasquad.scr::tight local.g ){ end "doorway" }
+	for( local.k = 1; local.k <= level.coop_sqTakeN; local.k++ ){
+		if( level.coop_sqTakeBy[local.k] == local.a ){ continue }
+		if( waitthread crosses local.a.origin local.g level.coop_sqTakeFrom[local.k] level.coop_sqTake[local.k] ){ end "crosses" }
+	}
+}end ""
+
+// proof only (coop_sqCoverLog 1): the spot the old broad score (parasquad.scr::coverNear) would have taken, its walking
+// distance next to the new choice's (SQCOVERCMP old_pd new_pd)
+pickCompare local.a local.ctr local.eye local.new local.tag local.ref:{
+	local.lim = waitthread coop_mod/parasquad.scr::flatDist local.ctr local.eye
+	local.lim = local.lim - 96
+	local.old = waitthread coop_mod/parasquad.scr::coverNear local.ctr local.eye local.a 192 local.lim
+	local.os = "none"
+	local.ns = "none"
+	local.ow = 0 - 1
+	local.nw = 0 - 1
+	local.od = 0 - 1
+	local.nd = 0 - 1
+	local.oy = "-"
+	if( local.old != NIL ){
+		local.os = "" + local.old
+		local.ow = waitthread walkDist local.a local.old
+		local.od = waitthread coop_mod/parasquad.scr::flatDist local.old local.ref
+		local.oy = waitthread spotWhy local.a local.old local.eye
+		if( local.oy == "" ){ local.oy = "valid" }
+		if( local.ow <= 0 ){ local.oy = local.oy + "+nopath" }
+	}
+	if( local.new != NIL ){
+		local.ns = "" + local.new
+		local.nw = waitthread walkDist local.a local.new
+		local.nd = waitthread coop_mod/parasquad.scr::flatDist local.new local.ref
+	}
+	println( "^~^~^ SQCOVERCMP " + local.tag + " ent " + local.a.entnum + " old " + local.os + " walk " + int( local.ow ) + " ref " + int( local.od ) + " " + local.oy + " | new " + local.ns + " walk " + int( local.nw ) + " ref " + int( local.nd ) )
+}end
+
+// [user 2026-11-22 "and then use the cover while they fight"] he fights FROM the spot: his post (the engine's leash home)
+// sits on it with a 56u leash, so the attack think peeks and fires from there and never runs off to chase (an
+// American beyond maxdist charges - his maxdist is 3000, parasquad.scr::member); behind LOW cover (something to fire
+// over, parasquad.scr::cov 1) he stays crouched between shots (anim/attack.scr reads coop_paraCrouch), at a corner he
+// stands and leans out as the engine's cover think does
+inCover local.a local.spot:{
+	if( local.a == NIL || local.a == NULL ){ end }
+	waitthread coop_mod/parasquad.scr::post local.a local.spot 56
+	local.eye = NIL
+	local.e = local.a.enemy
+	if( local.e != NIL && local.e != NULL ){
+		if( isalive local.e ){ local.eye = local.e.origin + ( 0 0 56 ) }
+	}
+	if( local.eye == NIL ){
+		local.sid = local.a.coop_psqSid
+		if( local.sid != NIL && level.coop_psqLastThr != NIL ){
+			if( level.coop_psqLastThr[local.sid] != NIL ){ local.eye = level.coop_psqLastThr[local.sid] + ( 0 0 56 ) }
+		}
+	}
+	local.c = 2
+	if( local.eye != NIL ){ local.c = waitthread coop_mod/parasquad.scr::cov local.spot local.eye }
+	if( local.c == 1 ){ local.a.coop_paraCrouch = 100 } else { local.a.coop_paraCrouch = 65 }
+	local.a.coop_paraProne = 0	// he fights from the cover object, not flat on the ground beside it
+}end
+
+// proof only (coop_sqCoverLog 1): how long the run took, whether he fought on the way (attack-think samples while
+// moving: should be 0 but for self-defence), then 20 s at the spot: attack samples and how many of them were more than
+// 64u off the spot (out of cover while fighting)
+moveWatch local.a local.spot:{
+	local.t0 = level.time
+	local.before = 0
+	local.sd = 0
+	wait 0.5
+	while( local.a != NULL && local.a.coop_sqMoving == 1 ){
+		if( !( isalive local.a ) ){ end }
+		if( local.a.thinkstate == "attack" ){
+			if( local.a.coop_sqSelfDef == 1 ){ local.sd++ } else { local.before++ }
+		}
+		wait 0.5
+	}
+	if( local.a == NULL ){ end }
+	if( !( isalive local.a ) ){ end }
+	local.dt = level.time - local.t0
+	local.left = vector_length( local.a.origin - local.spot )
+	println( "^~^~^ SQARRIVE ent " + local.a.entnum + " after " + local.dt + " s, " + int( local.left ) + "u off the spot; attack samples on the way " + local.before + " (self-defence " + local.sd + ")" )
+	local.n = 0
+	local.att = 0
+	local.out = 0
+	while( local.n < 40 ){
+		wait 0.5
+		if( local.a == NULL ){ end }
+		if( !( isalive local.a ) ){ end }
+		if( local.a.coop_sqHold == NIL ){ break }
+		local.n++
+		if( local.a.thinkstate == "attack" ){
+			local.att++
+			if( vector_length( local.a.origin - local.a.coop_sqHold ) > 64 ){ local.out++ }
+		}
+	}
+	println( "^~^~^ SQINCOVER ent " + local.a.entnum + " samples " + local.n + " attack " + local.att + " out of cover while fighting " + local.out )
+}end
+
+// back onto his spot after he was pushed off it (upkeep): the run is made with the enemy think off, as every run is
+backToCover local.a:{
+	if( local.a == NIL || local.a == NULL ){ end }
+	if( local.a.coop_sqHold == NIL ){ end }
+	local.a.coop_sqBacking = 1
+	local.spot = local.a.coop_sqHold
+	if( level.coop_sqCoverLog == 1 ){ println( "^~^~^ SQBACK ent " + local.a.entnum + " back to cover, " + int( vector_length( local.a.origin - local.spot ) ) + "u off" ) }
+	local.a.enableEnemy = 0
+	local.a runto local.spot
+	local.t = 0
+	while( local.t < 6 ){
+		wait 0.25
+		local.t = local.t + 0.25
+		if( local.a == NULL ){ end }
+		if( !( isalive local.a ) ){ end }
+		if( local.a.coop_sqHold != local.spot ){ break }
+		if( vector_length( local.a.origin - local.spot ) < 40 ){ break }
+		if( local.a.thinkstate == "grenade" ){ break }
+	}
+	if( local.a == NULL ){ end }
+	local.a.enableEnemy = 1
+	local.a forceactivate
+	if( local.a.coop_sqHold == local.spot ){ waitthread inCover local.a local.spot }
+	local.a.coop_sqBacking = 0
 }end
