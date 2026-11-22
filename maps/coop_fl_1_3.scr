@@ -51,6 +51,8 @@ main:{
 		thread fl_routewalk13
 	}
 	if( getcvar "coop_aiaudit" == "1" ){ thread coop_mod/aiaudit.scr::run }
+	thread fl_crates13		//[anvil] crates and barrels: the disc's own meshes, SO recipes
+	thread fl_pfx13		//[anvil] the level's particle systems
 	thread fl_mgs13		//[anvil PROV] the three mounted guns, no gunners
 	thread fl_ladders		//[anvil PROV] the stair-landing and train ladders (fl_levels "ladders", SO recipe)
 	thread fl_mission
@@ -461,6 +463,35 @@ fl_door_swing13 local.d local.open:{
 	local.d.fl_open = local.open
 	local.d.fl_moving = 0
 	println( "^~^~^ FLSET door13 swing " + local.open )
+}end
+
+//=========================================================================
+// [anvil] breakable crates (BreakingWoodBoxSwap x39) and exploding barrels (ExplodingBarrelSwap_1_1 x18): the disc's own
+// meshes ($fl_om_crt<n> / crtx, brl<n> / brlx, record order) with Sealed Orders' recipes (fl_crate / fl_barrel, copied)
+//=========================================================================
+fl_crates13:{
+	for( local.j = 1; local.j <= 64; local.j++ ){
+		if( $( "fl_om_crt" + local.j ) == NULL ){ break }
+		thread fl_crate local.j
+	}
+	local.n = level.fl_list_n["ExplodingBarrelSwap_1_1"]
+	if( local.n == NIL ){ end }
+	for( local.i = 1; local.i <= local.n; local.i++ ){ thread fl_barrel level.fl_list["ExplodingBarrelSwap_1_1"][local.i] 0 ( "fl_om_brl" + local.i ) ( "fl_om_brlx" + local.i ) }
+}end
+
+//[anvil] the 29 kind-9 particle systems (converter level.fl_pfx*): "load" ones at once; "event" starters are not decoded
+//for 1_3 (logged, not spawned) - SO's fl_pfx_one does the spawn
+fl_pfx13:{
+	if( level.fl_pfx_n == NIL ){ end }
+	local.nl = 0
+	local.ne = 0
+	for( local.k = 1; local.k <= level.fl_pfx_n; local.k++ ){
+		if( level.fl_pfx_start[local.k] == "load" ){
+			thread fl_pfx_one local.k
+			local.nl++
+		}else{ local.ne++ }
+	}
+	println( "^~^~^ FLSET pfx13 load " + local.nl + " event-started (not built) " + local.ne )
 }end
 
 //=========================================================================
@@ -1717,4 +1748,130 @@ fl_mg_uselog local.k:{
 		}
 		wait 0.25
 	}
+}end
+
+//[flfix2 bug-11026] Frontline's own wooden box (Crate_Hide_Swapping.mpk: mesh 0 whole, mesh 1 the broken planks
+//its SwapOnDestruct swaps in), converted on the player's PC as the inline models $fl_om_crt<n> / $fl_om_crtx<n>, each
+//on its record's spot and facing. fl_barrel's recipe: the box blocks, any hit or blast breaks it.
+fl_crate local.j:{
+	local.v = $( "fl_om_crt" + local.j )
+	local.w = $( "fl_om_crtx" + local.j )
+	local.v solid
+	local.v takedamage
+	if( local.w != NULL ){ local.w notsolid; local.w hide }
+	local.t = spawn trigger_multiple spawnflags 128
+	local.t.origin = local.v.origin
+	local.t setsize ( -27 -27 0 ) ( 27 27 42 )
+	local.v.fl_go = 0
+	local.v thread fl_barrel_dmg
+	local.t thread fl_barrel_shot local.v
+	while( local.v != NULL && local.v.fl_go != 1 ){ waitframe }
+	if( local.t != NULL ){ local.t remove }
+	if( local.v == NULL ){ end }
+	local.v playsound coop_flcrate
+	local.v notsolid
+	local.v hide
+	if( local.w != NULL ){ local.w show }
+	println( "^~^~^ FLSET crate " + local.j + " broken" )
+}end
+
+//[flpolish] The barrel is Frontline's own mesh (the converter's inline models $fl_om_brl<n> / $fl_om_mol<n>, and
+//the wreck the original swaps in, $fl_om_brlx<n> / $fl_om_molx<n>). The old stand-in, models/custom/wooden_barrel.tik,
+//has no animation file and cannot be spawned ("Bad model name"): every barrel was invisible and had no box to hit.
+//What takes the hit is the barrel itself: the converter gives the intact mesh a solid box (it blocks and stops
+//bullets, as in Frontline); a script_object WITHOUT a model is not solid and no bullet can touch it. An older
+//conversion (no meshes) gets a stock crate to shoot at.
+fl_barrel local.org local.burn local.vis local.wreck:{
+	local.b = spawn script_object origin local.org
+	waitthread fl_seat local.b
+	local.p = local.b.origin
+	local.b remove
+	local.v = $( local.vis )
+	local.w = $( local.wreck )
+	local.keep = 0
+	if( local.v != NULL ){
+		//[flfix2 bug-11079] the disc mesh already stands at its record place. The seat trace above starts inside the
+		//barrel's own solid box and returns its top: moving the mesh there hung every barrel (and its wreck) half a
+		//barrel above the ground. The mesh stays put; effects use the record position (the list position is 28 above it)
+		local.keep = 1
+		local.p = ( local.org[0] local.org[1] ( local.org[2] - 28 ) )
+		println( "^~^~^ FLSET barrel mesh " + local.vis + " at " + local.v.origin + " base " + local.p )
+	}
+	else{ local.v = spawn script_model model "models/static/exp_crate1a.tik" origin local.p }
+	local.v solid
+	//[flfix2 bug-11087] the molotov barrel and the four barrels at the dock wall (group 65592): emulator trace of the
+	//original (TRACE_breach_shoot.md): once the breach is armed, 3 player hits on ONE of them (counted per barrel, not
+	//pooled) blow all five and the wall on that tick, no fuse. The use key at the molotov (6 s fuse) stays the other way
+	local.wg = 0
+	if( local.wg != 1 ){ local.v takedamage }
+	if( local.w != NULL ){
+		if( local.keep != 1 ){ local.w.origin = local.p }
+		local.w notsolid
+		local.w hide
+	}
+	//two ways in, either sets it off: blast damage reaches the barrel itself (the chain, the self-test), a bullet
+	//the damage trigger around it (maps/m4l0/at_targets.scr recipe - the range targets players shoot)
+	local.t = NULL
+	if( local.wg != 1 ){
+		local.t = spawn trigger_multiple spawnflags 128
+		local.t.origin = local.p
+		local.t setsize ( -17 -17 -2 ) ( 17 17 50 )
+		local.v.fl_go = 0
+		local.v thread fl_barrel_dmg
+		local.t thread fl_barrel_shot local.v
+	}
+	//[anvil] Sealed Orders' dock-wall barrel branch (local.wg) removed: no wall breach on 1_3
+	//[flfix2 bug-11063] the molotov barrel and the four barrels at the dock wall (group 65592) all go on the tick of
+	//the molotov blast (trace: no chain delay)
+	while( local.v != NULL && local.v.fl_go != 1 ){
+		if( local.wg == 1 && level.fl_breachT != NIL ){ break }
+		waitframe
+	}
+	if( local.t != NULL ){ local.t remove }
+	if( local.v != NULL ){
+		local.v notsolid
+		local.v hide
+	}
+	if( local.w != NULL ){ local.w show }
+	local.fx = spawn script_model model "models/fx/fx_explosion.tik" origin ( local.p + ( 0 0 24 ) )
+	local.fx anim start
+	level.fl_blastT = level.time
+	level.fl_blastO = local.p
+	radiusdamage ( local.p + ( 0 0 24 ) ) 160 240
+	println( "^~^~^ FLSET barrel exploded burn=" + local.burn )
+	if( local.burn == 1 && level.fl_breachShot != 1 ){
+		//[bug-11087] a shot molotov explodes like the others, no fire (trace); the fire stands 10 s and hurts whoever stands in it (stock emitter, 28 uses in the stock scripts)
+		local.fire = spawn script_model model "models/emitters/fireandsmoke.tik" origin local.p
+		local.fire notsolid
+		for( local.k = 0; local.k < 20; local.k++ ){
+			radiusdamage ( local.p + ( 0 0 16 ) ) 12 96
+			wait 0.5
+		}
+		if( local.fire != NULL ){ local.fire remove }
+		println( "^~^~^ FLSET molotov fire out" )
+		wait 1
+	}
+	else{ wait 5 }
+	if( local.fx != NULL ){ local.fx remove }		//the effect may have removed itself
+}end
+
+fl_barrel_dmg:{
+	self waittill damage
+	self.fl_go = 1
+}end
+
+fl_barrel_shot local.v:{
+	self waittill trigger
+	if( local.v != NULL ){ local.v.fl_go = 1 }
+}end
+
+fl_pfx_one local.k:{
+	local.e = spawn script_model model level.fl_pfx_model[local.k] origin level.fl_pfx[local.k]
+	if( local.e == NULL ){ end }
+	local.e notsolid
+	local.e anim start
+	println( "^~^~^ FLPFX start " + local.k + " rec " + level.fl_pfx_rec[local.k] + " " + level.fl_pfx_type[local.k] + " at " + local.e.origin )
+	if( level.fl_pfx_life[local.k] <= 0 ){ end }
+	wait level.fl_pfx_life[local.k]
+	if( local.e != NULL ){ local.e remove }
 }end
