@@ -111,6 +111,7 @@ main:{
 	thread ea_props
 	thread ea_damagevols
 	thread ea_directdamage
+	thread ea_weather
 	thread ea_nemesis
 	thread ea_dynlights
 	thread ea_sounddefs
@@ -905,6 +906,73 @@ ea_dd local.i:{
 			if( local.in != 1 ){ continue }
 			local.a damage $world ( local.dps * 0.25 ) $world local.a.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 21 -1
 		}
+	}
+}end
+
+//[0.7.52, AUDIT gap 9] the original's WeatherExteriorTriggers (level.ea_wx_*): entering a box that names a weather
+//system turns it on for that player, crossing a box with none turns it off (1_11: STN_weather01 over the cemetery, four
+//off boxes round it). The original runs it per player round his camera; here one system stands at the ON box's centre
+//and runs while ANY player's state is on (coop deviation, FIDELITY C53). Off: the emitters stop and their particles
+//live out (13 s), longer than the record's 1 s transition. coop_eaWeatherZones 0 = never
+ea_weather:{
+	if( level.ea_wx_n == NIL || getcvar "coop_eaWeatherZones" == "0" ){ end }
+	local.on = 0
+	for( local.i = 1; local.i <= level.ea_wx_n; local.i++ ){
+		if( level.ea_wx_fx[local.i] != "" && local.on == 0 ){ local.on = local.i }
+	}
+	if( local.on == 0 ){ end }
+	local.fx = level.ea_wx_fx[local.on]
+	if( level.ea_fxg == NIL || level.ea_fxg[local.fx] == NIL ){
+		println( "^~^~^ EAWX no system for " + local.fx )
+		end
+	}
+	local.org = level.ea_wx_pos[local.on]
+	local.tr = trace ( local.org + ( 0 0 64 ) ) ( local.org - ( 0 0 512 ) ) 1
+	local.org = local.tr
+	local.parts = level.ea_fxg[local.fx]
+	for( local.k = 1; local.k <= local.parts; local.k++ ){
+		local.m = level.ea_fxg_mdl[ ( local.fx + "_" + local.k ) ]
+		if( local.m == NIL ){ continue }
+		local.f = spawn ( "models/" + local.m )
+		if( local.f == NULL ){ continue }
+		local.f.origin = local.org
+		local.f svflags "+broadcast"
+		local.f anim stop
+		level.ea_wxEnt[local.k] = local.f
+	}
+	println( "^~^~^ EAWX ready " + local.fx + " at " + local.org + " parts " + local.parts )
+	local.lit = 0
+	while( 1 ){
+		wait 0.5
+		local.any = 0
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p == NULL ){ continue }
+			for( local.i = 1; local.i <= level.ea_wx_n; local.i++ ){
+				local.o = level.ea_wx_pos[local.i]
+				local.h = level.ea_wx_half[local.i]
+				local.dx = local.p.origin[0] - local.o[0]
+				local.dy = local.p.origin[1] - local.o[1]
+				local.dz = local.p.origin[2] - local.o[2]
+				if( local.dx < 0 ){ local.dx = 0 - local.dx }
+				if( local.dy < 0 ){ local.dy = 0 - local.dy }
+				if( local.dz < 0 ){ local.dz = 0 - local.dz }
+				if( local.dx <= local.h[0] && local.dy <= local.h[1] && local.dz <= local.h[2] ){
+					if( level.ea_wx_fx[local.i] != "" ){ local.p.flags["coop_eaWx"] = 1 }
+					else{ local.p.flags["coop_eaWx"] = 0 }
+				}
+			}
+			if( local.p.flags["coop_eaWx"] == 1 ){ local.any = 1 }
+		}
+		if( local.any == local.lit ){ continue }
+		local.lit = local.any
+		for( local.k = 1; local.k <= local.parts; local.k++ ){
+			local.f = level.ea_wxEnt[local.k]
+			if( local.f == NIL || local.f == NULL ){ continue }
+			if( local.lit == 1 ){ local.f anim start }
+			else{ local.f anim stop }
+		}
+		println( "^~^~^ EAWX " + local.fx + " " + local.lit )
 	}
 }end
 
@@ -4775,6 +4843,7 @@ ea_fx_play local.i:{
 			thread ea_fx_part ( local.n + "_" + local.k ) local.org local.snd level.ea_fx_ang[local.i]
 			local.snd = ""
 		}
+		thread ea_fx_steps local.n local.org 1
 		end
 	}
 	if( local.m == "" ){ end }
@@ -5689,8 +5758,15 @@ ea_tank_life local.i:{
 	}
 	self thread coop_mod/replace.scr::coop_trackTankTarget
 	println( "^~^~^ EASET tank " + local.i + " at " + self.origin )
+	local.ex = waitthread ea_fx_glue "tank_exhaust" self ( 0 0 64 )
+	thread ea_tank_smokewatch self
 	self waittill death
 	level.ea_tanksDead++
+	if( local.ex != NIL ){
+		for( local.k = 1; local.k <= local.ex.size; local.k++ ){
+			if( local.ex[local.k] != NULL ){ local.ex[local.k] remove }
+		}
+	}
 	thread ea_tank_wreck self.origin self.angles
 	local.g1 = self QueryTurretSlotEntity 0
 	local.g2 = self QueryTurretSlotEntity 1
@@ -5742,12 +5818,106 @@ ea_fmt local.t local.a local.b:{
 	}
 }end local.o
 
+//[0.7.52, AUDIT gap 3] a package by its event name (level.ea_fx_ev: the converter's names for the packages no placement
+//uses): its particle parts at local.org and its steps; local.full 1 = explosion and shake steps too (every package on
+//1_11: no gag of the original carries an explosion, the comm tower's and the railgun's are their packages' own steps)
+ea_pkg_play local.n local.org local.full:{
+	if( level.ea_fxg == NIL || level.ea_fxg[local.n] == NIL ){ end }
+	println( "^~^~^ EAFXEV " + local.n + " at " + local.org )
+	for( local.k = 1; local.k <= level.ea_fxg[local.n]; local.k++ ){
+		thread ea_fx_part ( local.n + "_" + local.k ) local.org "" ( 0 0 0 )
+	}
+	thread ea_fx_steps local.n local.org local.full
+}end
+
+//a package's steps in their order (level.ea_fxs_*): Wait, PlaySound (the disc's own sample: level.ea_sd_alias), and with
+//local.full Explosion (radius u, damage) and CameraShake (its time; the magnitude is not decoded: the gags' 2)
+ea_fx_steps local.n local.org local.full:{
+	if( level.ea_fxs_n == NIL || level.ea_fxs_n[local.n] == NIL ){ end }
+	for( local.k = 1; local.k <= level.ea_fxs_n[local.n]; local.k++ ){
+		local.key = local.n + "_" + local.k
+		local.a = level.ea_fxs_k[local.key]
+		if( local.a == "Wait" ){
+			if( level.ea_fxs_a[local.key] > 0 ){ wait level.ea_fxs_a[local.key] }
+		}else if( local.a == "PlaySound" ){
+			local.h = level.ea_fxs_a[local.key]
+			if( level.ea_sd_alias != NIL && level.ea_sd_alias[local.h] != NIL ){
+				local.s = spawn script_origin origin local.org
+				local.s playsound level.ea_sd_alias[local.h]
+				println( "^~^~^ EAFXS " + local.n + " sound " + local.h )
+				local.s thread ea_fx_rm 10
+			}
+		}else if( local.a == "Explosion" && local.full == 1 ){
+			local.r = level.ea_fxs_a[local.key]
+			local.d = level.ea_fxs_b[local.key]
+			if( local.r > 0 && local.d > 0 ){
+				if( level.ea_selftest == 1 ){ local.d = 1 }
+				radiusdamage local.org local.d local.r
+				println( "^~^~^ EAFXS " + local.n + " explosion r " + local.r + " dmg " + local.d )
+			}
+		}else if( local.a == "CameraShake" && local.full == 1 ){
+			exec global/earthquake.scr level.ea_fxs_a[local.key] 2 0 0
+		}
+	}
+}end
+
+ea_fx_rm local.t:{
+	wait local.t
+	if( self != NULL ){ self remove }
+}end
+
+//a package's parts glued to an entity (the tank's exhaust, its damage smoke) -> the array of part entities
+ea_fx_glue local.ev local.e local.off:{
+	local.out = NIL
+	if( getcvar "coop_eaPkgEvents" == "0" || level.ea_fx_ev == NIL || level.ea_fx_ev[local.ev] == NIL ){ end local.out }
+	local.n = level.ea_fx_ev[local.ev]
+	if( level.ea_fxg == NIL || level.ea_fxg[local.n] == NIL ){ end local.out }
+	local.c = 0
+	for( local.k = 1; local.k <= level.ea_fxg[local.n]; local.k++ ){
+		local.m = level.ea_fxg_mdl[ ( local.n + "_" + local.k ) ]
+		if( local.m == NIL ){ continue }
+		local.f = spawn ( "models/" + local.m )
+		if( local.f == NULL ){ continue }
+		local.f.origin = local.e.origin + local.off
+		local.f glue local.e
+		local.f anim start
+		local.c++
+		local.out[local.c] = local.f
+	}
+	println( "^~^~^ EAFXEV " + local.n + " glued (" + local.c + " parts)" )
+}end local.out
+
+//the Panzer's damage smoke (TankSmoke) once it has taken the sheet's damageThreshold 325 of its 700 hit points (the same
+//share of the 255 it carries here: 118 lost, 137 left)
+ea_tank_smokewatch local.t:{
+	while( local.t != NULL && local.t.health > 0 ){
+		if( local.t.health <= 137 ){
+			local.sm = waitthread ea_fx_glue "tank_smoke" local.t ( 0 0 80 )
+			local.t waittill death
+			if( local.sm != NIL ){
+				for( local.k = 1; local.k <= local.sm.size; local.k++ ){
+					if( local.sm[local.k] != NULL ){ local.sm[local.k] anim stop }
+				}
+			}
+			end
+		}
+		wait 0.5
+	}
+}end
+
 //the winter Panzer's own destroyed models (vehicles_thinkers' panzer_winter pair) where the tank died
 ea_tank_wreck local.org local.ang:{
-	local.fx = spawn script_model model "models/emitters/explosion_tank.tik" origin local.org
-	local.fx anim start
-	exec global/earthquake.scr .2 4 0 0
-	radiusdamage ( local.org + ( 0 0 200 ) ) 800 400
+	//[0.7.52, AUDIT gap 3] the disc's own death package (TankExplode: its particles, explosion, shake and sound steps)
+	//when converted; the stock blast otherwise
+	local.fx = NULL
+	if( level.ea_fx_ev != NIL && level.ea_fx_ev["tank_explode"] != NIL && getcvar "coop_eaPkgEvents" != "0" ){
+		thread ea_pkg_play level.ea_fx_ev["tank_explode"] ( local.org + ( 0 0 48 ) ) 1
+	}else{
+		local.fx = spawn script_model model "models/emitters/explosion_tank.tik" origin local.org
+		local.fx anim start
+		exec global/earthquake.scr .2 4 0 0
+		radiusdamage ( local.org + ( 0 0 200 ) ) 800 400
+	}
 	//[eaprops 2026-11-15] the disc's destroyed Panzer (its own knocked-askew turret in the one model), same gate as the tank
 	local.wm = "models/vehicles/PanzerIV_w_d_base.tik"
 	if( level.ea_prop_tik != NIL ){
