@@ -472,19 +472,21 @@ fl_talker local.i:{
 	println( "^~^~^ FLTALK axis " + local.i + " notices at +" + ( level.time - local.t0 ) )
 }end
 
-//[flfix2 bug-11113] Sealed Orders' own German combat lines (script bank 11ScrBnk entries 20 and 21, transcribed
-//locally: "Lass ihn nicht abhauen!" and "Das warst du, alliiertes Schwein!") on the mod's situational AI voice, per
-//actor (coop_avOv, the coop_ea_1_11 recipe, 1be23eb2): the first when they press the attack, the second when a comrade
-//falls. The original plays them on its own AI states (not decoded): the mapping is a choice, listed. With
-//level.coop_discBarksOnly 1 nothing else speaks
+//[decodeaudit r100, barks] the soldiers speak as the original's voice behaviour does (SoldierA_Roamer b2, shared by every
+//soldier class): on the AI's own state changes, each with a per-soldier lock (fl_bk_*). The mod's situational voice is
+//off for them (coop_noChatter before aivoice_register: the engine's own barks stay off too, coop_discBarksOnly).
+//[decodeaudit r100] The two script-bank lines bark_away / bark_pig (11ScrBnk entries 21 / 22 = sound sets 437 / 438,
+//PLAYSOUND 40 of the Soldier_Say* shouters) are linked by NO placed record on 1_1 (the four Say records carry sets 441
+//or none): the original never plays them. They lost their aivoice trigger (bug-11113's mapping was a choice) and stay
+//silent, as on the disc
 fl_axis_voice local.i:{
+	self.coop_noChatter = 1
 	waitframe
 	if( self == NULL ){ end }
 	if( level.fl_axis_cls[local.i] == "InterrogationOfficer" ){ end }
+	self.fl_cls = level.fl_axis_cls[local.i]
 	self thread coop_mod/aivoice.scr::aivoice_register
-	if( level.fl_cue["bark_away"] != NIL ){ self.coop_avOv["attack"] = level.fl_cue["bark_away"] }
-	if( level.fl_cue["bark_pig"] != NIL ){ self.coop_avOv["mandown"] = level.fl_cue["bark_pig"] }
-	self waitthread fl_os_voice "de"		//[round 20] the area bank's own German lines fill the other situations
+	self thread fl_bk_add "de"
 }end
 
 fl_bark_key local.cls:{
@@ -1346,16 +1348,27 @@ fl_mk_axis local.m local.org local.i:{
 		if( level.fl_axis_gun[local.i] != NIL ){ local.e gun level.fl_axis_gun[local.i] }
 		if( level.fl_axis_hp[local.i] != NIL ){
 			if( level.fl_axis_hp[local.i] > 0 ){
-				local.k = 5.25
+				local.k = 5.0		//[decodeaudit r100, blocks 5] with damagemult 1.0 (fl_dmg_flat): HP 24 -> 120, 5 Thompson hits
 				if( getcvar "coop_flHpScale" != "" ){ local.k = float( getcvar "coop_flHpScale" ) }
 				local.e.health = level.fl_axis_hp[local.i] * local.k
 				local.e.maxhealth = local.e.health
 			}
 		}
 	}
+	if( getcvar "coop_flRecAI" != "0" ){ local.e thread fl_dmg_flat }		//[decodeaudit r100, blocks 5]
 	waitthread coop_mod/aiaudit.scr::add local.e
 	local.e thread fl_cov_think 2 level.fl_axis_grp[local.i]		//[flfix2 round 21] disc cover points (the scaling extras come through here too)
 }end local.e
+
+//[decodeaudit r100, blocks section 5] the disc's bullets do flat damage wherever they land: the region multipliers exist
+//only in its multiplayer (0x5fa75, gated by [0x1b9635]), so in Sealed Orders the shots to kill do not depend on the hit
+//location. Every MOHAA location (0..18) takes the hit as it comes; set a frame after the spawn and the gun change, as
+//SetupHelmet (the tik's init) writes slot 1 (the helmet) itself
+fl_dmg_flat:{
+	waitframe
+	if( self == NULL ){ end }
+	for( local.k = 0; local.k <= 18; local.k++ ){ self damagemult local.k 1.0 }
+}end
 
 //one Allied soldier (Frontline placement local.i): the coop paratrooper kit (coop_mod/paradrop.scr landing setup)
 fl_mk_ally local.org local.i:{
@@ -1816,6 +1829,7 @@ fl_mission:{
 	thread fl_pg_all		//[round 22] projectile generator 473 (the Panzer street)
 	thread fl_journal_watch		//[round 22] the disc's mission journal pages
 	thread fl_os_watch		//[round 20] the area one-shot banks (LoadOneShotSound recs 53-59)
+	thread fl_bk_loop		//[decodeaudit r100, barks] the soldiers' barks on the original's triggers
 	thread fl_door_use		//[round 20] the door's own use (rec 401: use = open / close) with the mod's USE icon
 
 	//1 - resistance drop at the insertion point
@@ -2524,6 +2538,7 @@ fl_door_open:{
 fl_tank_hit:{
 	if( level.fl_tank == NIL || level.fl_tank == NULL || level.fl_tankDead == 1 ){ end }
 	level.fl_tankDead = 1
+	level.fl_tank waitthread fl_tank_engine "off"		//[decodeaudit r100] both engine loops (and the carrier) end at its death
 	if( level.fl_tank.classname == "VehicleTank" ){
 		//[bug-11094] the trace tank is a VehicleTank: put the wreck in its place
 		local.pzm = waitthread fl_prop_m "panzer_wreck" "models/vehicles/Panzer_destroyed_lowpoly_base.tik"
@@ -2758,8 +2773,34 @@ fl_tank_drive:{
 //starts its engine sound when it takes its path and stops it only at its death; 11VehBnk gives type 1 a drive loop and an
 //idle loop (converter vehicle_engines -> level.fl_veh_snd). "drive" while it rolls, "idle" once it holds; "off" at death.
 //Without the converted loops: the stock move loop while it rolls, nothing once it holds (as before)
+//[decodeaudit r100, aems] the engine's arguments are sent ONCE at begin and never updated (bp_tank.log: running level 8):
+//at level 8 the idle loop (pitch 1.0) AND the drive loop (pitch 0.664) both play from the path start to the death,
+//nothing changes when it halts, the gear one-shots never fire (converter: level.fl_veh_both, the pitches and the frozen
+//volume in the aliases). The tank carries one loop, a script_origin glued to it the other (one loopsound per entity).
+//The turret-traverse loop runs beside them (fl_tank_turret). An older conversion keeps the drive / idle switch below
 fl_tank_engine local.mode:{
 	if( self == NULL ){ end }
+	if( level.fl_veh_both != NIL && level.fl_veh_both["tank"] == 1 && level.fl_veh_snd["tank_idle"] != NIL && level.fl_veh_snd["tank_drive"] != NIL ){
+		if( local.mode == "off" || level.fl_tankDead == 1 ){
+			self stoploopsound
+			if( self.fl_engCar != NIL ){
+				if( self.fl_engCar != NULL ){ self.fl_engCar remove }
+			}
+			self.fl_engOn = 0
+			end
+		}
+		if( self.fl_engOn == 1 ){ end }
+		self.fl_engOn = 1
+		self loopsound level.fl_veh_snd["tank_idle"]
+		local.c = spawn script_origin
+		local.c.origin = self.origin
+		local.c glue self
+		local.c loopsound level.fl_veh_snd["tank_drive"]
+		self.fl_engCar = local.c
+		println( "^~^~^ FLVEH tank engine on: " + level.fl_veh_snd["tank_idle"] + " + " + level.fl_veh_snd["tank_drive"] + " (" + local.mode + ")" )
+		self thread fl_tank_turret
+		end
+	}
 	self stoploopsound
 	if( local.mode == "off" || level.fl_tankDead == 1 ){ end }
 	if( level.fl_veh_snd != NIL && level.fl_veh_snd["tank_" + local.mode] != NIL ){
@@ -2767,6 +2808,47 @@ fl_tank_engine local.mode:{
 		println( "^~^~^ FLVEH tank " + local.mode + " " + level.fl_veh_snd["tank_" + local.mode] )
 	}
 	else if( local.mode == "drive" ){ self loopsound coop_fltank_move }
+}end
+
+//[decodeaudit r100, aems] PLAYSOUND 74 of set 519 is the turret-traverse loop (not the cannon): HierobjVehicle behaviour 1
+//state 3 starts it with each turret-rotate command (209/3), state 4 ends it when the rotation is done (209/4). Ours: the
+//turret's yaw against the hull is polled each frame; the loop starts on the first frame it changes and stops once it has
+//held still for one frame
+fl_tank_turret:{
+	local.t = self
+	if( level.fl_psnd == NIL || level.fl_psnd["tank_turret"] == NIL ){ end }
+	local.gun = local.t QueryTurretSlotEntity 0
+	if( local.gun == NULL ){ end }
+	local.c = spawn script_origin
+	local.c.origin = local.gun.origin
+	local.c glue local.gun
+	local.y0 = local.gun.angles[1] - local.t.angles[1]
+	local.on = 0
+	local.n = 0
+	while( local.t != NULL && local.gun != NULL && level.fl_tankDead != 1 ){
+		waitframe
+		if( local.t == NULL || local.gun == NULL ){ break }
+		local.y = local.gun.angles[1] - local.t.angles[1]
+		local.dy = local.y - local.y0
+		if( local.dy < 0 ){ local.dy = 0 - local.dy }
+		while( local.dy >= 360 ){ local.dy = local.dy - 360 }
+		if( local.dy > 180 ){ local.dy = 360 - local.dy }
+		local.y0 = local.y
+		if( local.dy > 0.05 ){
+			if( local.on == 0 ){
+				local.c loopsound level.fl_psnd["tank_turret"]
+				local.on = 1
+				local.n++
+				if( local.n <= 5 ){ println( "^~^~^ FLVEH turret traverse " + local.n + " starts at " + level.time ) }
+			}
+		}
+		else if( local.on == 1 ){
+			local.c stoploopsound
+			local.on = 0
+		}
+	}
+	if( local.c != NULL ){ local.c remove }
+	println( "^~^~^ FLVEH turret traverse loop ended after " + local.n + " runs" )
 }end
 
 //[flpolish] Frontline's StayOnPath soldiers walk their named path until they have an enemy
@@ -3178,6 +3260,7 @@ fl_officer_calls:{
 fl_ally_hurt:{
 	wait 1
 	if( self == NULL || !( isalive self ) ){ end }
+	self.fl_bkSet = 1		//a scripted health change, not a hit (fl_bk_hurt)
 	self.health = 35
 	self.maxhealth = 35
 	self.leash = 300
@@ -3855,6 +3938,12 @@ fl_jeep_wounded local.j:{
 	println( "^~^~^ FLJEEP player within " + local.gr + " of the gun at " + level.time + ": hint, gunner line" )
 	if( level.fl_text["hint_gun"] != NIL ){ waitthread coop_mod/feed.scr::feed_hint_all "flgun" level.fl_text["hint_gun"] }
 	thread fl_say "mg_hurt" self.origin
+	//[decodeaudit r100, senders 2] the original plays a grunt (PLAYSOUND 82: s_56..58 at random, pitch 0.93-1.07, 0.79) on
+	//the same tick as the line (clip 6507's c80f 2). Non-positional on the disc; ours at him (listed)
+	if( level.fl_psnd != NIL && level.fl_psnd["mg_grunt"] != NIL ){
+		self playsound level.fl_psnd["mg_grunt"]
+		println( "^~^~^ FLCUE mg_grunt " + level.fl_psnd["mg_grunt"] )
+	}
 	local.len = 3
 	if( level.fl_cue_len["mg_hurt"] != NIL ){ local.len = level.fl_cue_len["mg_hurt"] }
 	wait ( local.len + 1.0 )
@@ -5279,7 +5368,10 @@ fl_defend:{
 	println( "^~^~^ FLDEFEND start at " + level.time + " total " + local.total + " s zone " + local.zc + " r " + local.zr )
 	for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){
 		local.a = level.fl_allyE[local.i]
-		if( local.a != NIL && local.a != NULL && ( isalive local.a ) && local.a.health > 60 ){ local.a.health = 60 }
+		if( local.a != NIL && local.a != NULL && ( isalive local.a ) && local.a.health > 60 ){
+			local.a.fl_bkSet = 1		//a scripted health change, not a hit (fl_bk_hurt)
+			local.a.health = 60
+		}
 	}
 	//both far roads: west and east; entries deep in each on the ring's path network, hidden from all 508 sampled eyes in
 	//the ring and on the deck (walls/defspots.py, v144; the first set was in view from the ring, run ob4: 12 of 18 skipped)
@@ -6033,9 +6125,176 @@ fl_os_watch:{
 }end
 
 fl_os_ally:{
+	self.coop_noChatter = 1		//[decodeaudit r100, barks] the original's triggers only (fl_bk_*)
 	wait 0.5
 	if( self == NULL || !( isalive self ) ){ end }
-	self waitthread fl_os_voice "us"
+	self thread coop_mod/aivoice.scr::aivoice_register
+	self thread fl_bk_add "us"
+}end
+
+//[decodeaudit r100, barks] the original's bark triggers (barks FINDINGS sections 1 / 6): the voice behaviour speaks the
+//moment the AI changes state, every lock is the soldier's own, there is no squad / global rule, no probability and no
+//distance test (distance only sets the volume: the converter's per-bank distances). Events: 1 hit (b0 65 -> b1 906, 1 s
+//lock, MG crews none), 2 death (never locked), 3 attack start (b0 39 entry, again after each cover move; MG crews when
+//they open fire; 8-12 s), 3 again from the player-close test (225: 5 m, x0.75 crouched, in his view; own lock, allies
+//6-8 s / Germans 9-11 s), 4 off to a cover point (b0 58; 3-4 s), 5 a live grenade near him (b0 49-53; 10 s), 7 target
+//under 2 m (b1 band 4, Germans only; 8-15 s). MOHAA has no script view of the disc's AI states: attack = an enemy and
+//thinkstate "attack" (or on a turret), the cover move = he moves more than 25u in 0.25 s while engaged, grenade =
+//thinkstate "grenade". Hit / death play the GERMAN set for every speaker (the bank graph's table 1962). The engine's
+//own pain / death voices are off for these men (nextsaypain; anim/killed.scr honours coop_discDeath)
+fl_bk_keys:{
+	level.fl_barkKey[1] = "hit"
+	level.fl_barkKey[2] = "death"
+	level.fl_barkKey[3] = "attack"
+	level.fl_barkKey[4] = "cover"
+	level.fl_barkKey[5] = "fallback"	//decoded: the grenade reaction (converter name kept)
+	level.fl_barkKey[7] = "contact"		//decoded: point-blank, target under 2 m (converter name kept)
+	if( level.fl_barkN == NIL ){ level.fl_barkN = 0 }
+}end
+
+fl_bk_add local.side:{
+	if( self == NULL ){ end }
+	if( level.fl_barkKey == NIL ){ waitthread fl_bk_keys }
+	self.fl_bSide = local.side
+	self.fl_bMg = 0
+	if( self.fl_cls == "SoldierA_MachineGunNest" ){ self.fl_bMg = 1 }	//crew: attack start + death only
+	self.fl_bEng = 0
+	self.fl_bMov = 0
+	self.fl_bTs = ""
+	self.fl_bOrg = self.origin
+	self.fl_bLast = 0
+	self.fl_bT1 = 0
+	self.fl_bT3 = 0
+	self.fl_bT3c = 0
+	self.fl_bT4 = 0
+	self.fl_bT5 = 0
+	self.fl_bT7 = 0
+	self.nextsaypain = level.time + 999999	//the engine's pain_generic off (anim/pain.scr)
+	self.coop_discDeath = 1			//the engine's death_generic off (anim/killed.scr)
+	level.fl_barkList[level.fl_barkN] = self
+	level.fl_barkN++
+	self thread fl_bk_hurt
+	self thread fl_bk_die
+}end
+
+//event 1: b0 65 -> b1 906 -> b2 12; lock 1 s; MG crews have none. A health poll each frame: `waittill damage` never
+//wakes on an actor here (Sentient::ArmorDamage handles EV_Damage and, unlike Entity::DamageEvent, never unregisters
+//"damage" - run audio100: 26 death barks, 0 hit barks)
+fl_bk_hurt:{
+	local.hp = self.health
+	while( self != NULL && ( isalive self ) ){
+		waitframe
+		if( self == NULL ){ end }
+		if( !( isalive self ) ){ end }
+		if( self.health >= local.hp || self.fl_bkSet == 1 ){
+			local.hp = self.health		//a raise (the mod's scaling) or the mission's own health set is not a hit
+			self.fl_bkSet = 0
+			continue
+		}
+		local.hp = self.health
+		self.nextsaypain = level.time + 999999
+		if( self.fl_bMg == 1 ){ continue }
+		if( level.time < self.fl_bT1 ){ continue }
+		self.fl_bT1 = level.time + 1
+		waitthread fl_bk_say self 1
+	}
+}end
+
+//event 2: b0 26 / 70, MG nest 94 / 104 / 115; never locked
+fl_bk_die:{
+	if( self == NULL ){ end }
+	if( isalive self ){ self waittill death }
+	if( self == NULL ){ end }
+	waitthread fl_bk_say self 2
+}end
+
+fl_bk_say local.a local.ev:{
+	if( local.a == NULL ){ end }
+	if( level.fl_os_alias == NIL || level.fl_osBank == NIL ){ end }
+	local.side = local.a.fl_bSide
+	if( local.ev <= 2 ){ local.side = "de" }	//decoded: hit / death use the German set for every speaker
+	local.al = level.fl_os_alias[level.fl_osBank][( local.side + "_" + level.fl_barkKey[local.ev] )]
+	if( local.al == NIL ){ end }
+	if( local.ev == 1 && local.a.fl_bLast != 1 ){ local.a stopsound 8 }	//b2 L01ba: a hit cuts his own line (CHAN_DIALOG)
+	local.a.fl_bLast = local.ev
+	local.a playsound local.al
+	println( "^~^~^ FLBARK " + local.ev + " " + local.al + " by " + local.a.entnum + " bank " + level.fl_osBank )
+}end
+
+fl_bk_loop:{
+	if( level.fl_barkKey == NIL ){ waitthread fl_bk_keys }
+	while( 1 ){
+		wait 0.25
+		local.t = level.time
+		for( local.i = 0; local.i < level.fl_barkN; local.i++ ){
+			local.a = level.fl_barkList[local.i]
+			if( local.a == NULL ){ continue }
+			if( !( isalive local.a ) ){ continue }
+			local.ts = local.a.thinkstate
+			local.en = local.a.enemy
+			local.eng = 0
+			if( local.en != NULL ){
+				if( local.ts == "attack" ){ local.eng = 1 }
+				if( local.a.turret != NULL ){ local.eng = 1 }
+			}
+			local.mov = 0
+			if( ( vector_length ( local.a.origin - local.a.fl_bOrg ) ) > 25 ){ local.mov = 1 }
+			local.a.fl_bOrg = local.a.origin
+			//event 5: a grenade near him (172 / 173 / 174 -> b0 49 / 50 / 52 / 53); 10 s
+			if( local.a.fl_bMg != 1 && local.ts == "grenade" && local.a.fl_bTs != "grenade" && local.t >= local.a.fl_bT5 ){
+				local.a.fl_bT5 = local.t + 10
+				waitthread fl_bk_say local.a 5
+			}
+			//event 3: the attack routine begins (b0 39 entry, again after a cover move; the MG opens fire); 8-12 s
+			local.start = 0
+			if( local.eng == 1 && local.a.fl_bEng != 1 ){ local.start = 1 }
+			if( local.eng == 1 && local.a.fl_bMov == 1 && local.mov == 0 ){ local.start = 1 }
+			local.said3 = 0
+			if( local.start == 1 && local.t >= local.a.fl_bT3 ){
+				local.a.fl_bT3 = local.t + 8 + ( randomfloat 4 )
+				waitthread fl_bk_say local.a 3
+				local.said3 = 1
+			}
+			//event 4: he sets off for a cover point (b0 58 entry, a state after 39: never on the tick his attack line
+			//starts, which it would cut - one voice channel per man); 3-4 s
+			if( local.said3 == 0 && local.a.fl_bMg != 1 && local.eng == 1 && local.mov == 1 && local.a.fl_bMov != 1 && local.t >= local.a.fl_bT4 ){
+				local.a.fl_bT4 = local.t + 3 + ( randomfloat 1 )
+				waitthread fl_bk_say local.a 4
+			}
+			//event 7: his target under 2 m (b1 band 4), German set only; 8-15 s
+			if( local.a.fl_bMg != 1 && local.eng == 1 && local.a.fl_bSide == "de" && local.t >= local.a.fl_bT7 ){
+				if( ( vector_length ( local.en.origin - local.a.origin ) ) < 96 ){
+					local.a.fl_bT7 = local.t + 8 + ( randomfloat 7 )
+					waitthread fl_bk_say local.a 7
+				}
+			}
+			//event 3, second path: a player close and in his view (0x1d0c0 -> 225): 5 m, x0.75 crouched; own lock
+			if( local.eng == 1 && local.t >= local.a.fl_bT3c ){
+				local.fov = local.a.fov
+				if( local.fov == NIL || local.fov <= 0 || local.fov > 360 ){ local.fov = 180 }
+				for( local.p = 1; local.p <= $player.size; local.p++ ){
+					local.pl = $player[local.p]
+					if( local.pl == NULL ){ continue }
+					if( local.pl.health <= 0 ){ continue }
+					local.r = 240
+					local.pos = local.pl getposition
+					if( local.pos == "crouching" ){ local.r = 180 }
+					if( ( vector_length ( local.pl.origin - local.a.origin ) ) > local.r ){ continue }
+					local.cs = local.a cansee local.pl local.fov local.r
+					if( local.cs != 1 ){ continue }
+					if( local.a.fl_bSide == "de" ){ local.a.fl_bT3c = local.t + 9 + ( randomfloat 2 ) }
+					else{ local.a.fl_bT3c = local.t + 6 + ( randomfloat 2 ) }
+					waitthread fl_bk_say local.a 3
+					break
+				}
+			}
+			if( local.a != NULL ){
+				local.a.fl_bEng = local.eng
+				local.a.fl_bMov = local.mov
+				local.a.fl_bTs = local.ts
+			}
+		}
+	}
 }end
 
 fl_os_voice local.side:{
