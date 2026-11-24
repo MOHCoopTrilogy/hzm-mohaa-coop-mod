@@ -22,6 +22,7 @@ main:{
 	if( level.fl_amb_n != NIL ){ level.coop_ambienceBed = "none" }
 	level.fl_objDone = 0
 	level.fl_selftest = 0
+	level.dsc_flMap = "1_3"		//[anvil 2026-11-23] coop_mod/discscale.scr's Frontline hooks call this map's machinery (dsc_fl_*)
 	level.fl_fxDisc = 1		//[anvil] the disc's own particle systems (converter flpfx); coop_flDiscFx 0 = the stock look
 	if( getcvar "coop_flDiscFx" == "0" ){ level.fl_fxDisc = 0 }
 
@@ -92,6 +93,12 @@ fl_ai:{
 			local.later++
 			continue
 		}
+		//[anvil hotfix 2026-11-23] StartOnInitialize men are in the world from the load whatever group they share (the
+		//decode's start mode, records_1_3 word 16 string): the Balcony man 4 and the two dock workers 196 / 247 of the
+		//opening conversation (248). They were held for group 65540 (trigger rec 2, ~1100u on), so the conversation
+		//played to nobody and the workers came in 80 s later
+		local.r = level.fl_axis_rec[local.i]
+		if( local.r == 4 || local.r == 196 || local.r == 247 ){ local.g = 0 }
 		if( local.g != NIL && local.g > 0 ){
 			if( level.fl_grpWait[local.g] != 1 && level.fl_grpNoStart[local.g] != 1 ){
 				level.fl_grpNoStart[local.g] = 1
@@ -104,6 +111,7 @@ fl_ai:{
 		local.now++
 		if( local.i % 6 == 0 ){ waitframe }
 	}
+	if( level.coop_discScaleOn == 1 ){ thread coop_mod/discscale.scr::dsc_fl_load }		//[scaling, as coop_fl_1_1] 2+ players: extras of the men on the map from the load (none on 1_3: every man waits for his group)
 	println( "^~^~^ FLAI axis=" + level.fl_axis_n + " allies=" + level.fl_ally_n + " spawned=" + local.now + " waiting=" + local.later )
 	println( "^~^~^ FLSET area 0 active count=" + local.now + " trigger=levelstart" )
 	if( level.fl_trig_n != NIL ){
@@ -158,8 +166,7 @@ fl_grp_start local.g local.t:{
 		}
 	}
 	println( "^~^~^ FLSET area " + local.g + " active count=" + local.cnt + " trigger=" + local.t )
-	//[anvil] discscale is not wired for 1_3 yet (its Frontline hooks call maps/coop_fl_1_1.scr): 1 player = the disc
-	//fight, 2+ players = the same fight until gap item 2b (shared file, after the release hold)
+	if( level.coop_discScaleOn == 1 ){ thread coop_mod/discscale.scr::dsc_fl_wave local.g }		//[scaling, as coop_fl_1_1, approved 2026-11-23] 2+ players: extras from the group's own records, unseen (discscale dsc_fl_* call this map)
 }end
 
 //the trigger's message: 4 start, 42 clean-up, 51 disable, 52 enable (TRIGGERS_fl_1_1.md); the other 1_3 codes (509, 129,
@@ -289,9 +296,11 @@ fl_mg13 local.i:{
 // must be within 30 degrees of the line point -> target (dot > 0.866); no soldier of another side within 5 m of the
 // point; the nearest such point within 25 m of him (start best = 25.0). Ours, per gun: every 0.5 s the nearest German
 // in combat within 1200u of its point whose enemy lies in the gun's 30-degree cone, no player within 240u of the
-// point, runs there (SO fl_mg_runner recipe) and takes the gun; a dead gunner frees it. [PROV] the cone uses the gun's
-// yaw (the points' own quaternions read 180 degrees off their guns through raw_angles - a sign convention not settled);
-// m6 < 5 (which soldier types) not mapped: every SoldierA/B/C class
+// point, runs there (SO fl_mg_runner recipe) and takes the gun; a dead gunner frees it. [7c] The cone: 0x12510 takes
+// row 1 of the point's quaternion matrix (0x54ce0) = its local y axis; raw_angles gives the x axis, hence the 90-degree
+// offset seen before. Row 1 of 560 / 559 / 568 = 149.5 / 90 / 0 deg = the converter's gun yaws 149 / 89 / 359 (the
+// point -> gun line agrees): the gun's yaw IS the point facing. m6 is not a soldier type: it counts failed trips to an
+// MG point (state 18: event 193 -> m6 + 1, reaching it (32) -> m6 = 0), so a man stops trying after 5 failures
 //=========================================================================
 fl_mgrun13 local.k:{
 	local.g = level.fl_mgGun[local.k]
@@ -327,6 +336,9 @@ fl_mgrun13 local.k:{
 		local.bd = 1200
 		for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
 			if( level.fl_axisMg13[local.i] == 1 ){ continue }
+			if( level.fl_mgFail13[local.i] != NIL ){
+				if( level.fl_mgFail13[local.i] >= 5 ){ continue }		//m6 < 5 (NIL tested first: || does not short-circuit)
+			}
 			local.e = level.fl_axisEnt[local.i]
 			if( local.e == NIL || local.e == NULL ){ continue }
 			if( !( isalive local.e ) || local.e.enemy == NULL || local.e.enemy == NIL ){ continue }
@@ -353,6 +365,8 @@ fl_mgrun13 local.k:{
 		if( ( vector_length ( local.best.origin - local.pt ) ) > 120 ){
 			println( "^~^~^ FLSET fx13 mg " + local.k + " runner axis " + local.bi + " did not reach it" )
 			level.fl_axisMg13[local.bi] = 0
+			if( level.fl_mgFail13[local.bi] == NIL ){ level.fl_mgFail13[local.bi] = 0 }
+			level.fl_mgFail13[local.bi]++		//event 193: m6 + 1
 			wait 2
 			continue
 		}
@@ -473,8 +487,10 @@ fl_truck_hit13 local.t local.s:{
 	if( local.e == NULL ){ end }
 	local.e.fl_hit = "hit_metal"
 	local.g = spawn trigger_multiple spawnflags 128
-	local.g.origin = local.e.origin + ( vector_scale ( angles_toforward local.e.angles ) ( local.s * 110 ) )
-	local.g setsize ( -58 -58 0 ) ( 58 58 120 )
+	//[fx13 7c] Fuel_Truck1_intact.msh bounds (local, m): x -1.12..1.09, y -3.92..2.73, z 0.02..2.70: the truck runs
+	//along its LOCAL Y (angles_toleft; angles_toforward = x is across it). 319u long from -29u: three 106u cubes, 130u tall
+	local.g.origin = local.e.origin + ( vector_scale ( angles_toleft local.e.angles ) ( ( 0 - 29 ) + local.s * 106 ) )
+	local.g setsize ( -53 -53 0 ) ( 53 53 130 )
 	while( local.g != NULL && level.fl_tBlown13[local.t] != 1 ){
 		local.g waittill trigger
 		if( level.fl_tBlown13[local.t] == 1 ){ break }
@@ -612,7 +628,10 @@ fl_door_swing13 local.d local.open:{
 	local.y1 = local.a0[1]
 	local.ang = local.d.fl_ang
 	if( local.ang == NIL ){ local.ang = 90 }
-	if( local.open == 1 ){ local.y1 = local.a0[1] - local.ang }		//CCW on the disc; the unmirrored world turns it this way, as SO's CW door flipped [turn sense PROV]
+	//[data13 7c] turn sense: + yaw (CCW from above). The map is not mirrored (conv mirror=False: map axes = disc axes) and
+	//the disc's DoorSwingCCW turns + about z; offline sweep of each door against the disc collision (decode\d13): the
+	//+ sense clears 160 deg (79) / 100 deg (81), the - sense hits the wall at 125 deg (79) and 6 deg (81)
+	if( local.open == 1 ){ local.y1 = local.a0[1] + local.ang }
 	local.steps = int( local.ang / 15.0 + 0.5 )		//[data13] 5 degrees a 60 Hz tick = 15 a 20 Hz server frame
 	if( local.steps < 1 ){ local.steps = 1 }
 	if( local.open == 1 ){ local.d playsound door_wood_open_move }else{ local.d playsound door_wood_close_move }
@@ -786,7 +805,11 @@ fl_cexp13_hit local.e local.o local.R local.dmg local.zo:{
 	if( local.f < 0.5 ){ local.f = 0.5 }
 	local.n = int( local.f * local.dmg + 0.5 )
 	if( local.n < 1 ){ end }
-	local.e damage $world local.n $world local.c ( 0 0 0 ) ( 0 0 1 ) 0 0 9 0
+	if( local.e.fl_flhp != NIL ){		//[7c] a prop with Frontline hit points (fl_hp13): the hit's f1 off them
+		local.e.fl_flhp = local.e.fl_flhp - local.n
+		local.e thread fl_hit13
+		if( local.e.fl_flhp <= 0 ){ local.e.fl_go = 1 }
+	}else{ local.e damage $world local.n $world local.c ( 0 0 0 ) ( 0 0 1 ) 0 0 9 0 }
 	println( "^~^~^ FLCEXPHIT " + local.n + " to " + local.e.classname + " at " + local.c + " d " + local.d )
 }end
 
@@ -965,7 +988,8 @@ fl_cbarrels13:{
 //[fx13 r2] ExplodingBarrel x2 (recs 192 / 462, $fl_om_brle<n>, the same barrel mesh #0; BasicDestructableObject):
 //a hit past its health -> state 3: PLAYSOUND(61) (set 449), 25577d51 bc5e2ceb 4f34d658 d63d87e2 1f85b5a8 at once;
 //state 7: 20 ticks later CREATEEXPLOSION(3, 20) and DESTROYOBJECT (gone, no wreck). No 176 handler: a blast reaches it
-//only as a hit. Health (m0.f0 from bi_61) not decoded: any hit [PROV, as the Swap barrels]
+//only as a hit. Health = bi_61().f0 = the record's attr 22 = 4 (192 and 462): under any of Frontline's gun hits but the
+//MP40's easy-skill 1, so here any hit (4 / 0.24 = 17 of our damage, below every MOHAA bullet) [7c settled]
 fl_ebarrel13 local.j:{
 	local.v = $( "fl_om_brle" + local.j )
 	if( local.v != NULL ){ local.v.fl_hit = "hit_metal" }		//[audio13] PLAYSOUND(89) on each hit (fl_hit13)
@@ -1007,8 +1031,7 @@ fl_cbarrel13 local.j:{
 	local.t.origin = local.p
 	local.t setsize ( -17 -17 -2 ) ( 17 17 50 )
 	local.v.fl_go = 0
-	local.v thread fl_barrel_dmg
-	local.t thread fl_barrel_shot local.v
+	local.v thread fl_hp13 20 21 ( 0 - 2 ) 58		//[fx13 7c] ExplodingBarrelSwap_1_1 m6 = 20 (state 0; the record's attr 7 = 4 path never reloads it from f0)
 	while( local.v != NULL && local.v.fl_go != 1 ){
 		if( local.v.fl_casc == 1 ){
 			local.rt = randomint 16
@@ -1223,14 +1246,45 @@ fl_alarm_dmg13 local.k:{
 	while( ( waitthread fl_alarm_live13 local.k ) != 1 ){ wait 0.5 }
 	local.e = waitthread fl_alarm_ent13 local.k
 	if( local.e == NULL ){ end }
-	local.t = spawn trigger_multiple spawnflags 128
-	local.t.origin = local.e.origin
-	local.t setsize ( -18 -18 -12 ) ( 18 18 78 )		//Alarm.mpk #0: 0.74 x 0.23 x 1.87 m, any facing
-	local.t waittill trigger
-	if( local.t != NULL ){ local.t remove }
 	local.e.fl_hit = "hit_metal"		//[audio13] Alarm_ParentScript states 1 / 2 on event 43: PLAYSOUND(89) (sub 991 -> 73-75)
-	local.e thread fl_hit13
+	//[fx13 7c] its 20 hit points against our damage at Frontline's scale (fl_hp13), Alarm.mpk #0: 0.74 x 0.23 x 1.87 m
+	local.e thread fl_hp13 20 20 ( 0 - 12 ) 80
+	while( local.e != NULL && local.e.fl_go != 1 && level.fl_alarmDead[local.k] != 1 ){ waitframe }
 	waitthread fl_alarm_kill13 local.k "shot"
+}end
+
+//=========================================================================
+// [fx13 7c] Frontline hit points on a prop: health is the record's attr 22 (u8 @0x70, copied to the object's script
+// block obj+0x10 = bi_61().f0: codedecode part 1 / XBE 0x91a20) or a class constant; a hit (event 43) subtracts its
+// f1. Our weapons are MOHAA's: a script_model_realdamage box (the barricade.scr recipe) collects the damage, scaled
+// to Frontline's numbers by 0.24 (player Colt 9 / dm colt45 37 = 0.24, Thompson 5 / 22 = 0.23; codedecode weapon
+// table, normal skill): 3 Colt hits for a barrel's 20, as TRACE_breach_shoot measured. Each hit plays the prop's
+// fl_hit sound. self.fl_flhp is shared with fl_cexp13 (a blast subtracts Frontline damage directly); at 0 self.fl_go = 1
+//=========================================================================
+fl_hp13 local.hp local.half local.z0 local.z1:{
+	self.fl_flhp = local.hp
+	local.b = spawn script_model_realdamage
+	local.b.origin = self.origin
+	local.b.angles = ( 0 0 0 )
+	waitframe
+	if( self == NULL ){
+		local.b remove
+		end
+	}
+	local.b setsize ( ( 0 - local.half ) ( 0 - local.half ) local.z0 ) ( local.half local.half local.z1 )
+	local.b solid
+	local.b.health = 100000
+	local.b takedamage
+	while( self != NULL && self.fl_go != 1 ){
+		if( local.b.health < 100000 ){
+			self.fl_flhp = self.fl_flhp - ( 100000 - local.b.health ) * 0.24
+			local.b.health = 100000
+			self thread fl_hit13
+			if( self.fl_flhp <= 0 ){ self.fl_go = 1 }
+		}
+		waitframe
+	}
+	local.b remove
 }end
 
 //an explosion's hit on the live alarms (from fl_cexp13): the decoded falloff, LOS from the centre
@@ -1246,6 +1300,10 @@ fl_alarm_cexp13 local.o local.R local.dmg:{
 		local.f = 1.0 - ( local.d / local.R )
 		if( local.f < 0.5 ){ local.f = 0.5 }
 		level.fl_alarmHp[local.k] = level.fl_alarmHp[local.k] - int( local.f * local.dmg + 0.5 )
+		if( local.e.fl_flhp != NIL ){ local.e.fl_flhp = local.e.fl_flhp - int( local.f * local.dmg + 0.5 ) }		//[7c] one pool with the shots (fl_hp13)
+		if( local.e.fl_flhp != NIL ){
+			if( local.e.fl_flhp <= 0 ){ level.fl_alarmHp[local.k] = 0 }
+		}
 		println( "^~^~^ FLSET fx13 alarm " + level.fl_alarmRec[local.k] + " blast hit, health " + level.fl_alarmHp[local.k] )
 		local.e.fl_hit = "hit_metal"		//[audio13] the blast's event 43: PLAYSOUND(89)
 		local.e thread fl_hit13
@@ -2949,6 +3007,14 @@ fl_grp_disable local.g local.t:{
 
 //clean-up (message 42): every living member of the group is deleted on the spot, no fade (TRACE_allies.md, trigger 66)
 fl_grp_cleanup local.g local.t:{
+	//[anvil hotfix 2026-11-23] message 42 is handled by the SOLDIER (the spawner's child: CODE_FINDINGS_fl_1_1 section 3,
+	//cleanup 42 -> event 45 / 46 in the soldier's own script); a StartByIdObject spawner that has not made its man yet has
+	//nobody to receive it, so a later message 4 still makes him. Only a started group is closed by its clean-up (was: any
+	//clean-up closed the group for good, and 12 men of 4 groups never came when a clean-up trigger was entered first)
+	if( level.fl_grpStarted[local.g] != 1 ){
+		println( "^~^~^ FLGRP clean-up " + local.g + " by trigger " + local.t + ": not started yet, nothing to remove (still startable)" )
+		end
+	}
 	level.fl_grpOff[local.g] = 1
 	level.fl_cleanT[local.g] = level.time		//[anvil] fl_deathlog: a clean-up removal is not a death (per group: one trigger cleans several)
 	local.n = 0
@@ -3151,7 +3217,11 @@ fl_pathbeat local.pid local.pdir:{
 		local.i = local.i + local.dir
 		if( local.i > local.n ){ local.dir = 0 - 1; local.i = local.n - 1 }
 		if( local.i < 1 ){ local.dir = 1; local.i = 2 }
-		self walkto level.fl_npath[local.pid][local.i]
+		local.pt = level.fl_npath[local.pid][local.i]
+		if( local.pt[2] == 0 ){		//[anvil hotfix] 133 of the 260 converted path points carry no height (z 0): onto the floor under them
+			local.pt = trace ( ( local.pt[0] ) ( local.pt[1] ) ( self.origin[2] + 160 ) ) ( ( local.pt[0] ) ( local.pt[1] ) ( self.origin[2] - 400 ) ) 1
+		}
+		self walkto local.pt
 		self waittill movedone
 		if( !( isalive self ) ){ end }
 		wait 1
@@ -3837,8 +3907,7 @@ fl_barrel local.org local.burn local.vis local.wreck:{
 		local.t.origin = local.p
 		local.t setsize ( -17 -17 -2 ) ( 17 17 50 )
 		local.v.fl_go = 0
-		local.v thread fl_barrel_dmg
-		local.t thread fl_barrel_shot local.v
+		local.v thread fl_hp13 20 21 ( 0 - 2 ) 58		//[fx13 7c] m6 = 20 Frontline hit points (3 Colt hits, TRACE_breach_shoot)
 	}
 	//[anvil] Sealed Orders' dock-wall barrel branch (local.wg) removed: no wall breach on 1_3
 	//[flfix2 bug-11063] the molotov barrel and the four barrels at the dock wall (group 65592) all go on the tick of
