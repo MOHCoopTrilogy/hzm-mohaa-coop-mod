@@ -1294,7 +1294,14 @@ fl_spawn_hidden local.side local.i:{
 	if( local.side == "ally" ){ local.org = level.fl_ally[local.i] }
 	local.t0 = level.time
 	local.seen = waitthread fl_seen local.org
+	local.alt = NIL
+	local.altOk = waitthread fl_alt_allowed local.side local.i
 	while( local.seen == 1 && level.time - local.t0 < 90 ){
+		if( local.altOk == 1 ){
+			local.alt = waitthread fl_alt_spot local.org local.side local.i 140
+			if( local.alt == NIL ){ local.alt = waitthread fl_alt_spot local.org local.side local.i 1000 }
+			if( local.alt != NIL ){ break }
+		}
 		wait 1
 		local.seen = waitthread fl_seen local.org
 	}
@@ -1309,8 +1316,206 @@ fl_spawn_hidden local.side local.i:{
 			}
 		}
 	}
+	if( local.alt != NIL ){
+		//[sodraw 2026-11-24] his disc spot is in a player's view: he comes from the unseen spot and runs to it
+		if( local.side == "ally" ){
+			level.fl_ally[local.i] = local.alt
+			waitthread fl_spawn_ally local.i
+			level.fl_ally[local.i] = local.org
+			local.e = level.fl_allyE[local.i]
+		}else{
+			level.fl_axis[local.i] = local.alt
+			waitthread fl_spawn_axis local.i
+			level.fl_axis[local.i] = local.org
+			local.e = level.fl_axisEnt[local.i]
+		}
+		if( local.e != NIL && local.e != NULL ){ local.e thread fl_alt_walk local.org local.side local.i }
+		println( "^~^~^ FLSPAWN " + local.side + " " + local.i + " at " + local.alt + " (disc spot " + local.org + " in view: from the nearest unseen spot, " + int( vector_length ( local.alt - local.org ) ) + "u off) visible=0 waited=" + ( level.time - local.t0 ) )
+		end
+	}
 	if( local.side == "ally" ){ waitthread fl_spawn_ally local.i }else{ waitthread fl_spawn_axis local.i }
 	println( "^~^~^ FLSPAWN " + local.side + " " + local.i + " at " + local.org + " visible=" + local.seen + " waited=" + ( level.time - local.t0 ) )
+}end
+
+//[sodraw 2026-11-24] the disc makes a man ON his spot the moment his start arrives (TRACE_mg_ambush_end: the nest team
+//at +0, trigger 36). Ours waited until no player had the spot in view: 28 s (MG nest group 65611 + ally rec 89) and
+//70 s (group 65546) in the v1.10.92 walk - the walker looked at it all the way in. Now a man whose spot is in view
+//comes at once from the nearest spot no player sees (user rule: never in view, grounded, a path to his goal) and runs
+//to his own spot. Not the scene men (the interrogation pair, the talkers: their scenes are staged on the spot).
+//coop_flAltSpawn 0 = wait for the disc spot as before
+fl_alt_allowed local.side local.i:{
+	if( getcvar "coop_flAltSpawn" == "0" ){ end 0 }
+	local.c = level.fl_axis_cls[local.i]
+	if( local.side == "ally" ){ local.c = level.fl_ally_cls[local.i] }
+	if( local.c == "InterrogationOfficer" || local.c == "InterrogationVictim" ){ end 0 }
+	if( local.c == "TransHangout_SoldierTalker1" || local.c == "TransHangout_SoldierListener1" ){ end 0 }
+	if( local.side == "axis" && level.fl_axis_ambush[local.i] == 1 && getcvar "coop_flPlayDead" == "1" ){ end 0 }
+}end 1
+
+//1 when local.q can stand in for spot local.org: on its floor (64u), no player within 600u or nearer to it than to
+//the spot (he comes from beyond it, never from the player's side), and no player sees it
+fl_alt_ok local.org local.q:{
+	if( local.q == NIL ){ end 0 }
+	if( abs ( local.q[2] - local.org[2] ) > 64 ){ end 0 }
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.p = $player[local.k]
+		if( ( waitthread fl_live local.p ) != 1 ){ continue }
+		local.dq = vector_length ( local.p.origin - local.q )
+		if( local.dq < 600 ){ end 0 }
+		if( local.dq < ( vector_length ( local.p.origin - local.org ) ) - 64 ){ end 0 }
+	}
+	if( ( waitthread fl_seen local.q ) == 1 ){ end 0 }
+}end 1
+
+//1 when a man fits a straight walk from local.a to local.b: a 32u box clears it at knee height and there is floor
+//(within 72u below) at its quarter points - so the ring spots below always have a path to his own
+fl_alt_line local.a local.b:{
+	local.s = local.a + ( 0 0 24 )
+	local.t = local.b + ( 0 0 24 )
+	local.en = trace local.s local.t 1 ( -16 -16 0 ) ( 16 16 48 )
+	if( ( vector_length ( local.en - local.t ) ) > 2 ){ end 0 }
+	for( local.f = 0.25; local.f < 0.9; local.f += 0.25 ){
+		local.m = local.s + ( vector_scale ( local.t - local.s ) local.f )
+		local.fl = trace local.m ( local.m - ( 0 0 96 ) ) 1
+		if( ( vector_length ( local.m - local.fl ) ) > 95 ){ end 0 }
+	}
+}end 1
+
+//the nearest stand-in for spot local.org (NIL if none within local.maxd): the disc's own cover
+//points and record spots (floor spots on its nav net; not his own group's), else a ring spot 128-768u out with a clear
+//straight walk back to the spot
+fl_alt_spot local.org local.side local.i local.maxd:{
+	local.g = level.fl_axis_grp[local.i]
+	local.c = level.fl_axis_cls[local.i]
+	if( local.side == "ally" ){
+		local.g = level.fl_ally_grp[local.i]
+		local.c = level.fl_ally_cls[local.i]
+	}
+	local.best = NIL
+	local.bd = local.maxd		//asked first at 140u: the nest crew then stands beside its gun (fl_mg_man takes a gunner within 200u)
+	for( local.s = 1; local.s <= 3; local.s++ ){
+		local.n = level.fl_cov_n
+		if( local.s == 2 ){ local.n = level.fl_axis_n }
+		if( local.s == 3 ){ local.n = level.fl_ally_n }
+		if( local.n == NIL ){ continue }
+		for( local.k = 1; local.k <= local.n; local.k++ ){
+			if( local.s == 1 ){ local.q = level.fl_cov[local.k] }
+			else if( local.s == 2 ){
+				local.q = level.fl_axis[local.k]
+				if( local.g != NIL && level.fl_axis_grp[local.k] == local.g ){ continue }		//a man of his group comes there
+			}else{
+				local.q = level.fl_ally[local.k]
+				if( local.g != NIL && level.fl_ally_grp[local.k] == local.g ){ continue }
+			}
+			if( local.q == NIL ){ continue }
+			local.d = vector_length ( local.q - local.org )
+			if( local.d < 64 || local.d >= local.bd ){ continue }
+			if( ( waitthread fl_alt_free local.q ) != 1 ){ continue }
+			if( ( waitthread fl_alt_ok local.org local.q ) != 1 ){ continue }
+			local.best = local.q
+			local.bd = local.d
+		}
+	}
+	for( local.r = 128; local.r <= 768; local.r += 128 ){
+		if( local.r >= local.bd ){ break }
+		for( local.a = 0; local.a < 360; local.a += 30 ){
+			local.q = local.org + ( vector_scale ( angles_toforward ( 0 local.a 0 ) ) local.r )
+			local.top = local.q + ( 0 0 64 )
+			local.q = trace local.top ( local.q - ( 0 0 128 ) ) 1
+			if( ( vector_length ( local.top - local.q ) ) > 190 ){ continue }
+			if( ( waitthread fl_alt_free local.q ) != 1 ){ continue }
+			if( ( waitthread fl_alt_ok local.org local.q ) != 1 ){ continue }
+			if( ( waitthread fl_alt_line local.org local.q ) != 1 ){ continue }
+			local.best = local.q
+			local.bd = local.r
+			break
+		}
+	}
+	if( local.best != NIL ){
+		if( level.fl_altN == NIL ){ level.fl_altN = 0 }
+		level.fl_altN++
+		level.fl_altQ[level.fl_altN] = local.best
+		level.fl_altT[level.fl_altN] = level.time
+	}
+}end local.best
+
+//1 unless a living man stands within 48u of local.q, or another man was given a stand-in spot within 40u of it in the
+//last 5 s (a group's men would all take the same nearest one and be made inside each other)
+fl_alt_free local.q:{
+	for( local.k = 1; local.k <= level.fl_axis_n; local.k++ ){
+		local.e = level.fl_axisEnt[local.k]
+		if( local.e == NIL ){ continue }
+		if( local.e == NULL ){ continue }
+		if( ( vector_length ( local.e.origin - local.q ) ) < 48 ){ end 0 }
+	}
+	for( local.k = 1; local.k <= level.fl_ally_n; local.k++ ){
+		local.e = level.fl_allyE[local.k]
+		if( local.e == NIL ){ continue }
+		if( local.e == NULL ){ continue }
+		if( ( vector_length ( local.e.origin - local.q ) ) < 48 ){ end 0 }
+	}
+	if( level.fl_altN == NIL ){ end 1 }
+	for( local.k = level.fl_altN; local.k >= 1; local.k-- ){
+		if( level.time - level.fl_altT[local.k] > 5 ){ break }
+		if( ( vector_length ( level.fl_altQ[local.k] - local.q ) ) < 40 ){ end 0 }
+	}
+}end 1
+
+//a man made at a stand-in spot who belongs ON his spot walks to it: the nest crew's feeder and lead (their marks) and
+//an idle man (the disc stands him there). The gunner, made within 140u, is taken to his gun by fl_mg_man; an alert man fights from where
+//he is (as the disc's roamers do; a push or gun-wave of his own moves him). His leash is reset where he ends, as if
+//made there. fl_enroute keeps the MG crew's mark think off him until then
+fl_alt_walk local.org local.side local.i:{
+	local.e = self
+	if( local.side == "axis" && level.fl_axis_path[local.i] != NIL ){ end }
+	local.c = level.fl_axis_cls[local.i]
+	local.st = level.fl_axis_state[local.i]
+	local.rec = level.fl_axis_rec[local.i]
+	if( local.side == "ally" ){
+		local.c = level.fl_ally_cls[local.i]
+		local.st = level.fl_ally_state[local.i]
+		local.rec = NIL
+	}
+	if( local.c == "SoldierA_MachineGunNest" ){
+		if( local.rec == 33 && ( vector_length ( local.e.origin - local.org ) ) < 140 ){ end }
+	}else if( local.st != "idle" ){ end }
+	if( local.side == "ally" && level.fl_ally_path != NIL ){
+		if( level.fl_ally_path[local.i] != NIL ){ end }
+	}
+	local.e.fl_enroute = 1
+	local.e.fl_covHold = level.time + 15
+	local.from = local.e.origin
+	local.t0 = level.time
+	waitframe
+	if( local.e == NULL ){ end }
+	if( !( isalive local.e ) ){ end }
+	local.e runto local.org
+	local.ok = 0
+	local.rad = 48
+	if( local.rec == 33 ){ local.rad = 150 }		//the gunner: near enough for fl_mg_man to take him to his gun
+	local.bestd = vector_length ( local.e.origin - local.org )
+	local.bt = level.time
+	while( level.time - local.t0 < 15 ){
+		wait 0.25
+		if( local.e == NULL ){ end }
+		if( !( isalive local.e ) ){ end }
+		local.d = vector_length ( local.e.origin - local.org )
+		if( local.d < local.rad ){
+			local.ok = 1
+			break
+		}
+		if( local.d < local.bestd - 16 ){
+			local.bestd = local.d
+			local.bt = level.time
+		}
+		if( level.time - local.bt > 3 ){ break }		//no headway in 3 s (no path, or held in a fight): he stays
+	}
+	if( local.e == NULL ){ end }
+	if( !( isalive local.e ) ){ end }
+	if( local.ok != 1 ){ local.e runto local.e.origin }
+	local.e resetleash
+	local.e.fl_enroute = 0
+	println( "^~^~^ FLSPAWN " + local.side + " " + local.i + " on his disc spot: " + local.ok + " after " + ( level.time - local.t0 ) + " s, " + int( vector_length ( local.e.origin - local.org ) ) + "u off" )
 }end
 
 //1 when a living player has local.org (a standing man's chest) inside his view cone with a clear line to it
@@ -3682,6 +3887,7 @@ fl_mg_man:{
 			local.e = level.fl_axisEnt[local.i]
 			if( local.e == NIL ){ local.left = 1; continue }
 			if( local.e == NULL || !( isalive local.e ) ){ level.fl_axisMg[local.i] = 1; continue }
+			if( local.e.fl_enroute == 1 ){ local.left = 1; continue }		//[sodraw] made out of view, still running to his mark
 			//[flfix2 bug-11094] TRACE_mg_ambush_end.md: of the nest team (recs 33 gunner, 34 feeder, 35 lead) only the
 			//gunner moves: he walks to the gun's waypoint (MMGPoint 415) within about 4 s; the other two hold their marks
 			if( level.fl_axis_rec != NIL && level.fl_axis_rec[local.i] != NIL && level.fl_axis_rec[local.i] != 33 ){
