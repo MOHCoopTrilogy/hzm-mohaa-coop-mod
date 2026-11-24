@@ -1,0 +1,540 @@
+// coop_mod/burning.scr
+// HZM coop [smokefire, user 2026-11-24] BURNING SOLDIERS: an enemy caught by fire catches alight, panics, runs, then
+// either burns to death or throws himself down and rolls - and sometimes gets back up, scorched.
+// Design, vetting and the Phase 0 look: docs/proposals/smokefire_2026-11-24/BURNING.md.
+//
+//   coop_burn            0 off (default until the user has seen it) / 1 corpses only / 2 full (living burn)
+//   coop_burnMax 4  coop_burnCorpseMax 6  coop_burnTime 6  coop_burnChanceFire 35  coop_burnChanceFuel 25
+//   coop_burnChanceSpread 15  coop_burnRoll 30  coop_burnRollSave 50  coop_burnSmoulder 45
+//   coop_burnIgnite 1    dev (coop_dev 1 or cheats): ignite the enemy nearest player 1; resets to 0
+//
+// Who: ENEMIES ONLY (team german). Never: the shared scene test (officer.scr::coop_isProtectedActor), the boss
+// (flames + damage, no panic), manned gunners, dogs, wounded crawlers, actors in water. Never runs: SP, MP
+// (coop_mpRun), lobby, training, Omaha (m3l1a/b), the own-disc missions.
+// What lights a man: standing in a fire (map fire emitters, burning wrecks, living-fire fires if that system runs),
+// fire damage (mod 21 / 23, but not $world's 21 - that is a fire poll), and a blast within 160 u of fuel.
+// The death is the REAL death path (damage 150000, mod 23 MOD_ON_FIRE) - never `remove` (TRAPS T21).
+// Content (char skins, the burn anim pack, the flame tiks) ships in zzzzzzzzzzzzzzzzz_coop_burn.pk3 (gen_burn_pak.py).
+// ^~^~^ BURN lines are machine-parseable: on / off / ignite / end / extinguish / corpse / blocked.
+
+init:{
+	wait 2	// after the map script's own main (disc / stealth / lobby flags) - never inside main.scr::main
+	level.coop_burnOn = 0
+	level.coop_burnLive = 0
+	level.coop_burnCorpses = 0
+	level.coop_burnNextAny = 0
+	level.coop_burnZoneN = 0
+	level.coop_burnFuelN = 0
+	local.mode = waitthread burn_mode
+	if( local.mode < 1 ){
+		println "^~^~^ BURN off coop_burn 0"
+		end
+	}
+	local.why = waitthread burn_blocked
+	if( local.why != "" ){
+		println ( "^~^~^ BURN off " + local.why )
+		end
+	}
+	waitthread burn_scan
+	level.coop_burnOn = local.mode
+	println ( "^~^~^ BURN on mode " + local.mode + " zones " + level.coop_burnZoneN + " fuel " + level.coop_burnFuelN )
+	thread burn_poll
+	thread burn_dev
+}end
+
+burn_mode:{
+	local.v = getcvar( "coop_burn" )
+	if( local.v == "" ){ end 0 }
+	local.v = int( local.v )
+	if( local.v < 0 ){ local.v = 0 }
+	if( local.v > 2 ){ local.v = 2 }
+}end local.v
+
+// a tuning cvar with a fallback (getcvar creates a missing cvar EMPTY - TRAPS T7)
+burn_cv local.name local.def:{
+	local.v = getcvar( local.name )
+	if( local.v == "" ){ end local.def }
+	local.v = float( local.v )
+}end local.v
+
+burn_blocked:{
+	if( level.gametype == 0 ){ end "sp" }
+	if( level.coop_mpRun == 1 ){ end "mp" }
+	if( level.coop_lobbyMap == 1 ){ end "lobby" }
+	if( level.coop_trainingMap == 1 ){ end "training" }
+	local.m = getcvar( "mapname" )
+	if( local.m == "m3l1a" || local.m == "m3l1b" ){ end "omaha" }
+	if( level.coop_discBarksOnly == 1 ){ end "disc" }
+	if( local.m == "coop_fl_1_1" || local.m == "coop_fl_1_3" || local.m == "coop_ea_1_11" ){ end "disc" }
+}end ""
+
+// one sliced walk at map start: fire emitters become fire zones, fuel props become fuel sources
+burn_scan:{
+	local.max = int( getcvar( "maxentities" ) )
+	if( local.max <= 0 ){ local.max = 1024 }
+	for( local.n = 0; local.n < local.max; local.n++ ){
+		if( local.n % 16 == 0 ){ waitframe }	// small slices: string tests are script loops (Command overflow, bug-10495)
+		local.e = getentbyentnum local.n
+		if( local.e == NULL || local.e == NIL ){ continue }
+		if( local.e.classname == "Actor" || local.e.classname == "Player" ){ continue }
+		local.md = local.e.model
+		if( local.md == NIL || local.md == "" ){ continue }
+		local.em = waitthread burn_has2 local.md "emitters/" "Emitters/"
+		if( local.em == 1 ){
+			local.k = waitthread burn_has2 local.md "fire" "Fire"
+			if( local.k == 1 ){ waitthread burn_addZone local.e.origin 80; continue }
+			local.k = waitthread burn_has2 local.md "inferno" "Inferno"
+			if( local.k == 1 ){ waitthread burn_addZone local.e.origin 110; continue }
+			local.k = waitthread burn_has2 local.md "flame" "Flame"
+			if( local.k == 1 ){ waitthread burn_addZone local.e.origin 64 }
+			continue
+		}
+		local.k = waitthread burn_has2 local.md "barrel" "Barrel"
+		if( local.k != 1 ){ local.k = waitthread burn_has2 local.md "fuel" "Fuel" }
+		if( local.k != 1 ){ local.k = waitthread burn_has2 local.md "benzin" "Benzin" }
+		if( local.k == 1 && level.coop_burnFuelN < 48 ){
+			level.coop_burnFuelN++
+			level.coop_burnFuelOrg[level.coop_burnFuelN] = local.e.origin
+		}
+	}
+}end
+
+burn_addZone local.o local.r:{
+	if( level.coop_burnZoneN >= 48 ){ end }
+	level.coop_burnZoneN++
+	level.coop_burnZoneOrg[level.coop_burnZoneN] = local.o
+	level.coop_burnZoneR[level.coop_burnZoneN] = local.r
+}end
+
+burn_has2 local.s local.a local.b:{
+	local.r = waitthread burn_has local.s local.a
+	if( local.r == 1 ){ end 1 }
+	local.r = waitthread burn_has local.s local.b
+}end local.r
+
+burn_has local.s local.sub:{
+	local.n = local.s.size - local.sub.size
+	for( local.i = 0; local.i <= local.n; local.i++ ){
+		local.ok = 1
+		for( local.k = 0; local.k < local.sub.size; local.k++ ){
+			if( local.s[( local.i + local.k )] != local.sub[local.k] ){ local.ok = 0; break }
+		}
+		if( local.ok == 1 ){ end 1 }
+	}
+}end 0
+
+burn_in local.o local.r local.p:{
+	local.dz = local.p[2] - local.o[2]
+	if( local.dz < 0 - 48 || local.dz > 96 ){ end 0 }
+	local.dx = local.p[0] - local.o[0]
+	local.dy = local.p[1] - local.o[1]
+	if( local.dx * local.dx + local.dy * local.dy > local.r * local.r ){ end 0 }
+}end 1
+
+// fire strength at a point: 0 none, 1 weak (15 %), 2 strong (35 %)
+burn_fireAt local.p:{
+	for( local.i = 1; local.i <= level.coop_burnZoneN; local.i++ ){
+		local.in = waitthread burn_in level.coop_burnZoneOrg[local.i] level.coop_burnZoneR[local.i] local.p
+		if( local.in == 1 ){ end 2 }
+	}
+	if( level.coop_wreckN != NIL ){
+		for( local.i = 1; local.i <= level.coop_wreckN; local.i++ ){
+			if( level.coop_wreckOrg[local.i] == NIL ){ continue }
+			local.in = waitthread burn_in level.coop_wreckOrg[local.i] 140 local.p
+			if( local.in == 1 ){ end 2 }
+		}
+	}
+	// the living-fire prototype's registry, read only (coop_mod/firespread.scr owns it)
+	if( level.coop_fsN != NIL ){
+		for( local.i = 1; local.i <= level.coop_fsN; local.i++ ){
+			if( level.coop_fsState[local.i] != 1 ){ continue }
+			local.st = level.coop_fsStage[local.i]
+			local.r = 0
+			if( local.st == "l" ){ local.r = 110 }
+			if( local.st == "m" ){ local.r = 72 }
+			if( local.r < 1 ){ continue }
+			local.in = waitthread burn_in level.coop_fsOrg[local.i] local.r local.p
+			if( local.in == 1 && local.r > 100 ){ end 2 }
+			if( local.in == 1 ){ end 1 }
+		}
+	}
+}end 0
+
+burn_nearFuel local.p:{
+	for( local.i = 1; local.i <= level.coop_burnFuelN; local.i++ ){
+		if( vector_length( level.coop_burnFuelOrg[local.i] - local.p ) < 160 ){ end 1 }
+	}
+	local.f = waitthread burn_fireAt local.p
+	if( local.f > 0 ){ end 1 }
+	if( level.coop_wreckN != NIL ){
+		for( local.i = 1; local.i <= level.coop_wreckN; local.i++ ){
+			if( level.coop_wreckOrg[local.i] == NIL ){ continue }
+			if( vector_length( level.coop_wreckOrg[local.i] - local.p ) < 220 ){ end 1 }
+		}
+	}
+}end 0
+
+// every 0.5 s: enemies standing in a fire may catch
+burn_poll:{
+	while( 1 ){
+		wait 0.5
+		if( level.coop_burnOn < 1 ){ continue }
+		local.arr = level.coop_actorArray["german"]
+		if( local.arr == NIL ){ continue }
+		local.fire = level.coop_burnZoneN
+		if( level.coop_wreckN != NIL ){ local.fire = local.fire + level.coop_wreckN }
+		if( level.coop_fsN != NIL ){ local.fire = local.fire + level.coop_fsN }
+		if( local.fire < 1 ){ continue }
+		for( local.i = 1; local.i <= local.arr.size; local.i++ ){
+			local.a = local.arr[local.i]
+			if( local.a == NULL || local.a == NIL ){ continue }
+			if( !( isAlive local.a ) ){ continue }
+			if( local.a.flags["coop_burning"] == 1 ){ continue }
+			local.s = waitthread burn_fireAt local.a.origin
+			if( local.s < 1 ){ continue }
+			local.c = waitthread burn_cv "coop_burnChanceFire" 35
+			if( local.s == 1 ){ local.c = local.c * 0.4 }
+			if( randomint 100 < local.c ){ thread ignite local.a $world "fire" }
+		}
+	}
+}end
+
+// global/pain.scr::start, on every pain of every actor while the system is on (self = the actor)
+onPain local.attacker local.mod:{
+	if( level.coop_burnOn < 1 ){ end }
+	if( self == NULL || self == NIL ){ end }
+	if( self.team != "german" ){ end }
+	if( self.flags["coop_burning"] == 1 || self.flags["coop_burnt"] == 1 ){ end }
+	local.go = 0
+	if( local.mod == 21 || local.mod == 23 ){
+		if( local.attacker != $world ){ local.go = 1 }	// $world 21 = a fire poll: the zone roll above decides
+	}
+	else if( local.mod == 9 || local.mod == 10 || local.mod == 14 || local.mod == 16 || local.mod == 17 || local.mod == 28 || local.mod == 29 ){
+		local.nf = waitthread burn_nearFuel self.origin
+		local.c = waitthread burn_cv "coop_burnChanceFuel" 25
+		if( local.nf == 1 && randomint 100 < local.c ){ local.go = 1 }
+	}
+	if( local.go != 1 ){ end }
+	waitframe	// the blast may be his death: then he burns as a body
+	if( self == NULL || self == NIL ){ end }
+	if( isAlive self ){ thread ignite self local.attacker "blast" }
+	else{ thread burn_corpse self }
+}end
+
+// the one entry point: every source ends here
+ignite local.a local.igniter local.cause:{
+	if( local.a == NULL || local.a == NIL ){ end }
+	if( level.coop_burnOn < 1 ){ end }
+	if( !( isAlive local.a ) ){ end }
+	if( local.a.team != "german" ){ end }
+	if( local.a.flags["coop_burning"] == 1 ){ end }
+	if( local.a.flags["coop_burnNext"] != NIL && level.time < local.a.flags["coop_burnNext"] ){ end }
+	local.pr = waitthread coop_mod/officer.scr::coop_isProtectedActor local.a
+	if( local.pr == 1 ){ waitthread burn_log "blocked" local.a "scene"; end }
+	local.pr = waitthread coop_mod/officer.scr::coop_isMannedGunner local.a
+	if( local.pr == 1 ){ waitthread burn_log "blocked" local.a "gunner"; end }
+	if( local.a.flags["coop_limping"] == 1 ){ waitthread burn_log "blocked" local.a "crawler"; end }
+	if( local.a.model != NIL ){
+		local.pr = waitthread burn_has2 local.a.model "dog" "Dog"
+		if( local.pr == 1 ){ end }
+	}
+	local.pr = waitthread burn_inWater local.a
+	if( local.pr == 1 ){ end }
+	if( level.time < level.coop_burnNextAny ){ end }
+	local.boss = 0
+	if( level.coop_officer != NIL && level.coop_officer != NULL && local.a == level.coop_officer ){ local.boss = 1 }
+	if( local.boss == 0 && level.coop_burnOn < 2 ){ end }	// mode 1 = corpses only
+	local.mx = waitthread burn_cv "coop_burnMax" 4
+	if( level.coop_burnLive >= local.mx ){ end }
+	level.coop_burnNextAny = level.time + 0.75
+	if( local.igniter == NIL || local.igniter == NULL ){ local.igniter = $world }
+	if( local.boss == 1 ){ local.a thread burn_boss local.igniter; end }
+	local.a thread burn_live local.igniter local.cause
+}end
+
+burn_log local.what local.a local.txt:{
+	local.n = "-"
+	if( local.a != NULL && local.a != NIL ){ local.n = local.a.entnum }
+	println ( "^~^~^ BURN " + local.what + " ent " + local.n + " " + local.txt )
+}end
+
+burn_inWater local.a:{
+	local.t = traced ( local.a.origin + ( 0 0 40 ) ) ( local.a.origin + ( 0 0 2 ) ) 0 ( 0 0 0 ) ( 0 0 0 ) 56
+	if( local.t == NIL ){ end 0 }
+	if( local.t["fraction"] < 1 ){ end 1 }
+}end 0
+
+// an effect entity on a bone; NIL when the attach failed (16 children per entity, BURNING.md 3a)
+burn_fx local.a local.tik local.tag:{
+	local.f = spawn script_model
+	local.f model local.tik
+	waitframe
+	if( local.f == NULL || local.f == NIL ){ end NIL }
+	if( local.a == NULL || local.a == NIL ){ local.f remove; end NIL }
+	local.f notsolid
+	local.f rendereffects "+dontdraw"
+	local.f anim start
+	local.f attach local.a local.tag 0 ( 0 0 0 )
+	waitframe
+	if( local.f == NULL || local.f == NIL ){ end NIL }
+	if( local.a == NULL || local.a == NIL || vector_length( local.f.origin - local.a.origin ) > 140 ){
+		local.f remove
+		println ( "^~^~^ BURN attach-failed " + local.tag )
+		end NIL
+	}
+}end local.f
+
+burn_rm local.f:{
+	if( local.f != NIL && local.f != NULL ){ local.f remove }
+}end
+
+// the living burn (self = the burning man)
+burn_live local.igniter local.cause:{
+	level.coop_burnLive++
+	local.a = self
+	local.a.flags["coop_burning"] = 1
+	local.a.flags["coop_burnt"] = 1
+	local.a.coop_burnt = 1
+	// the drivers that never ask the shared scene test skip these (BURNING.md 1c / vetting finding 5)
+	local.a.flags["coop_retreating"] = 1
+	local.a.flags["coop_smokeHold"] = 1
+	local.a.coop_aiDisabled = 1
+	waitthread burn_log "ignite" local.a local.cause
+	waitthread burn_alarm
+	// UN-BUFFER first (wounded.scr): real HP back into health, handler detached, THEN nolongpain - else a bullet
+	// never lowers his HP (Actor::HandlePain). Never enablePain 0.
+	if( local.a.flags["coop_actorActualHealth"] != NIL && local.a.flags["coop_actorActualHealth"] > 0 ){
+		local.a.health = local.a.flags["coop_actorActualHealth"]
+	}
+	local.a.flags["coop_actorStopPainHandler"] = 1
+	local.a.nolongpain = 1
+	local.a.enableEnemy = 0
+	local.a.ignorebadplaces = 1
+	local.a holster
+	local.a forceactivate
+	local.f1 = waitthread burn_fx local.a "models/emitters/coop_burn_torso.tik" "Bip01 Spine1"
+	local.f2 = NIL
+	local.f3 = NIL
+	local.a thread burn_screams
+	local.bp = "coop_burn" + local.a.entnum
+	level badplace local.bp local.a.origin 160
+	thread burn_badplaceOff local.bp 4
+	if( local.a != NULL && isAlive local.a ){
+		local.a anim_scripted scared_run_intro
+		wait 1.1
+	}
+	if( local.a != NULL && isAlive local.a ){ local.a anim "idle" }
+	local.t0 = level.time
+	local.dur = waitthread burn_cv "coop_burnTime" 6
+	local.dur = local.dur - 2 + randomfloat 4
+	if( level.coop_weatherRain == 1 || level.coop_weatherSnow == 1 ){ local.dur = local.dur * 0.6 }
+	local.charred = 0
+	local.legs = 2 + randomint 2
+	local.f2try = 0
+	local.rolled = 0
+	local.out = 0
+	// PANIC RUN: short legs to fresh waypoints, polled, never `waittill movedone` / `turndone` (TRAPS T16)
+	for( local.leg = 1; local.leg <= local.legs; local.leg++ ){
+		if( local.a == NULL || !( isAlive local.a ) ){ break }
+		local.yaw = randomfloat 360
+		local.d = 150 + randomint 150
+		local.dir = angles_toforward ( 0 local.yaw 0 )
+		local.dest = local.a.origin + ( vector_scale local.dir local.d )
+		local.g = waitthread coop_mod/officer.scr::coop_find_ground local.dest
+		if( local.g != NIL ){ local.dest = local.g }
+		local.wp = spawn info_waypoint origin local.dest
+		waitframe
+		if( local.a != NULL && isAlive local.a ){
+			local.a.movedoneradius = 48
+			local.a runto local.wp
+		}
+		local.tl = level.time + 2
+		while( local.a != NULL && isAlive local.a && level.time < local.tl ){
+			wait 0.25
+			if( local.a == NULL || !( isAlive local.a ) ){ break }
+			if( vector_length( local.a.origin - local.dest ) < 56 ){ break }
+			local.w = waitthread burn_inWater local.a
+			if( local.w == 1 ){ local.out = 1; break }
+			if( local.f2try != 1 && level.time - local.t0 > 1 ){
+				local.f2try = 1
+				local.f2 = waitthread burn_fx local.a "models/emitters/coop_burn_limb.tik" "Bip01 R Forearm"
+			}
+		}
+		waitthread burn_rm local.wp
+		if( local.out == 1 ){ break }
+		if( level.time - local.t0 > local.dur ){ break }
+	}
+	if( local.a != NULL && isAlive local.a && local.out == 0 ){
+		// flames on a limb, then the char (BURNING.md 3a / 3d)
+		waitthread burn_char local.a
+		local.charred = 1
+	}
+	// THE END: collapse (70 %), or drop and roll on the ground - and half of those get back up
+	local.end = "dead"
+	if( local.out == 1 ){ local.end = "water" }
+	else if( local.a != NULL && isAlive local.a ){
+		local.c = waitthread burn_cv "coop_burnRoll" 30
+		if( randomint 100 < local.c ){
+			local.rolled = 1
+			local.a anim_scripted burn_writhe
+			if( local.f3 == NIL ){ local.f3 = waitthread burn_fx local.a "models/emitters/coop_burn_limb.tik" "Bip01 L Calf" }
+			wait ( 2 + randomfloat 1 )
+			local.c = waitthread burn_cv "coop_burnRollSave" 50
+			if( local.a != NULL && isAlive local.a && randomint 100 < local.c ){ local.end = "rolled" }
+		}
+		else{
+			if( local.f3 == NIL ){ local.f3 = waitthread burn_fx local.a "models/emitters/coop_burn_limb.tik" "Bip01 L Calf" }
+		}
+	}
+	if( local.a != NULL && isAlive local.a && local.charred == 0 ){ waitthread burn_char local.a }
+	if( local.a != NULL && isAlive local.a && ( local.end == "rolled" || local.end == "water" ) ){
+		// EXTINGUISHED: flames out, wisps of smoke, get up, fight on scorched (his HP stays un-buffered, like a limper's)
+		local.a.flags["coop_burning"] = 0
+		waitthread burn_rm local.f1
+		waitthread burn_rm local.f2
+		waitthread burn_rm local.f3
+		local.s = waitthread burn_fx local.a "models/emitters/coop_burn_smoulder.tik" "Bip01 Spine1"
+		thread burn_rmLater local.s 10
+		waitthread burn_log "extinguish" local.a local.end
+		if( local.end == "rolled" && local.a != NULL && isAlive local.a ){
+			local.a anim_scripted burn_getup_knees
+			wait 1.3
+			if( local.a != NULL && isAlive local.a ){ local.a anim_scripted burn_getup_stand }
+			wait 1.3
+		}
+		if( local.a != NULL && isAlive local.a ){
+			local.a.flags["coop_burnNext"] = level.time + 10
+			local.a anim "idle"
+			local.a unholster	// the bug-3052 holster hold re-holsters every frame until a script unholster
+			local.a.nolongpain = 0
+			local.a.flags["coop_retreating"] = 0
+			local.a.flags["coop_smokeHold"] = 0
+			local.a.coop_aiDisabled = 0
+			local.a.enableEnemy = 1
+			local.a forceactivate
+			local.tgt = waitthread coop_mod/replace.scr::player_closestTargetable local.a
+			if( local.tgt != NULL && local.tgt != NIL ){ local.a thread coop_mod/aihandler.scr::attackPlayer local.tgt }
+		}
+		level.coop_burnLive--
+		end
+	}
+	// DEATH through the real path; kill credit to the igniter (addKillToPlayer reads self.fact)
+	if( local.a != NULL && isAlive local.a ){
+		if( local.rolled == 0 ){ local.a.deathanim = "burn_death_fire" }	// from the ground, killed.scr picks
+		if( local.a.fact == NIL ){ local.a.fact = local CreateListener }
+		local.a.fact.attacker = local.igniter
+		local.a.fact.meansofdeath = 23
+		local.a.flags["coop_burning"] = 0
+		local.loc = 0 - 1
+		local.a damage local.igniter 150000 local.igniter local.a.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 23 local.loc
+	}
+	waitthread burn_log "end" local.a local.end
+	level.coop_burnLive--
+	// the body: flames die down to a smoulder (BURNING.md 3e)
+	thread burn_smoulderBody local.a local.f1 local.f2 local.f3
+}end
+
+// one-step char on every surface that has the char family (skin 4); re-applied after a weapon swap would rebuild
+// the composite (Actor::setModel, coop_surfCarry). Respects the gore master gates.
+burn_char local.a:{
+	if( local.a == NULL || local.a == NIL ){ end }
+	if( getcvar( "com_blood" ) == "0" ){ end }
+	if( getcvar( "coop_goreSkins" ) == "0" ){ end }
+	local.a surface "all" "+skin4"
+}end
+
+burn_screams:{
+	local.n = 0
+	while( self != NULL && self != NIL && isAlive self && self.flags["coop_burning"] == 1 && local.n < 8 ){
+		self playsound snd_coop_burn_scream
+		local.n++
+		wait ( 1.4 + randomfloat 0.8 )
+	}
+}end
+
+burn_alarm:{
+	if( level.coop_bustLoud == 1 ){ end }
+	if( level.coop_stealthMap == 1 || level.coop_enableDisguises == 1 ){
+		thread coop_mod/bust.scr::coop_bustGoLoud "a man on fire"
+	}
+}end
+
+burn_badplaceOff local.name local.t:{
+	wait local.t
+	level removebadplace local.name
+}end
+
+burn_rmLater local.f local.t:{
+	wait local.t
+	waitthread burn_rm local.f
+}end
+
+// the boss: burns for 3 s, no panic (a screaming boss is a softlock risk and an anticlimax)
+burn_boss local.igniter:{
+	local.f = waitthread burn_fx self "models/emitters/coop_burn_torso.tik" "Bip01 Spine1"
+	waitthread burn_log "ignite" self "boss"
+	wait 3
+	waitthread burn_rm local.f
+}end
+
+// a body that died in the fire or the blast (no panic): flames on the corpse, char, then the smoulder
+burn_corpse local.a:{
+	if( local.a == NULL || local.a == NIL ){ end }
+	if( local.a.flags["coop_burnt"] == 1 ){ end }
+	local.mx = waitthread burn_cv "coop_burnCorpseMax" 6
+	if( level.coop_burnCorpses >= local.mx ){ end }
+	local.a.flags["coop_burnt"] = 1
+	local.a.coop_burnt = 1
+	waitthread burn_log "corpse" local.a "-"
+	local.f1 = waitthread burn_fx local.a "models/emitters/coop_burn_torso.tik" "Bip01 Spine1"
+	local.f2 = waitthread burn_fx local.a "models/emitters/coop_burn_limb.tik" "Bip01 L Calf"
+	wait 3
+	waitthread burn_char local.a
+	thread burn_smoulderBody local.a local.f1 local.f2 NIL
+}end
+
+burn_smoulderBody local.a local.f1 local.f2 local.f3:{
+	level.coop_burnCorpses++
+	if( local.a != NULL && local.a != NIL ){ waitthread burn_char local.a }
+	wait 6
+	waitthread burn_rm local.f2
+	waitthread burn_rm local.f3
+	wait 2
+	waitthread burn_rm local.f1
+	local.s = NIL
+	if( local.a != NULL && local.a != NIL ){ local.s = waitthread burn_fx local.a "models/emitters/coop_burn_smoulder.tik" "Bip01 Spine1" }
+	local.t = waitthread burn_cv "coop_burnSmoulder" 45
+	while( local.t > 0 ){
+		wait 1
+		local.t--
+		if( local.a == NULL || local.a == NIL ){ break }	// the body went: ~Entity removed the smoulder with it
+	}
+	waitthread burn_rm local.s
+	level.coop_burnCorpses--
+}end
+
+// dev: coop_burnIgnite 1 ignites the enemy nearest player 1 (needs coop_dev 1 or cheats)
+burn_dev:{
+	while( 1 ){
+		wait 0.5
+		if( getcvar( "coop_burnIgnite" ) != "1" ){ continue }
+		setcvar "coop_burnIgnite" "0"
+		if( getcvar( "coop_dev" ) != "1" && getcvar( "cheats" ) != "1" ){ continue }
+		if( $player == NULL || $player[1] == NULL ){ continue }
+		local.p = $player[1]
+		local.best = NIL
+		local.bd = 99999
+		local.arr = level.coop_actorArray["german"]
+		if( local.arr == NIL ){ continue }
+		for( local.i = 1; local.i <= local.arr.size; local.i++ ){
+			local.e = local.arr[local.i]
+			if( local.e == NULL || local.e == NIL || !( isAlive local.e ) ){ continue }
+			local.d = vector_length( local.e.origin - local.p.origin )
+			if( local.d < local.bd ){ local.bd = local.d; local.best = local.e }
+		}
+		if( local.best != NIL ){
+			level.coop_burnNextAny = 0
+			thread ignite local.best local.p "dev"
+		}
+	}
+}end
