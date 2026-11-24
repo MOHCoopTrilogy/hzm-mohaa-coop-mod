@@ -1,0 +1,204 @@
+//=========================================================================
+// eatactic.scr - [eatactic 2026-11-24] the Dying Breath (EA disc 1_11) soldiers fight the way the original's own
+// tactic list does (user 2026-11-24: partisans and Germans "still move and behave funnily"; engine changes approved).
+// Decoded (FIDELITY C70, EA_PROGRESS behaviour pass): every soldier runs Tactic_Default, a priority list
+// HitReaction > Agony > AmbientICS > GrenadeReactions > MMG > CloseCombat > CoverPoint > FixedFire. Ours:
+//  - CoverPoint: the stock cover think (type_attack cover) on the converted cover rigs (C57 path nodes), with the
+//    original's cover clips at crate / corner nodes (anim/ea_cover.scr) when the player's pak has them;
+//  - FixedFire: no cover rig within 10 m (the tactic's own range, 520u at 52u/m) -> the turret think, holding his
+//    spot (game.dll coop_fixedfire: no side-steps), turning with the original's 45 / 90 / 180 turn clips picked at
+//    30 / 60 / 120 degrees;
+//  - none of the mod's generic flavour layers the original does not have: personality roles (aggr / flank / prone),
+//    the arrival slide, the suppression flinch. Surrender stays (a mod gameplay feature, listed in FIDELITY C70).
+// Only the coop_ea_* maps call this file; nothing here runs on a base map or in MP. coop_eaTactic 0 = all of it off
+// (the behaviour before 2026-11-24); coop_eaTacLog 1 = a per-soldier state log (^~^~^ EATAC) for the comparison runs.
+//=========================================================================
+
+// once per level (maps/coop_ea_1_11.scr::main, before any soldier spawns)
+init:{
+	level.coop_eaTac = 1
+	if( getcvar "coop_eaTactic" == "0" ){ level.coop_eaTac = 0 }
+	level.coop_eaTacEng = 0
+	if( getcvar "sv_hzmEaTactic" == "1" && getcvar "coop_eaTacEngine" != "0" ){ level.coop_eaTacEng = 1 }
+	level.coop_eaTacCov = 0
+	if( getcvar "sv_hzmCoverNodes" == "1" ){ level.coop_eaTacCov = 1 }
+	level.coop_eaTacN = 0
+	if( level.coop_sqEng == NIL ){ waitthread coop_mod/sqeng.scr::init }
+	println( "^~^~^ EATAC init on=" + level.coop_eaTac + " eng=" + level.coop_eaTacEng + " nodes=" + level.coop_eaTacCov )
+	if( getcvar "coop_eaTacLog" == "1" ){ thread logger }
+}end
+
+// the same frame the soldier is spawned (ea_mk_actor), before aihandler's per-actor passes see him: their own latches
+// keep the personality roll and the dynamics monitors off him (officer.scr coop_apply_personality /
+// coop_attach_dynamics), and the surrender monitor is put back by hand
+spawned local.e:{
+	if( level.coop_eaTac != 1 ){ end }
+	if( local.e == NIL || local.e == NULL ){ end }
+	local.e.flags["coop_personality_set"] = 1
+	local.e.flags["coop_dynAttached"] = 1
+	local.e.flags["ea_tac"] = 1
+	local.e thread actor
+}end
+
+// per soldier: CoverPoint / FixedFire, and the turn clips
+actor:{
+	wait 1
+	if( self == NULL ){ end }
+	if( !( isalive self ) ){ end }
+	if( self.team != "american" ){ thread coop_mod/officer.scr::coop_squad_surrender self }
+	local.g = self.weapongroup
+	if( local.g == "mp40" || local.g == "thompson" || local.g == "rifle" ){
+		if( level.ea_anim != NIL && level.ea_anim["cv"] == 1 ){
+			self.flags["ea_cvg"] = local.g
+			self.flags["ea_cvs"] = 1
+			if( local.g == "mp40" ){ self.flags["ea_cvs"] = 3 }
+			if( local.g == "thompson" ){ self.flags["ea_cvs"] = 4 }
+			self.flags["ea_cv"] = 1
+		}
+	}
+	if( level.ea_anim != NIL && level.ea_anim["turn"] == 1 ){ self thread turns }
+	self.flags["ea_tacMode"] = ""
+	//FixedFire whenever the turret think has him (never a side-step / face-step), whichever way he got there
+	waitthread coop_mod/eataceng.scr::fixedfire self 1
+	local.retry = 0
+	local.want = ""
+	local.prev = ""
+	while( self != NULL && isalive self ){
+		//a man the map owns (MG seat, scene, pose point, the player squad's brain) keeps what the map gave him
+		local.mine = 1
+		if( self.flags["ea_mg"] == 1 || self.flags["ea_mgGo"] == 1 ){ local.mine = 0 }
+		if( self.flags["ea_pose"] != NIL && self.flags["ea_pose"] > 0 ){ local.mine = 0 }
+		local.ta = self.type_attack
+		if( local.ta != "turret" && local.ta != "cover" ){ local.mine = 0 }
+		if( local.mine == 1 && self.flags["ea_cvT"] != NIL && level.time - self.flags["ea_cvT"] < 4 ){ local.mine = 0 }
+		if( local.mine == 1 ){
+			local.want = "cover"
+			if( level.coop_eaTacCov == 1 ){
+				local.ns = waitthread coop_mod/sqeng.scr::nodes self.origin 520 96 1
+				if( local.ns == NIL ){ local.want = "fixed" }
+				else if( local.ns.size < 1 ){ local.want = "fixed" }
+			}
+			//two checks in a row (the tactic's 2 s) before he changes his way of fighting. The engine's own cover think
+			//falls back to the turret think when it finds no cover (actor_cover.cpp: the original's CoverPoint ->
+			//FixedFire order); he is handed back to cover at most every 6 s while a rig is near
+			if( local.want == local.prev ){
+				if( local.want == "cover" && local.ta == "turret" && level.time >= local.retry ){
+					self type_attack cover
+					local.retry = level.time + 6
+				}
+				if( local.want == "fixed" && local.ta == "cover" ){ self type_attack turret }
+				self.flags["ea_tacMode"] = local.want
+			}
+			local.prev = local.want
+		}
+		wait 2
+	}
+}end
+
+// the original turns a standing / crouched soldier with a turn clip when his target is 30 / 60 / 120 degrees off
+// (DEFAULT.XBE 0x29118-0x291bb). The clip is written unturned (converter eaanimconv TURNS); the engine turns him over
+// the clip at its rate (turnspeed), so the body follows the original's turn and ends square: no pop, no foot glide
+turns:{
+	local.base = 180
+	self turnspeed local.base
+	local.last = self.origin
+	local.hold = 0
+	local.holdYa = 0
+	while( self != NULL && isalive self ){
+		wait 0.1
+		if( self == NULL ){ end }
+		local.mv = vector_length( self.origin - local.last )
+		local.last = self.origin
+		if( self.thinkstate != "attack" || local.mv > 2 ){ continue }
+		if( self.flags["ea_cvT"] != NIL && level.time - self.flags["ea_cvT"] < 4 ){ continue }
+		if( self.flags["ea_mg"] == 1 || self.flags["ea_mgGo"] == 1 ){ continue }
+		if( self.enemy == NULL || self.enemy == NIL ){ continue }
+		local.p = self.position
+		if( local.p != "stand" && local.p != "crouch" ){ continue }
+		local.v = self.enemy.origin - self.origin
+		local.an = vector_toangles local.v
+		local.ya = local.an[1]
+		local.d = local.ya - self.angles[1]
+		while( local.d > 180 ){ local.d = local.d - 360 }
+		while( local.d < ( 0 - 180 ) ){ local.d = local.d + 360 }
+		local.ad = local.d
+		if( local.ad < 0 ){ local.ad = 0 - local.ad }
+		if( local.ad <= 30 ){ continue }
+		//the engine is not turning him that way (an aim within the upper body's own reach, a cover point's facing):
+		//after a turn that moved him less than 10 degrees, no new one for 3 s unless the target moves 30 degrees on
+		if( level.time < local.hold && local.ya - local.holdYa < 30 && local.holdYa - local.ya < 30 ){ continue }
+		local.sz = 45
+		if( local.ad > 60 ){ local.sz = 90 }
+		if( local.ad > 120 ){ local.sz = 180 }
+		local.sd = "l"
+		if( local.d < 0 ){ local.sd = "r" }
+		local.t = 0.40
+		if( local.p == "crouch" ){
+			local.t = 0.47
+			if( local.sz == 90 ){ local.t = 0.53 }
+			if( local.sz == 180 ){ local.t = 1.2 }
+		}else if( local.sz == 180 ){ local.t = 1.35 }
+		local.rate = local.ad / local.t
+		if( local.rate < 30 ){ local.rate = 30 }
+		local.yaw0 = self.angles[1]
+		self turnspeed local.rate
+		self setmotionanim ( "ea_turn_" + local.p + "_" + local.sd + local.sz )
+		if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EATURN " + self.entnum + " " + local.p + " " + local.sd + local.sz + " off " + int( local.d ) ) }
+		wait local.t
+		if( self == NULL ){ end }
+		if( !( isalive self ) ){ end }
+		self turnspeed local.base
+		//back to the aim legs the anim script gave him (aim.scr), unless he has moved on to something else
+		if( self.thinkstate == "attack" && vector_length( self.origin - local.last ) <= 2 && self.position == local.p ){
+			if( local.p == "crouch" ){ self setmotionanim ( self.weapongroup + "_crouch_alert" ) }
+			else{ self setmotionanim ( self.weapongroup + "_stand_alert_legs" ) }
+		}
+		local.last = self.origin
+		local.got = self.angles[1] - local.yaw0
+		while( local.got > 180 ){ local.got = local.got - 360 }
+		while( local.got < ( 0 - 180 ) ){ local.got = local.got + 360 }
+		if( local.got < 10 && local.got > ( 0 - 10 ) ){
+			local.hold = level.time + 3
+			local.holdYa = local.ya
+		}
+		wait 0.3
+	}
+}end
+
+// [coop_eaTacLog 1] two lines a second: every living disc soldier within 2500u of a player
+logger:{
+	level.coop_eaTacLogOn = 1
+	local.obs = 0
+	if( getcvar "coop_dev" == "1" && getcvar "coop_eaTacObserver" == "1" ){ local.obs = 1 }
+	while( 1 ){
+		wait 0.5
+		//[dev, comparison runs] the observer takes no damage (coop_dev 1 + coop_eaTacObserver 1)
+		if( local.obs == 1 ){
+			for( local.k = 1; local.k <= $player.size; local.k++ ){ $player[local.k] nodamage }
+		}
+		if( level.ea_actN == NIL ){ continue }
+		for( local.i = 1; local.i <= level.ea_actN; local.i++ ){
+			local.a = level.ea_actE[local.i]
+			if( local.a == NIL || local.a == NULL ){ continue }
+			if( !( isalive local.a ) ){ continue }
+			local.near = 0
+			for( local.k = 1; local.k <= $player.size; local.k++ ){
+				if( vector_length( $player[local.k].origin - local.a.origin ) < 2500 ){ local.near = 1 }
+			}
+			if( local.near == 0 ){ continue }
+			local.en = -1
+			local.ed = -1
+			if( local.a.enemy != NULL && local.a.enemy != NIL ){
+				local.en = local.a.enemy.entnum
+				local.ed = int( vector_length( local.a.enemy.origin - local.a.origin ) )
+			}
+			local.role = local.a.flags["coop_role"]
+			if( local.role == NIL ){ local.role = "-" }
+			local.md = local.a.flags["ea_tacMode"]
+			if( local.md == NIL || local.md == "" ){ local.md = "-" }
+			local.cv = 0
+			if( local.a.flags["ea_cvT"] != NIL && level.time - local.a.flags["ea_cvT"] < 4 ){ local.cv = 1 }
+			println( "^~^~^ EATAC t=" + level.time + " ent=" + local.a.entnum + " team=" + local.a.team + " at=" + local.a.origin + " yaw=" + int( local.a.angles[1] ) + " think=" + local.a.thinkstate + " type=" + local.a.type_attack + " pos=" + local.a.position + " role=" + local.role + " mode=" + local.md + " cv=" + local.cv + " enemy=" + local.en + " d=" + local.ed )
+		}
+	}
+}end
