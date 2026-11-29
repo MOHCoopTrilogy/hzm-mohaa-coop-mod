@@ -3,8 +3,10 @@
 // edit the generator, not this file. Four spreads x two variants: mist (fine radial spray), streak (a fan stretched along
 // the bullet), splash (heavy: blot, spines, droplets), drip (vertical walls: runs down to a bead).
 // COLOUR = the mod's blood colour authority, textures/sprites/bloodsplat.tga: flat RGB 21 2 0 (#150200), shape in alpha.
-// rgbGen identity draws that baked colour; alphaGen vertex lets cgame fade the oldest over coop_wallBloodMax; polygonOffset
-// as coop_bloodsplat. Name prefix coop_wallblood_ is what cg_marks.c keys its lifetime and cap on.
+// rgbGen VERTEX: CG_Decal lays every decal with dolighting, so the vertex colour is the light grid at the mark (renderer
+// R_GetLightingForDecal) - the baked colour sits in the scene, dark in shadow and the bloodsplat value in full light (QA
+// 2026-11-29: rgbGen identity read as glowing red on the dark Frontline walls). alphaGen vertex lets cgame fade the oldest
+// over coop_wallBloodMax; polygonOffset as coop_bloodsplat. Name prefix coop_wallblood_ is what cg_marks.c keys its lifetime and cap on.
 
 coop_wallblood_mist1
 {
@@ -12,7 +14,7 @@ coop_wallblood_mist1
 	{
 		map textures/coop_fx/coop_wallblood_mist1.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -23,7 +25,7 @@ coop_wallblood_mist2
 	{
 		map textures/coop_fx/coop_wallblood_mist2.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -34,7 +36,7 @@ coop_wallblood_streak1
 	{
 		map textures/coop_fx/coop_wallblood_streak1.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -45,7 +47,7 @@ coop_wallblood_streak2
 	{
 		map textures/coop_fx/coop_wallblood_streak2.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -56,7 +58,7 @@ coop_wallblood_splash1
 	{
 		map textures/coop_fx/coop_wallblood_splash1.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -67,7 +69,7 @@ coop_wallblood_splash2
 	{
 		map textures/coop_fx/coop_wallblood_splash2.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -78,7 +80,7 @@ coop_wallblood_drip1
 	{
 		map textures/coop_fx/coop_wallblood_drip1.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
@@ -89,7 +91,7 @@ coop_wallblood_drip2
 	{
 		map textures/coop_fx/coop_wallblood_drip2.tga
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
+		rgbGen vertex
 		alphaGen vertex
 	}
 }
