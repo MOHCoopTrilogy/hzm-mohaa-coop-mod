@@ -63,6 +63,19 @@ cover_place local.player:{
 		end
 	}
 
+	//[bug-11699, Grahn v1.10.92 m5l3 "i am stuck in a sand bag my friend placced out"] NEVER ON SOMEONE. The nine collision
+	//boxes used to go down with `safesolid`, which waits only while the box's OWN trace names a Sentient (Entity::SafeSolid).
+	//The boxes overlap their neighbours and a solid script_object is CONTENTS_BBOX (in MASK_SAFESOLID), so a box that held a
+	//player AND an already-solid neighbour got the neighbour back from the trace and went solid round him: a man lying there
+	//could not get up ("No room to get up here" x41) or crawl out. Every box spot is now tested for a body (players are
+	//CONTENTS_BODY, actors NOBOTCLIP) and a coop spawn before anything is placed, and the bag is refused.
+	local.yaw0 = local.player.viewangles[1]
+	local.blk = waitthread cover_blocked local.hitpos local.yaw0
+	if( local.blk != "" ){
+		waitthread coop_mod/feed.scr::feed_player local.player 2 "sandbag" ( "Cannot place here - " + local.blk )
+		end
+	}
+
 	local.slot = level.coop_cover_count
 	if( local.slot == NIL ){ local.slot = 0 }
 	local.slot++
@@ -112,7 +125,7 @@ cover_place local.player:{
 		local.box = spawn script_object
 		local.box.origin = local.wp
 		local.box setsize ( -20 -20 0) (20 20 54)		// [user 07-10] 54u - reconciles TWO needs. The engine take-cover check (player.cpp TickCoopCover) only accepts LOW cover: solid at chest 36u AND CLEAR at head 58u (so you can peek over standing). 64u blocked the 58u head trace -> read as a wall -> "not crouch cover". 48u was recognized but left a crouched head exposed. 54u is < 58u (cover function works) AND >= a crouched body (protected WHILE in cover / crouched behind it). You pop up/blind-fire over the top to shoot (exposed then, by design).
-		local.box safesolid
+		local.box solid		//[bug-11699] was safesolid (see cover_blocked): the spots were just proven empty, and cover_unstick owns the rest
 		level.coop_cover_box[local.slot][local.b] = local.box
 		local.b++
 	}
@@ -122,6 +135,128 @@ cover_place local.player:{
 	level.coop_cover_owner_ent[local.slot] = local.player
 
 	local.player.flags["coop_cover_placements"] = local.curr_placements - 1
+	thread cover_unstick local.slot
+}end
+
+
+//[bug-11699] "" when all nine box spots of a bag at local.pos / local.yaw are free, else the reason. Same arc as cover_place.
+//A bag may still be built against a wall or another bag: only bodies (cover_body) and the coop spawns refuse it.
+cover_blocked local.pos local.yaw:{
+	local.ang = ( 0 0 0 )
+	local.ang[1] = local.yaw
+	local.f = angles_toforward local.ang
+	local.l = angles_toleft local.ang
+	local.ox[1] = 4
+	local.oy[1] = -76
+	local.ox[2] = 24
+	local.oy[2] = -70
+	local.ox[3] = 41
+	local.oy[3] = -53
+	local.ox[4] = 52
+	local.oy[4] = -27
+	local.ox[5] = 56
+	local.oy[5] = 4
+	local.ox[6] = 52
+	local.oy[6] = 35
+	local.ox[7] = 41
+	local.oy[7] = 61
+	local.ox[8] = 24
+	local.oy[8] = 78
+	local.ox[9] = 4
+	local.oy[9] = 84
+	local.pass = waitthread cover_passent
+	local.b = 1
+	while( local.b <= 9 ){
+		local.wp = local.pos + (local.f * local.ox[local.b]) + (local.l * local.oy[local.b])
+		local.who = waitthread cover_body local.wp 4 local.pass
+		if( local.who >= 0 ){
+			println( "^~^~^ COVERBLOCK body box=" + local.b + " at " + local.wp + " ent=" + local.who + " world=" + local.pass )
+			end "someone is in the way"
+		}
+		local.s = 1
+		while( local.s <= 8 ){
+			local.so = level.flags[ "coop_spawn" + local.s + "origin" ]
+			if( local.so != NIL ){
+				local.dv = local.so - local.wp
+				local.dz = local.dv[2]
+				local.dv[2] = 0
+				local.dl = vector_length local.dv
+				if( local.dl < 64 && local.dz < 96 && local.dz > -96 ){
+					println( "^~^~^ COVERBLOCK spawn box=" + local.b + " at " + local.wp + " spawn=" + local.s )
+					end "too close to a spawn point"
+				}
+			}
+			local.s++
+		}
+		local.b++
+	}
+}end ""
+
+//[bug-11699] the entity number of a body inside the 40x40x54 box at local.wp (grown by local.m on every side), else -1.
+//Position tests (a box trace that starts and ends at the spot). The WORLD answers them whatever the mask: on m5l3's cobbles a
+//BODY-only test returned the world (4094) for a box that only grazed a kerb, and a trace that starts in the world stops there
+//without looking at entities (SV_Trace). So a world hit never counts, and the box is tested twice:
+//  full height, CONTENTS_BODY (players, Player::setContentsSolid; a prone man is only 20 high)
+//  from step height (18) up, BODY | NOBOTCLIP (actors are NOBOTCLIP, Actor::setContentsSolid), clear of sloped ground
+//The pass entity is the world's own number, which no body has; 0 would have skipped client 0, the host.
+cover_body local.wp local.m local.pass:{
+	local.r = 0 - 1
+	local.h = 20 + local.m
+	local.z = 54 + local.m
+	local.mn = ( 0 0 0 ) - ( local.h local.h 0 )
+	local.mx = ( local.h local.h local.z )
+	local.o = local.wp + ( 0 0 1 )
+	local.tr = traced local.o local.o local.pass local.mn local.mx 33554432
+	if( ( local.tr["startSolid"] == 1 || local.tr["allSolid"] == 1 ) && local.tr["entityNum"] != local.pass ){
+		local.r = local.tr["entityNum"]
+		end local.r
+	}
+	local.o = local.wp + ( 0 0 18 )
+	local.mx[2] = 36 + local.m
+	local.tr = traced local.o local.o local.pass local.mn local.mx 33554944
+	if( ( local.tr["startSolid"] == 1 || local.tr["allSolid"] == 1 ) && local.tr["entityNum"] != local.pass ){
+		local.r = local.tr["entityNum"]
+	}
+}end local.r
+
+// a world entity number for `traced` to pass over: ENTITYNUM_WORLD is MAX_GENTITIES - 2, read from the world itself so a
+// build with a different GENTITYNUM_BITS still gets the right one
+cover_passent:{
+	local.n = 1022
+	local.w = $world
+	if( local.w != NULL ){ local.n = local.w.entnum }
+}end local.n
+
+
+//[bug-11699] the way OUT for anyone already inside a bag (respawned into it, an actor spawned there, a bag from before this
+//fix). Every 0.25 s each box is position-tested for a body (cover_body); a box holding someone goes
+//notsolid at once - the man inside can stand up and walk out - and is made solid again only once it is clear.
+cover_unstick local.slot:{
+	local.pass = waitthread cover_passent
+	while( level.coop_cover_visual[local.slot] != NIL && level.coop_cover_visual[local.slot] != NULL ){
+		local.bc = level.coop_cover_boxcount[local.slot]
+		if( local.bc == NIL ){ break }
+		local.b = 1
+		while( local.b <= local.bc ){
+			local.bx = level.coop_cover_box[local.slot][local.b]
+			if( local.bx != NULL && local.bx != NIL ){
+				local.who = waitthread cover_body local.bx.origin 0 local.pass
+				local.inside = 0
+				if( local.who >= 0 ){ local.inside = 1 }
+				if( local.inside == 1 && local.bx.coop_freed != 1 ){
+					local.bx notsolid
+					local.bx.coop_freed = 1
+					println( "^~^~^ COVERUNSTICK free slot=" + local.slot + " box=" + local.b + " ent=" + local.who )
+				} else if( local.inside == 0 && local.bx.coop_freed == 1 ){
+					local.bx solid
+					local.bx.coop_freed = 0
+					println( "^~^~^ COVERUNSTICK resolid slot=" + local.slot + " box=" + local.b )
+				}
+			}
+			local.b++
+		}
+		wait 0.25
+	}
 }end
 
 
