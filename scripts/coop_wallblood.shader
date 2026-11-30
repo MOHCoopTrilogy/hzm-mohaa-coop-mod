@@ -182,3 +182,69 @@ coop_wallblood_drip4
 		alphaGen vertex
 	}
 }
+
+coop_wallblood_run1
+{
+	polygonOffset
+	{
+		clampmap textures/coop_fx/coop_wallblood_run1.tga
+		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
+
+coop_wallblood_run2
+{
+	polygonOffset
+	{
+		clampmap textures/coop_fx/coop_wallblood_run2.tga
+		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
+
+coop_wallblood_run3
+{
+	polygonOffset
+	{
+		clampmap textures/coop_fx/coop_wallblood_run3.tga
+		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
+
+coop_wallblood_run4
+{
+	polygonOffset
+	{
+		clampmap textures/coop_fx/coop_wallblood_run4.tga
+		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
+
+coop_wallblood_bead1
+{
+	polygonOffset
+	{
+		clampmap textures/coop_fx/coop_wallblood_bead1.tga
+		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
+
+coop_wallblood_bead2
+{
+	polygonOffset
+	{
+		clampmap textures/coop_fx/coop_wallblood_bead2.tga
+		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
