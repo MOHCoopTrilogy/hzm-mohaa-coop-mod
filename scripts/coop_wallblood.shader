@@ -16,12 +16,6 @@ coop_wallblood_mist1
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_mist1.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_mist2
@@ -31,12 +25,6 @@ coop_wallblood_mist2
 		map textures/coop_fx/coop_wallblood_mist2.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_mist2.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -50,12 +38,6 @@ coop_wallblood_mist3
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_mist3.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_mist4
@@ -65,12 +47,6 @@ coop_wallblood_mist4
 		map textures/coop_fx/coop_wallblood_mist4.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_mist4.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -84,12 +60,6 @@ coop_wallblood_streak1
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_streak1.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_streak2
@@ -99,12 +69,6 @@ coop_wallblood_streak2
 		map textures/coop_fx/coop_wallblood_streak2.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_streak2.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -118,12 +82,6 @@ coop_wallblood_streak3
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_streak3.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_streak4
@@ -133,12 +91,6 @@ coop_wallblood_streak4
 		map textures/coop_fx/coop_wallblood_streak4.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_streak4.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -152,12 +104,6 @@ coop_wallblood_splash1
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_splash1.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_splash2
@@ -167,12 +113,6 @@ coop_wallblood_splash2
 		map textures/coop_fx/coop_wallblood_splash2.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_splash2.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -186,12 +126,6 @@ coop_wallblood_splash3
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_splash3.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_splash4
@@ -201,12 +135,6 @@ coop_wallblood_splash4
 		map textures/coop_fx/coop_wallblood_splash4.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_splash4.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -220,12 +148,6 @@ coop_wallblood_drip1
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_drip1.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_drip2
@@ -235,12 +157,6 @@ coop_wallblood_drip2
 		map textures/coop_fx/coop_wallblood_drip2.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_drip2.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
@@ -254,12 +170,6 @@ coop_wallblood_drip3
 		rgbGen vertex
 		alphaGen vertex
 	}
-	{
-		map textures/coop_fx/coop_wallblood_drip3.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
-		alphaGen vertex
-	}
 }
 
 coop_wallblood_drip4
@@ -269,12 +179,6 @@ coop_wallblood_drip4
 		map textures/coop_fx/coop_wallblood_drip4.tga
 		blendFunc GL_DST_COLOR GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
-		alphaGen vertex
-	}
-	{
-		map textures/coop_fx/coop_wallblood_drip4.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant ( 0.000 0.000 0.000 )
 		alphaGen vertex
 	}
 }
