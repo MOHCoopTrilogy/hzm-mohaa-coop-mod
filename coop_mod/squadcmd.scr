@@ -67,8 +67,20 @@ run:{
 		if( getcvar( "sv_hzmCoverNodes" ) == "1" && getcvar( "coop_sqEngine" ) != "0" ){ level.coop_sqEng = 1 }
 	}
 	println( "^~^~^ SQCMD engine cover nodes " + level.coop_sqEng )
+	// [squadghost 2026-11-30] the squadghost-eng game.dll: Actor coop_pathlen (sqgheng.scr), the path probe that does
+	// not move the man - the cover picker then runs in one frame, which is what lets it drive the hold-to-preview
+	// ghosts (sqghost.scr). Detected inline for the same reason as coop_sqEng. coop_squadGhost 0 (server) = no ghosts;
+	// each player can also turn his own off (coop_sqGhost 0, cgame).
+	if( level.coop_sqPathEng == NIL ){
+		level.coop_sqPathEng = 0
+		if( getcvar( "sv_hzmSqGhost" ) == "1" && getcvar( "coop_sqEngine" ) != "0" ){ level.coop_sqPathEng = 1 }
+	}
+	level.coop_sqGhEng = 0
+	if( level.coop_sqPathEng == 1 && getcvar( "coop_squadGhost" ) != "0" ){ level.coop_sqGhEng = 1 }
+	println( "^~^~^ SQCMD engine path probe " + level.coop_sqPathEng + " ghosts " + level.coop_sqGhEng )
 	thread guard
 	thread input
+	if( level.coop_sqGhEng == 1 ){ thread coop_mod/sqghost.scr::loop }
 	if( getcvar( "coop_dev" ) == "1" && getcvar( "coop_sqFireTest" ) == "1" ){ thread devAuto }
 	while( 1 ){
 		wait 1
@@ -268,6 +280,23 @@ ownerYaw local.o:{
 // SEND: where the player aims
 //=========================================================================
 send local.p local.at local.cov:{
+	// [squadghost 2026-11-30] the order the player has been previewing (the ghosts, sqghost.scr): exactly those spots
+	if( level.coop_sqGhEng == 1 && local.at != NIL ){
+		if( waitthread coop_mod/sqghost.scr::planFits local.p "m" local.at NIL ){
+			waitthread commitMove local.p
+			end
+		}
+	}
+	waitthread planMove local.p local.at local.cov 1
+}end
+
+// [squadghost 2026-11-30] THE MOVE PICKER, one for the order and its preview: who goes where, in which order.
+// local.live 1 = the order (each man is given his spot and sent as the pick goes, exactly as send always did);
+// local.live 0 = the preview: nothing is sent and nothing on the men changes - their coop_sqHold is set for the pick
+// (a later man must see an earlier man's NEW spot as taken, as in the order) and put back at the end, all in one frame
+// (the preview runs only with the engine path probe, so coverPick never waits). The plan is kept per player in
+// level.coop_sqPv*[entnum] for the ghosts and for commitMove. Returns the number of men planned.
+planMove local.p local.at local.cov local.live:{
 	local.n = 0
 	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
 		if( level.coop_sqSt[local.i] != 1 ){ continue }
@@ -278,8 +307,8 @@ send local.p local.at local.cov:{
 		local.m[local.n] = local.a
 	}
 	if( local.n == 0 ){
-		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "No squadmates to command"
-		end
+		if( local.live == 1 ){ waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "No squadmates to command" }
+		end 0
 	}
 	local.eye = local.p.origin + ( 0 0 54 )
 	local.fw = angles_toforward local.p.viewangles
@@ -300,9 +329,11 @@ send local.p local.at local.cov:{
 		}
 	}
 	if( local.g == NIL ){
-		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Can't send the squad there"
-		println( "^~^~^ SQCMD send refused p=" + local.p.entnum + " hit=" + local.hit )
-		end
+		if( local.live == 1 ){
+			waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Can't send the squad there"
+			println( "^~^~^ SQCMD send refused p=" + local.p.entnum + " hit=" + local.hit )
+		}
+		end 0
 	}
 	local.yaw = local.p.viewangles[1]
 	local.yfw = angles_toforward ( 0 local.yaw 0 )
@@ -331,6 +362,12 @@ send local.p local.at local.cov:{
 		}
 		local.m[( local.k + 1 )] = local.x
 	}
+	local.pe = local.p.entnum
+	if( local.live != 1 ){
+		// the preview: the men's standing orders and this order's take list are put back at the end
+		for( local.j = 1; local.j <= local.n; local.j++ ){ local.oldH[local.j] = local.m[local.j].coop_sqHold }
+		waitthread takeSave
+	}
 	waitthread pickReset
 	for( local.j = 1; local.j <= local.n; local.j++ ){
 		local.a = local.m[local.j]
@@ -350,9 +387,10 @@ send local.p local.at local.cov:{
 		}
 		local.spot = NIL
 		local.cv = 1
-		local.a.coop_sqAtkN = 0	// [sqattack] a new order ends an attack
+		if( local.live == 1 ){ local.a.coop_sqAtkN = 0 }	// [sqattack] a new order ends an attack
 		if( local.j == 1 && local.cov == 1 && level.coop_sqEng != 1 ){
 			local.spot = local.g	// the marker snapped to cover: the first man takes exactly that spot
+			level.coop_sqPickNode = 0
 			waitthread pickTake local.a local.g
 		} else {
 			// [user 2026-11-22] the nearest valid cover to the MARKER (the place the player chose), free, not crossing a
@@ -366,15 +404,34 @@ send local.p local.at local.cov:{
 				level.coop_sqPickNode = 0
 				waitthread pickTake local.a local.g
 			}
-			if( level.coop_sqCoverLog == 1 ){ waitthread pickCompare local.a local.g local.thrEye local.spot "move" local.g }
+			if( level.coop_sqCoverLog == 1 && local.live == 1 ){ waitthread pickCompare local.a local.g local.thrEye local.spot "move" local.g }
 		}
-		local.a.coop_sqNode = 0
-		if( local.spot != NIL && level.coop_sqPickNode == 1 ){ local.a.coop_sqNode = 1; local.a.coop_sqNodeF = level.coop_sqPickFlags }
+		local.nd = 0
+		local.ndf = 0
+		if( local.spot != NIL && level.coop_sqPickNode == 1 ){ local.nd = 1; local.ndf = level.coop_sqPickFlags }
 		if( local.spot == NIL ){
+			// no cover: open ground at his slot. [squadghost] with the engine probe, a slot the path graph cannot reach
+			// (a disc map's sparse graph: Sealed Orders 2026-11-30, three of four men stopped 650-1100u short) gives way
+			// to the nearest reachable point round it - so the ghost stands where he will really end up
+			if( level.coop_sqPathEng == 1 ){
+				local.rs = waitthread pathSpot local.a local.bg
+				if( local.rs != NIL ){ local.bg = local.rs }
+			}
 			local.spot = local.bg
 			local.cv = 0
 			waitthread pickTake local.a local.bg
 		}
+		if( local.live != 1 ){
+			level.coop_sqPvMan[local.pe][local.j] = local.a
+			level.coop_sqPvSpot[local.pe][local.j] = local.spot
+			level.coop_sqPvNode[local.pe][local.j] = local.nd
+			level.coop_sqPvNodeF[local.pe][local.j] = local.ndf
+			level.coop_sqPvCv[local.pe][local.j] = local.cv
+			local.a.coop_sqHold = local.spot	// for the next man's pick only: put back below
+			continue
+		}
+		local.a.coop_sqNode = local.nd
+		if( local.nd == 1 ){ local.a.coop_sqNodeF = local.ndf }
 		local.a.coop_sqHold = local.spot
 		local.a.coop_sqTries = 0
 		local.a.coop_sqBacks = 0
@@ -384,6 +441,22 @@ send local.p local.at local.cov:{
 		local.a.coop_sqThr = local.thr
 		println( "^~^~^ SQCMD order ent " + local.a.entnum + " to " + local.spot + " cover " + local.cv + " node " + local.a.coop_sqNode )
 	}
+	if( local.live != 1 ){
+		for( local.j = 1; local.j <= local.n; local.j++ ){ local.m[local.j].coop_sqHold = local.oldH[local.j] }
+		waitthread takeRestore
+		level.coop_sqPvN[local.pe] = local.n
+		level.coop_sqPvK[local.pe] = "m"
+		level.coop_sqPvAt[local.pe] = local.at
+		level.coop_sqPvG[local.pe] = local.g
+		level.coop_sqPvThr[local.pe] = local.thr
+		level.coop_sqPvT[local.pe] = level.time
+		end local.n
+	}
+	waitthread sendTail local.p local.n local.g
+}end local.n
+
+// the end of a MOVE order, after every man has his spot (planMove live, commitMove)
+sendTail local.p local.n local.g:{
 	local.p.flags["coop_sqMark"] = local.g
 	local.p.flags["coop_sqMarkS"] = ""
 	local.d = vector_length( local.g - local.p.origin )
@@ -394,6 +467,136 @@ send local.p local.at local.cov:{
 		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squadmate moving up - holding there"
 	} else {
 		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squad moving up - holding there"
+	}
+}end
+
+// [squadghost] the previewed MOVE plan (level.coop_sqPv*, planMove live 0) as the order: each man to his ghost's spot.
+// A spot that is no longer free (another player's man holds it now, a player stands on it) or a man who is gone is
+// the one case that is picked again - for him alone, by the same picker against the same marker (the clean fallback).
+commitMove local.p:{
+	local.pe = local.p.entnum
+	local.n = level.coop_sqPvN[local.pe]
+	local.g = level.coop_sqPvG[local.pe]
+	local.thr = level.coop_sqPvThr[local.pe]
+	local.thrEye = local.thr + ( 0 0 56 )
+	level.coop_sqPvN[local.pe] = 0
+	waitthread pickReset
+	local.k = 0
+	for( local.j = 1; local.j <= local.n; local.j++ ){
+		local.a = level.coop_sqPvMan[local.pe][local.j]
+		if( local.a == NIL || local.a == NULL ){ continue }
+		if( !( isalive local.a ) ){ continue }
+		if( local.a.coop_sqR == NIL ){ continue }
+		if( level.coop_sqOwn[local.a.coop_sqR] != local.p ){ continue }
+		if( waitthread onGun local.a ){ continue }
+		local.spot = level.coop_sqPvSpot[local.pe][local.j]
+		local.nd = level.coop_sqPvNode[local.pe][local.j]
+		local.ndf = level.coop_sqPvNodeF[local.pe][local.j]
+		local.cv = level.coop_sqPvCv[local.pe][local.j]
+		local.why = waitthread pvTaken local.a local.spot
+		if( local.why != "" ){
+			println( "^~^~^ SQGHOST commit ent " + local.a.entnum + " spot " + local.spot + " " + local.why + ": picked again" )
+			local.spot = waitthread coverPick local.a local.g local.thrEye 224 local.g 1 "move"
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.g local.thrEye 384 local.g 1 "move2" }
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.g local.thrEye 640 local.g 1 "move3" }
+			local.nd = 0
+			local.ndf = 0
+			local.cv = 1
+			if( local.spot != NIL && level.coop_sqPickNode == 1 ){ local.nd = 1; local.ndf = level.coop_sqPickFlags }
+			if( local.spot == NIL ){
+				local.spot = local.g
+				local.cv = 0
+				waitthread pickTake local.a local.g
+			}
+		} else {
+			waitthread pickTake local.a local.spot
+		}
+		local.k++
+		local.a.coop_sqAtkN = 0
+		local.a.coop_sqNode = local.nd
+		if( local.nd == 1 ){ local.a.coop_sqNodeF = local.ndf }
+		local.a.coop_sqHold = local.spot
+		local.a.coop_sqTries = 0
+		local.a.coop_sqBacks = 0
+		local.a.coop_sqBusyT = 0
+		local.a.coop_sqvBy = local.p
+		thread sendMove local.a local.spot
+		local.a.coop_sqThr = local.thr
+		println( "^~^~^ SQCMD order ent " + local.a.entnum + " to " + local.spot + " cover " + local.cv + " node " + local.a.coop_sqNode + " (preview)" )
+	}
+	if( local.k == 0 ){
+		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "No squadmates to command"
+		end
+	}
+	waitthread sendTail local.p local.k local.g
+}end
+
+// [squadghost] local.c, or the nearest point round it (rings of 96 / 192 / 320u, 8 bearings, the ground within 90u of its
+// height) the engine has a path to from where local.a stands (coop_pathlen, no runto); NIL = none. sendMove's reach() in
+// one frame, so the plan can name the place he will really get to.
+pathSpot local.a local.c:{
+	for( local.ring = 0; local.ring <= 3; local.ring++ ){
+		local.rr = 0
+		if( local.ring == 1 ){ local.rr = 96 }
+		else if( local.ring == 2 ){ local.rr = 192 }
+		else if( local.ring == 3 ){ local.rr = 320 }
+		for( local.j = 0; local.j < 8; local.j++ ){
+			if( local.ring == 0 && local.j > 0 ){ break }
+			local.q = local.c
+			if( local.rr > 0 ){
+				local.q = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( vector_scale ( angles_toforward ( 0 ( local.j * 45 ) 0 ) ) local.rr ) + ( 0 0 48 ) )
+				if( local.q == NIL ){ continue }
+				local.dz = local.q[2] - local.c[2]
+				if( local.dz < 0 ){ local.dz = 0 - local.dz }
+				if( local.dz > 90 ){ continue }
+			}
+			if( vector_length( local.q - local.a.origin ) < 24 ){ end local.q }
+			if( waitthread coop_mod/parasquad.scr::mgLine local.a.origin local.q ){ end local.q }
+			local.pd = waitthread coop_mod/sqgheng.scr::pathLen local.a local.q
+			if( local.pd > 0 ){ end local.q }
+		}
+	}
+}end NIL
+
+// [squadghost] why a previewed spot cannot be given now ("" = it can): another man of the squad holds it (one not in
+// this plan - their old spots go with this order), or a player stands on it
+pvTaken local.a local.g:{
+	local.o = NIL
+	if( local.a.coop_sqR != NIL ){ local.o = level.coop_sqOwn[local.a.coop_sqR] }
+	for( local.k = 1; local.k <= level.coop_sqN; local.k++ ){
+		if( level.coop_sqSt[local.k] != 1 ){ continue }
+		local.m = level.coop_sqE[local.k]
+		if( local.m == local.a || local.m == NULL ){ continue }
+		if( level.coop_sqOwn[local.k] == local.o ){ continue }
+		if( local.m.coop_sqHold != NIL ){
+			if( vector_length( local.m.coop_sqHold - local.g ) < 72 ){ end "taken by another squad" }
+		}
+	}
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.pl = $player[local.k]
+		if( local.pl == NULL ){ continue }
+		if( vector_length( local.pl.origin - local.g ) < 56 ){ end "a player on it" }
+	}
+}end ""
+
+// [squadghost] this order's take list (pickTake) kept across a preview pick: the under-fire re-picks (guard) check
+// against the last ORDER's spots, never a preview's
+takeSave:{
+	level.coop_sqTkSN = level.coop_sqTakeN
+	if( level.coop_sqTkSN == NIL ){ level.coop_sqTkSN = 0 }
+	for( local.k = 1; local.k <= level.coop_sqTkSN; local.k++ ){
+		level.coop_sqTkS[local.k] = level.coop_sqTake[local.k]
+		level.coop_sqTkSF[local.k] = level.coop_sqTakeFrom[local.k]
+		level.coop_sqTkSB[local.k] = level.coop_sqTakeBy[local.k]
+	}
+}end
+
+takeRestore:{
+	level.coop_sqTakeN = level.coop_sqTkSN
+	for( local.k = 1; local.k <= level.coop_sqTkSN; local.k++ ){
+		level.coop_sqTake[local.k] = level.coop_sqTkS[local.k]
+		level.coop_sqTakeFrom[local.k] = level.coop_sqTkSF[local.k]
+		level.coop_sqTakeBy[local.k] = level.coop_sqTkSB[local.k]
 	}
 }end
 
@@ -724,6 +927,13 @@ publish:{
 		if( local.force == 1 || local.p.flags["coop_sqStarsS"] != local.s ){
 			local.p.flags["coop_sqStarsS"] = local.s
 			local.p stufftext ( "set coop_sqStars " + local.s )
+		}
+		// [squadghost] the cgame previews only on a server that draws the ghosts (cg_coopsquad.c CG_SqGhostMode)
+		local.go = "0"
+		if( level.coop_sqGhEng == 1 && local.s != "none" ){ local.go = "1" }
+		if( local.force == 1 || local.p.flags["coop_sqGhOnS"] != local.go ){
+			local.p.flags["coop_sqGhOnS"] = local.go
+			local.p stufftext ( "set coop_sqGhostOn " + local.go )
 		}
 		local.hs = waitthread squadState local.p
 		if( local.force == 1 || local.p.flags["coop_sqHudS"] != local.hs ){
@@ -1628,6 +1838,30 @@ attack local.p local.t:{
 	local.secs = float( getcvar( "coop_sqAtkTime" ) )
 	if( local.secs <= 0 ){ local.secs = 30 }
 	waitthread pickReset
+	// [squadghost 2026-11-30] the ATTACK the player has been previewing on this target: each man is handed his ghost's
+	// spot (atkMan takes it instead of picking); a spot no longer free is left to atkMan's own pick (the fallback)
+	if( level.coop_sqGhEng == 1 ){
+		if( waitthread coop_mod/sqghost.scr::planFits local.p "a" NIL local.t ){
+			local.pe = local.p.entnum
+			for( local.k = 1; local.k <= level.coop_sqPvN[local.pe]; local.k++ ){
+				local.a = level.coop_sqPvMan[local.pe][local.k]
+				if( local.a == NIL || local.a == NULL ){ continue }
+				local.a.coop_sqPvSet = 0
+				local.why = ""
+				if( level.coop_sqPvStay[local.pe][local.k] != 1 ){ local.why = waitthread pvTaken local.a level.coop_sqPvSpot[local.pe][local.k] }
+				if( local.why != "" ){
+					println( "^~^~^ SQGHOST commit ent " + local.a.entnum + " attack spot " + local.why + ": picked again" )
+					continue
+				}
+				local.a.coop_sqPvSet = 1
+				local.a.coop_sqPvStay = level.coop_sqPvStay[local.pe][local.k]
+				local.a.coop_sqPvSpotA = level.coop_sqPvSpot[local.pe][local.k]
+				local.a.coop_sqPvNodeA = level.coop_sqPvNode[local.pe][local.k]
+				local.a.coop_sqPvNodeFA = level.coop_sqPvNodeF[local.pe][local.k]
+			}
+			level.coop_sqPvN[local.pe] = 0
+		}
+	}
 	for( local.j = 1; local.j <= local.n; local.j++ ){
 		level.coop_sqAtkSeq++
 		local.m[local.j].coop_sqAtkN = level.coop_sqAtkSeq
@@ -1675,20 +1909,88 @@ lineSpot local.a local.t:{
 	}
 }end NIL
 
+// [squadghost] 1 = he fights from the spot he already holds (atkMan's first test): on it, not on the way, and it hides
+// him from the target (parasquad.scr::cov 1 low or 2 a wall)
+atkStay local.a local.eye:{
+	if( local.a.coop_sqHold == NIL || local.a.coop_sqMoving == 1 ){ end 0 }
+	if( vector_length( local.a.origin - local.a.coop_sqHold ) >= 72 ){ end 0 }
+	local.h = waitthread coop_mod/parasquad.scr::cov local.a.coop_sqHold local.eye
+	if( local.h == 1 || local.h == 2 ){ end 1 }
+}end 0
+
+// [squadghost 2026-11-30] the ATTACK picker for the preview: atkMan's own choice for each man in attack's order
+// (stay where he is in cover, else the nearest cover round him with a line to the target, coverPick "atk" / "atk2"),
+// each man's pick seeing the earlier men's new spots, nothing on the men changed (coop_sqHold set for the pick and put
+// back, the take list kept). Fills level.coop_sqPv*[entnum] (kind "a", the target) like planMove. Returns the count.
+planAttack local.p local.t:{
+	local.n = 0
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] != 1 ){ continue }
+		if( level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.a = level.coop_sqE[local.i]
+		if( waitthread onGun local.a ){ continue }
+		local.n++
+		local.m[local.n] = local.a
+	}
+	if( local.n == 0 ){ end 0 }
+	local.pe = local.p.entnum
+	local.eye = local.t.origin + ( 0 0 56 )
+	for( local.j = 1; local.j <= local.n; local.j++ ){ local.oldH[local.j] = local.m[local.j].coop_sqHold }
+	waitthread takeSave
+	waitthread pickReset
+	for( local.j = 1; local.j <= local.n; local.j++ ){
+		local.a = local.m[local.j]
+		local.stay = waitthread atkStay local.a local.eye
+		local.nd = 0
+		local.ndf = 0
+		if( local.stay == 1 ){
+			local.spot = local.a.coop_sqHold
+		} else {
+			local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk"
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 448 local.a.origin 0 "atk2" }
+			if( local.spot != NIL && level.coop_sqPickNode == 1 ){ local.nd = 1; local.ndf = level.coop_sqPickFlags }
+			if( local.spot == NIL ){ local.spot = local.a.origin }
+			local.a.coop_sqHold = local.spot
+		}
+		level.coop_sqPvMan[local.pe][local.j] = local.a
+		level.coop_sqPvSpot[local.pe][local.j] = local.spot
+		level.coop_sqPvNode[local.pe][local.j] = local.nd
+		level.coop_sqPvNodeF[local.pe][local.j] = local.ndf
+		level.coop_sqPvStay[local.pe][local.j] = local.stay
+		level.coop_sqPvCv[local.pe][local.j] = 1
+	}
+	for( local.j = 1; local.j <= local.n; local.j++ ){ local.m[local.j].coop_sqHold = local.oldH[local.j] }
+	waitthread takeRestore
+	level.coop_sqPvN[local.pe] = local.n
+	level.coop_sqPvK[local.pe] = "a"
+	level.coop_sqPvTgt[local.pe] = local.t
+	level.coop_sqPvThr[local.pe] = local.t.origin
+	level.coop_sqPvT[local.pe] = level.time
+}end local.n
+
 atkMan local.a local.t local.id local.secs:{
 	if( local.a == NULL || local.t == NULL ){ end }
 	local.eye = local.t.origin + ( 0 0 56 )
 	local.a.coop_sqThr = local.t.origin
 	local.stay = 0
-	if( local.a.coop_sqHold != NIL && local.a.coop_sqMoving != 1 ){
-		if( vector_length( local.a.origin - local.a.coop_sqHold ) < 72 ){
-			local.h = waitthread coop_mod/parasquad.scr::cov local.a.coop_sqHold local.eye
-			if( local.h == 1 || local.h == 2 ){ local.stay = 1 }
-		}
+	local.pre = 0
+	if( local.a.coop_sqPvSet == 1 ){
+		// [squadghost] the spot his ghost showed (attack's commit): the same pick, made while the key was held
+		local.a.coop_sqPvSet = 0
+		local.pre = 1
+		local.stay = local.a.coop_sqPvStay
 	}
+	if( local.pre == 0 ){ local.stay = waitthread atkStay local.a local.eye }
 	if( local.stay == 0 ){
-		local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk"
-		if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 448 local.a.origin 0 "atk2" }
+		if( local.pre == 1 ){
+			local.spot = local.a.coop_sqPvSpotA
+			level.coop_sqPickNode = local.a.coop_sqPvNodeA
+			level.coop_sqPickFlags = local.a.coop_sqPvNodeFA
+			waitthread pickTake local.a local.spot
+		} else {
+			local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk"
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 448 local.a.origin 0 "atk2" }
+		}
 		if( local.a == NULL ){ end }
 		if( local.a.coop_sqAtkN != local.id ){ end }
 		local.a.coop_sqNode = 0
@@ -1791,12 +2093,19 @@ walkDist local.a local.g:{
 	local.d = vector_length( local.g - local.a.origin )
 	if( local.d < 24 ){ end 1 }
 	if( waitthread coop_mod/parasquad.scr::mgLine local.a.origin local.g ){ end local.d }
-	if( local.a.coop_psqBusy == 1 ){ end 0 }
-	local.a runto local.g
-	wait 0.3
-	if( local.a == NULL ){ end 0 }
-	if( !( isalive local.a ) ){ end 0 }
-	local.pd = local.a.pathdist
+	if( level.coop_sqPathEng == 1 ){
+		// [squadghost] the engine's own path length without a runto: no wait, he is not set walking, so a whole pick
+		// runs in one frame (the preview ghosts and the order share this picker). A man on a move is probed too now
+		// (the runto below would have pulled him off it, hence its busy refusal).
+		local.pd = waitthread coop_mod/sqgheng.scr::pathLen local.a local.g
+	} else {
+		if( local.a.coop_psqBusy == 1 ){ end 0 }
+		local.a runto local.g
+		wait 0.3
+		if( local.a == NULL ){ end 0 }
+		if( !( isalive local.a ) ){ end 0 }
+		local.pd = local.a.pathdist
+	}
 	if( local.pd <= 0 ){ end 0 }
 	// a path the long way round is no cover "near" him: m1l1 2026-11-22 took a spot 114u away by a 620u path while one
 	// 17u from it was 128u on foot (a straight walk); a detour over twice the line (+192u) is skipped, the search goes on
@@ -2030,24 +2339,8 @@ pickCompare local.a local.ctr local.eye local.new local.tag local.ref:{
 inCover local.a local.spot:{
 	if( local.a == NIL || local.a == NULL ){ end }
 	waitthread coop_mod/parasquad.scr::post local.a local.spot 56
-	local.eye = NIL
-	local.e = local.a.enemy
-	if( local.e != NIL && local.e != NULL ){
-		if( isalive local.e ){ local.eye = local.e.origin + ( 0 0 56 ) }
-	}
-	if( local.eye == NIL ){
-		local.sid = local.a.coop_psqSid
-		if( local.sid != NIL && level.coop_psqLastThr != NIL ){
-			if( level.coop_psqLastThr[local.sid] != NIL ){ local.eye = level.coop_psqLastThr[local.sid] + ( 0 0 56 ) }
-		}
-	}
-	if( local.eye == NIL && local.a.coop_sqThr != NIL ){ local.eye = local.a.coop_sqThr + ( 0 0 56 ) }
-	local.c = 2
-	if( local.eye != NIL ){ local.c = waitthread coop_mod/parasquad.scr::cov local.spot local.eye }
-	// [sqcover] a crate / low-wall node is low cover whatever the trace says (the disc rigs under 1.45 m, converter)
-	if( local.a.coop_sqNode == 1 && local.a.coop_sqNodeF != NIL ){
-		if( local.a.coop_sqNodeF >= 128 && local.a.coop_sqNodeF < 512 ){ local.c = 1 }
-	}
+	local.eye = waitthread eyeFor local.a local.a.coop_sqThr
+	local.c = waitthread stanceAt local.spot local.eye local.a.coop_sqNode local.a.coop_sqNodeF
 	if( local.c == 1 ){ local.a.coop_paraCrouch = 100 } else { local.a.coop_paraCrouch = 65 }
 	local.a.coop_paraProne = 0	// he fights from the cover object, not flat on the ground beside it
 	// [sqcover, user 2026-11-24] behind it at once: crouched (anim/idle.scr reads coop_sqCrouch while he holds) and
@@ -2057,6 +2350,31 @@ inCover local.a local.spot:{
 	if( local.eye != NIL ){ local.a turnto ( local.eye - ( 0 0 56 ) ) }
 	if( level.coop_sqCoverLog == 1 ){ println( "^~^~^ SQINPOS ent " + local.a.entnum + " at " + local.spot + " cov " + local.c + " node " + local.a.coop_sqNode + " crouch " + local.a.coop_sqCrouch ) }
 }end
+
+// [squadghost] the eye a man in cover turns to and hides from (inCover; the preview ghosts ask the same): his live
+// enemy, else his squad's last known threat, else local.thr (the order's threat point, his coop_sqThr). NIL = none.
+eyeFor local.a local.thr:{
+	local.e = local.a.enemy
+	if( local.e != NIL && local.e != NULL ){
+		if( isalive local.e ){ local.r = local.e.origin + ( 0 0 56 ); end local.r }
+	}
+	local.sid = local.a.coop_psqSid
+	if( local.sid != NIL && level.coop_psqLastThr != NIL ){
+		if( level.coop_psqLastThr[local.sid] != NIL ){ local.r = level.coop_psqLastThr[local.sid] + ( 0 0 56 ); end local.r }
+	}
+	if( local.thr != NIL ){ local.r = local.thr + ( 0 0 56 ); end local.r }
+}end NIL
+
+// [squadghost] what a man at local.spot has against local.eye (parasquad.scr::cov; 2 with no eye): 1 = LOW cover, so he
+// crouches behind it (inCover: coop_sqCrouch); anything else he stands (a wall, a corner, open ground)
+stanceAt local.spot local.eye local.nd local.ndf:{
+	local.c = 2
+	if( local.eye != NIL ){ local.c = waitthread coop_mod/parasquad.scr::cov local.spot local.eye }
+	// [sqcover] a crate / low-wall node is low cover whatever the trace says (the disc rigs under 1.45 m, converter)
+	if( local.nd == 1 && local.ndf != NIL ){
+		if( local.ndf >= 128 && local.ndf < 512 ){ local.c = 1 }
+	}
+}end local.c
 
 // proof only (coop_sqCoverLog 1): how long the run took, whether he fought on the way (attack-think samples while
 // moving: should be 0 but for self-defence), then 20 s at the spot: attack samples and how many of them were more than
