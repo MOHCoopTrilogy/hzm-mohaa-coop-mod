@@ -462,6 +462,19 @@ sendTail local.p local.n local.g:{
 	local.d = vector_length( local.g - local.p.origin )
 	println( "^~^~^ SQCMD send p=" + local.p.entnum + " n=" + local.n + " at=" + local.g + " d=" + int( local.d ) )
 	local.p.flags["coop_sqvArr"] = 1
+	//[squadatk 2026-12-01] the shout says "cover" when most of the men were given a cover node (the move picker's
+	//coop_sqNode), else "move"
+	local.cvn = 0
+	local.all = 0
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		if( level.coop_sqSt[local.i] != 1 || level.coop_sqOwn[local.i] != local.p ){ continue }
+		local.m = level.coop_sqE[local.i]
+		if( local.m == NULL ){ continue }
+		local.all++
+		if( local.m.coop_sqNode == 1 ){ local.cvn++ }
+	}
+	local.p.flags["coop_sqvCover"] = 0
+	if( local.all > 0 && ( local.cvn * 2 ) > local.all ){ local.p.flags["coop_sqvCover"] = 1 }
 	thread sqVoice local.p "move"
 	if( local.n == 1 ){
 		waitthread coop_mod/feed.scr::feed_player local.p 2 "sqcmd" "Squadmate moving up - holding there"
@@ -1881,6 +1894,12 @@ attack local.p local.t:{
 // the nearest cover node round him (448u) facing the target, with a line from a standing eye there to the target's (or
 // to the cover in front of him, over half way), not another man's spot; NIL = none
 lineSpot local.a local.t:{
+	local.r = waitthread lineSpotF local.a local.t 0.6
+}end local.r
+
+// [squadatk 2026-12-01] lineSpot with the line it needs: 0.6 = to the target or the cover in front of him (the blind
+// fallback), 0.98 = the target himself, from a standing eye on the node (the attack's first choice)
+lineSpotF local.a local.t local.minf:{
 	local.nodes = NIL
 	if( level.coop_sqEng == 1 ){ local.nodes = waitthread coop_mod/sqeng.scr::nodes local.a.origin 448 96 24 }
 	if( local.nodes == NIL ){ end NIL }
@@ -1898,16 +1917,40 @@ lineSpot local.a local.t:{
 				if( vector_length( local.m.coop_sqHold - local.o ) < 72 ){ local.bad = 1 }
 			}
 		}
+		//[squadatk 2026-12-01] nor a spot this order already gave another man (the take list: two men were sent to one node)
+		if( level.coop_sqTakeN != NIL ){
+			for( local.i = 1; local.i <= level.coop_sqTakeN; local.i++ ){
+				if( level.coop_sqTakeBy[local.i] == local.a ){ continue }
+				if( vector_length( level.coop_sqTake[local.i] - local.o ) < 72 ){ local.bad = 1 }
+			}
+		}
 		if( local.bad == 1 ){ continue }
 		local.v = local.te - local.o
 		local.v[2] = 0
 		if( ( vector_length local.v ) < 1 ){ continue }
 		if( ( vector_dot ( vector_normalize local.v ) ( angles_toforward ( 0 local.nd["yaw"] 0 ) ) ) < 0.2 ){ continue }
 		local.tr = traced ( local.o + ( 0 0 64 ) ) local.te 1023 ( 0 0 0 ) ( 0 0 0 ) 1
-		if( local.tr["fraction"] <= 0.6 ){ continue }
+		if( local.tr["fraction"] <= local.minf ){ continue }
 		end local.o
 	}
 }end NIL
+
+// [squadatk 2026-12-01] 1 = this order already gave the spot to another man (take list) or another man holds it
+atkSpotTaken local.a local.o:{
+	if( level.coop_sqTakeN != NIL ){
+		for( local.i = 1; local.i <= level.coop_sqTakeN; local.i++ ){
+			if( level.coop_sqTakeBy[local.i] == local.a ){ continue }
+			if( vector_length( level.coop_sqTake[local.i] - local.o ) < 72 ){ end 1 }
+		}
+	}
+	for( local.i = 1; local.i <= level.coop_sqN; local.i++ ){
+		local.m = level.coop_sqE[local.i]
+		if( local.m == NULL || local.m == local.a || level.coop_sqSt[local.i] != 1 ){ continue }
+		if( local.m.coop_sqHold != NIL ){
+			if( vector_length( local.m.coop_sqHold - local.o ) < 72 ){ end 1 }
+		}
+	}
+}end 0
 
 // [squadghost] 1 = he fights from the spot he already holds (atkMan's first test): on it, not on the way, and it hides
 // him from the target (parasquad.scr::cov 1 low or 2 a wall)
@@ -1915,7 +1958,12 @@ atkStay local.a local.eye:{
 	if( local.a.coop_sqHold == NIL || local.a.coop_sqMoving == 1 ){ end 0 }
 	if( vector_length( local.a.origin - local.a.coop_sqHold ) >= 72 ){ end 0 }
 	local.h = waitthread coop_mod/parasquad.scr::cov local.a.coop_sqHold local.eye
-	if( local.h == 1 || local.h == 2 ){ end 1 }
+	if( local.h == 1 ){ end 1 }
+	if( local.h == 2 ){
+		//[squadatk 2026-12-01] a wall between him and the target: he stays only if he can fire past it
+		local.tr = traced ( local.a.coop_sqHold + ( 0 0 64 ) ) local.eye 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		if( local.tr["fraction"] >= 0.98 ){ end 1 }
+	}
 }end 0
 
 // [squadghost 2026-11-30] the ATTACK picker for the preview: atkMan's own choice for each man in attack's order
@@ -1946,9 +1994,13 @@ planAttack local.p local.t:{
 		if( local.stay == 1 ){
 			local.spot = local.a.coop_sqHold
 		} else {
-			local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk"
+			//[squadatk 2026-12-01] a cover node with a clear line to him first (atkMan's rule)
+			local.spot = NIL
+			if( getcvar "coop_sqAtkLine" != "0" ){ local.spot = waitthread lineSpotF local.a local.t 0.98 }
+			if( local.spot != NIL ){ local.nd = 1; local.ndf = 0 }
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk" }
 			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 448 local.a.origin 0 "atk2" }
-			if( local.spot != NIL && level.coop_sqPickNode == 1 ){ local.nd = 1; local.ndf = level.coop_sqPickFlags }
+			if( local.nd == 0 && local.spot != NIL && level.coop_sqPickNode == 1 ){ local.nd = 1; local.ndf = level.coop_sqPickFlags }
 			if( local.spot == NIL ){ local.spot = local.a.origin }
 			local.a.coop_sqHold = local.spot
 		}
@@ -1988,7 +2040,30 @@ atkMan local.a local.t local.id local.secs:{
 			level.coop_sqPickFlags = local.a.coop_sqPvNodeFA
 			waitthread pickTake local.a local.spot
 		} else {
-			local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk"
+			//[squadatk 2026-12-01, user "the partisans don't seem to hit shit when you command them to attack"] the
+			//nearest cover node with a clear line to the target from a standing eye first: the old pick alone sent men to
+			//cover that hid them from him (measured: seen 17 % of shots, 0 hits in a 28 s order). The old pick stays the
+			//fallback (no such node in 448u). coop_sqAtkLine 0 = the old pick only
+			local.spot = NIL
+			level.coop_sqPickNode = 0
+			if( getcvar "coop_sqAtkLine" != "0" ){
+				// the men's picks run side by side (the node query waits a frame): a spot another man took meanwhile is
+				// picked again (the check after the last wait cannot race)
+				for( local.try = 0; local.try < 3; local.try++ ){
+					local.spot = waitthread lineSpotF local.a local.t 0.98
+					if( local.spot == NIL || local.a == NULL ){ break }
+					if( ( waitthread atkSpotTaken local.a local.spot ) == 0 ){ break }
+					local.spot = NIL
+				}
+			}
+			if( local.a == NULL ){ end }
+			if( local.spot != NIL ){
+				level.coop_sqPickNode = 1
+				level.coop_sqPickFlags = 0
+				waitthread pickTake local.a local.spot
+				println( "^~^~^ SQCMD attack ent " + local.a.entnum + " line cover " + local.spot )
+			}
+			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 256 local.a.origin 0 "atk" }
 			if( local.spot == NIL ){ local.spot = waitthread coverPick local.a local.a.origin local.eye 448 local.a.origin 0 "atk2" }
 		}
 		if( local.a == NULL ){ end }
@@ -2465,6 +2540,12 @@ sqVoiceInit:{
 	level.coop_sqvN["us_atk"] = 3	// [sqattack] "Squad, covering fire!" (ubersound/coop_squadvox.scr)
 	level.coop_sqvN["uk_atk"] = 1
 	level.coop_sqvN["f_atk"] = 1
+	// [squadatk 2026-12-01] the user's own order shouts (sound/coop/squad/*.wav, ubersound/coop_squadvox.scr my_*)
+	level.coop_sqvN["my_atk"] = 4
+	level.coop_sqvN["my_move"] = 2
+	level.coop_sqvN["my_cover"] = 2
+	level.coop_sqvN["my_fol"] = 2
+	level.coop_sqvN["my_hold"] = 2
 }end
 
 // a take from pool local.key that is not the one this pool played last (NIL = no such pool)
@@ -2504,6 +2585,24 @@ sqVoiceLog local.who local.what local.alias:{
 sqVoice local.p local.order:{
 	if( local.p == NULL || local.p == NIL ){ end }
 	if( !( waitthread sqVoiceOn ) ){ end }
+	//[squadatk 2026-12-01, user: "These 3 voice lines play when you give orders to attack the enemy (random which gets
+	//picked). Other players should hear it, it should come from your character and distance should impact it", then the
+	//lines for the other orders] the order shout is one of the user's own takes, pool my_<order> (ATTACK atk, MOVE move,
+	//a MOVE where most men take a cover node cover, FOLLOW fol, HOLD hold): positional from this player, dialog
+	//channel, gone by ~36 m, never the same take twice running, and one shared 3 s cooldown across all order lines.
+	//set coop_sqvOwn 0 = the stock trilogy takes as before
+	local.pool = NIL
+	if( getcvar( "coop_sqvOwn" ) != "0" ){
+		local.pool = "my_" + local.order
+		if( local.order == "move" && local.p.flags["coop_sqvCover"] == 1 ){ local.pool = "my_cover" }
+		if( level.coop_sqvN[local.pool] == NIL ){ local.pool = NIL }
+	}
+	if( local.pool != NIL ){
+		if( local.p.flags["coop_sqvOwnT"] != NIL ){
+			if( level.time - local.p.flags["coop_sqvOwnT"] < 3 ){ end }
+		}
+		local.p.flags["coop_sqvOwnT"] = level.time
+	}
 	// one shout per 1.2 s (a burst of taps would talk over itself)
 	if( local.p.flags["coop_sqvT"] != NIL ){
 		if( level.time - local.p.flags["coop_sqvT"] < 1.2 ){ end }
@@ -2511,8 +2610,11 @@ sqVoice local.p local.order:{
 	local.p.flags["coop_sqvT"] = level.time
 	local.v = waitthread coop_mod/dbno.scr::dbno_voice_of local.p
 	local.al = waitthread sqVoicePick ( local.v + "_" + local.order )
+	if( local.pool != NIL ){ local.al = waitthread sqVoicePick local.pool }
 	if( local.al == NIL ){ end }
 	local.p playsound local.al
+	//[squadatk 2026-12-01] his mouth moves with his own line (coop_mod/sqlip.scr; only on a game.dll with coop_playertalk)
+	if( local.pool != NIL && getcvar( "sv_hzmPlayerTalk" ) == "1" ){ thread coop_mod/sqlip.scr::talk local.p local.al }
 	waitthread sqVoiceLog ( "p=" + local.p.entnum ) ( local.order + " voice " + local.v ) local.al
 	// the answer: the nearest of his own men, after the order has been said
 	wait 1.1
