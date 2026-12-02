@@ -139,6 +139,7 @@ state AIM
 		// fixed support-hand position for their original gun, so on borrowed/HD-remodelled guns the off
 		// hand can hover - that is only fully fixable with authored per-gun poses, not a tuning change.)
 		viewmodelanim charge
+		exec coop_mod/weaponstate.scr "AIM"	//[ealeft 2026-12-01] a European Assault disc gun's sight-in / sight-out sounds
 	}
 
 	// HZM coop [227] - the gun stays RAISED AND LEVEL the entire time the shoulder aim is held:
@@ -1486,6 +1487,7 @@ state ATTACK_SMG_SECONDARY
 	entrycommands
 	{
 		viewmodelanim fire_secondary 1
+		exec coop_mod/weaponstate.scr "MELEE"	//[ealeft 2026-12-01] a European Assault disc gun's melee sound
 	}
 
 	action
