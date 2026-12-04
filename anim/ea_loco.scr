@@ -67,6 +67,12 @@ ok:{
 startclip local.mv local.old:{
 	local.k = waitthread ok
 	if( local.k != 1 ){ end NIL }
+	//[bug-12103] a new leg: the watchers of the last one end (stopwatch / turnwatch run in their own script class, not
+	//the motion script's, so they outlive it), and what an idle cut short left behind is cleared - the engine restarts
+	//idle.scr at the path's end a frame before the stop / step clip ends, which killed stopplay before its tail ran:
+	//ea_lostep stayed 1 (no stop or turn ever again) and the step's envelope stayed in the engine (a later leg
+	//stopped short of its goal)
+	waitthread legreset
 	self.ea_lostop = NIL
 	local.m = self.movedir
 	if( local.m == NIL ){ end NIL }
@@ -101,6 +107,7 @@ startclip local.mv local.old:{
 			if( level.ea_lod[local.st] != NIL ){
 				self.ea_lostop = local.st
 				self.ea_lostep = 1
+				self.ea_lostopset = 1
 				waitthread anim/fl_animeng.scr::flstop self level.ea_lod[local.st] level.ea_lotm[local.st]
 				waitthread tsset 1 ( level.ea_lotm[local.st] + 0.5 )
 				if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EALOCO " + self.entnum + " step " + local.st + " path " + ( waitthread nz local.pd ) + " dir " + local.a + " t " + level.time ) }
@@ -124,6 +131,21 @@ startclip local.mv local.old:{
 	self.ea_lostartT = level.time
 	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EALOCO " + self.entnum + " start " + local.r + " from " + ( waitthread nz local.old ) + " path " + ( waitthread nz self.pathdist ) + " yaw " + self.angles[1] + " move " + local.m + " t " + level.time ) }
 }end local.r
+
+// [bug-12103] the head of a leg: a new leg number (the watchers of the last leg end on it) and the state an idle that
+// was cut short left: a step flag (and its turnspeed), an envelope still set in the engine
+legreset:{
+	if( self.ea_loleg == NIL ){ self.ea_loleg = 0 }
+	self.ea_loleg++
+	if( self.ea_lostep == 1 ){
+		self.ea_lostep = NIL
+		waitthread tsback
+	}
+	if( self.ea_lostopset == 1 ){
+		self.ea_lostopset = NIL
+		if( getcvar "sv_hzmFlStop" == "1" && self.ea_cvestop != 1 ){ waitthread anim/fl_animeng.scr::flstop self 0 0 }
+	}
+}end
 
 // play a start / switch clip from the motion script (the next clip takes over a frame before its end, as fl_walk.scr)
 startplay local.r:{
@@ -162,8 +184,8 @@ tsback:{
 	self.ea_lotsT = NIL
 }end
 
-// from anim/runto_inopen.scr / runto_casual.scr / walk.scr, in the motion script's thread group (it ends with the
-// leg): the stop for where he will face at the path's end goes to the engine's stop envelope. A cover run-in
+// from anim/runto_inopen.scr / runto_casual.scr / walk.scr ([bug-12103] its own script class: it ends with the next leg
+// or when his path is gone): the stop for where he will face at the path's end goes to the engine's stop envelope. A cover run-in
 // (anim/ea_cover.scr::enterwatch, self.ea_cvestop) owns the envelope while it is set.
 stopwatch local.mv:{
 	if( getcvar "sv_hzmFlStop" != "1" ){ end }
@@ -174,12 +196,24 @@ stopwatch local.mv:{
 	if( local.so != 1 ){ end }
 	local.k = waitthread ok
 	if( local.k != 1 ){ end }
+	//[bug-12103] this leg's watch only: it ends when the next leg starts (legreset) or when his path is gone
+	local.leg = self.ea_loleg
+	local.seen = 0
+	local.eng = 0
+	if( getcvar "sv_hzmPathLeft" == "1" ){ local.eng = 1 }
 	while( self != NULL && isalive self ){
+		if( self.ea_loleg != local.leg ){ end }
+		local.gs = 0
+		if( local.eng == 1 ){ local.gs = waitthread anim/ea_patheng.scr::goalstop self }
 		if( self.ea_cvestop == 1 ){
 			self.ea_lostop = NIL
 			self.ea_lostopset = NIL
+		}else if( local.gs == 1 ){
+			//[bug-12103] the engine's goal stop runs: the envelope stays as it is (re-arming it here played the stop twice)
 		}else if( self.ea_lostep != 1 ){
 			local.pd = waitthread pathleft
+			if( local.pd != NIL ){ local.seen = 1 }
+			else if( local.seen == 1 && self.ea_lostopset != 1 && self.ea_lostop == NIL ){ end }
 			self.ea_lopd = local.pd
 			self.ea_lopdT = level.time
 			local.want = NIL
@@ -261,7 +295,7 @@ remaining:{
 	if( local.r < 0 ){ local.r = 0 }
 }end local.r
 
-// [ealoco-eng 2026-12-03] from anim/runto_inopen.scr, in the motion script's thread group (it ends with the leg): the
+// [ealoco-eng 2026-12-03] from anim/runto_inopen.scr (until the next leg starts or his path is gone, bug-12103): the
 // turn in motion at a corner of his path (EA FIDELITY C121). Needs game.dll's nextcorner / cornerafter (sv_hzmPathLeft
 // 1); coop_eaLocoTurn 0 turns it off. While one plays (self.ea_loturnT) anim/motionblend.scr::PlayAnim leaves his
 // motion anim alone.
@@ -270,7 +304,17 @@ turnwatch local.mv:{
 	local.k = waitthread ok
 	if( local.k != 1 ){ end }
 	if( level.ea_lopre == NIL ){ end }
+	//[bug-12103] this leg's watch only (it ran every frame until he died, one more per motion-script start)
+	local.leg = self.ea_loleg
+	local.seen = 0
 	while( self != NULL && isalive self ){
+		if( self.ea_loleg != local.leg ){ end }
+		local.pl = waitthread anim/ea_patheng.scr::left self
+		if( local.pl != NIL && local.pl > 0 ){ local.seen = 1 }
+		else if( local.seen == 1 ){
+			if( self.ea_loturnT == NIL ){ end }
+			if( level.time > self.ea_loturnT + 0.3 ){ end }
+		}
 		local.busy = 0
 		if( self.ea_cvestop == 1 || self.ea_lostep == 1 ){ local.busy = 1 }
 		if( self.ea_loturnT != NIL ){
@@ -394,9 +438,20 @@ stopplay:{
 	}
 	if( self.ea_lostopset == 1 || local.a != NIL ){
 		self.ea_lostopset = NIL
-		if( getcvar "sv_hzmFlStop" == "1" && self.ea_cvestop != 1 ){ waitthread anim/fl_animeng.scr::flstop self 0 0 }
+		//[bug-12103] off only once idle.scr's 0.5 s blend has taken the ended stop / step clip out: while the envelope
+		//is set the engine counts no motion from an ended one-shot (coop_flstop's ended-weight rule); switched off at
+		//once, that blend slid him on along the clip's line with no steps (the lo legs' 71-76u overshoot)
+		if( getcvar "sv_hzmFlStop" == "1" && self.ea_cvestop != 1 ){ thread anim/ea_loco.scr::envoff self.ea_loleg }
 	}
 }end local.played
+
+// [bug-12103] the envelope off 0.7 s after a stop / step, unless a new leg or a new envelope has taken over
+envoff local.leg:{
+	wait 0.7
+	if( self == NULL ){ end }
+	if( self.ea_loleg != local.leg || self.ea_lostopset == 1 || self.ea_cvestop == 1 ){ end }
+	waitthread anim/fl_animeng.scr::flstop self 0 0
+}end
 
 // [dev log] from anim/idle.scr: his state at the path's end (coop_eaTacLog / the QA harness)
 idlelog:{
