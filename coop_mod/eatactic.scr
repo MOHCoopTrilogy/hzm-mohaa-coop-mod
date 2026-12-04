@@ -196,6 +196,9 @@ actor:{
 	//[ealeft 2026-12-01] his health a second after the spawn (aihandler's scaling done): the original's injured state = at or
 	//under 70 % of it (DEFAULT.XBE 0x16be0; FIDELITY ealeft) picks the injured clips (turns, the grenade release)
 	self.flags["ea_hp0"] = self.health
+	//[eawire99 2026-12-03] and his REAL hp: aihandler keeps the engine health on its buffer and restores it after every
+	//hit (actorPainHandler: self health local.bufv), the hp lives in coop_actorActualHealth - see injured
+	self.flags["ea_hpR0"] = self.flags["coop_actorActualHealth"]
 	if( level.ea_anim != NIL && level.ea_anim["turn"] == 1 ){ self thread turns }
 	if( level.ea_anim != NIL && level.ea_anim["ag"] == 1 && getcvar "coop_eaAgony" != "0" ){ self thread agony }
 	self.flags["ea_tacMode"] = ""
@@ -354,7 +357,8 @@ unstack:{
 // player's squad (its own downed state) is left alone [PROV: the 0x20000000 gate at 0x16c9c is not named].
 // coop_eaAgony 0 = off
 agony:{
-	local.hp0 = self.health
+	//[eawire99 2026-12-03] the REAL hp (hpnow): the engine health sits on aihandler's buffer, restored after every hit
+	local.hp0 = waitthread hpnow
 	if( local.hp0 <= 0 ){ end }
 	local.chr = self.flags["ea_chr"]
 	//[eaanim 2026-12-02] the man's own tactic list decides (decode audit gap 5, FIDELITY C115): Tactic_Nemesis,
@@ -365,13 +369,13 @@ agony:{
 	}else if( local.chr != NIL ){
 		if( local.chr == "Nemesis_WaffenSScommander" || local.chr == "Nemesis" ){ end }
 	}
-	local.last = self.health
+	local.last = waitthread hpnow
 	local.hit = 0
 	while( local.hit == 0 ){
 		wait 0.1
 		if( self == NULL ){ end }
 		if( !( isalive self ) ){ end }
-		local.h = self.health
+		local.h = waitthread hpnow
 		if( local.h < local.last && local.h > 0 && local.h <= ( local.hp0 * 0.3 ) ){
 			local.hit = 1
 			if( self.flags["ea_mg"] == 1 || self.flags["ea_mgGo"] == 1 || self.coop_psqSid != NIL ){ local.hit = 0 }
@@ -388,15 +392,19 @@ agony:{
 		local.drop = "ea_ag_drop_crouch"
 		local.t = 0.75
 	}
-	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EAAGONY " + self.entnum + " down at " + self.origin + " hp " + self.health + " of " + local.hp0 ) }
+	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EAAGONY " + self.entnum + " down at " + self.origin + " hp " + local.h + " of " + local.hp0 ) }
 	self anim local.drop
 	wait local.t
 	local.idle = "ea_ag_idle1"
 	if( ( randomint 2 ) == 1 ){ local.idle = "ea_ag_idle2" }
 	while( self != NULL && isalive self ){
 		self anim local.idle
-		local.last = self.health
-		while( self != NULL && isalive self && self.health >= local.last ){ wait 0.1 }
+		local.last = waitthread hpnow
+		local.hn = local.last
+		while( self != NULL && isalive self && local.hn >= local.last ){
+			wait 0.1
+			if( self != NULL ){ local.hn = waitthread hpnow }
+		}
 		if( self == NULL ){ end }
 		if( !( isalive self ) ){ end }
 		self anim ea_ag_hit
@@ -451,7 +459,8 @@ turns:{
 		//only: the crouch turns have no injured branch), over that clip's own length
 		local.tn = "ea_turn_"
 		if( local.p == "stand" && level.ea_anim["turni"] == 1 && level.ea_turnit != NIL && getcvar "coop_eaInjured" != "0" ){
-			if( self.flags["ea_hp0"] != NIL && self.health <= ( self.flags["ea_hp0"] * 0.7 ) ){
+			local.inj = waitthread injured
+			if( local.inj == 1 ){
 				local.tw = local.p + "_" + local.sd + local.sz
 				if( level.ea_turnit[local.tw] != NIL ){
 					local.tn = "ea_turni_"
@@ -523,3 +532,26 @@ logger:{
 		}
 	}
 }end
+
+//[eawire99 2026-12-03] the original's injured state (GetHealthState: at or under 70 % of the man's health, DEFAULT.XBE
+//0x16be0; FIDELITY ealeft / C127) on his REAL hp. The old test (self.health against ea_hp0) read the engine health,
+//which aihandler's pain handler keeps on its buffer (coop_aiBufferVal, restored after every hit): it never fell to 70 %.
+//A man outside the coop pain handler (no buffer, or detached: PAINDETACH) keeps the engine-health test. local.f: the fraction (default 0.7)
+injured local.f:{
+	if( local.f == NIL ){ local.f = 0.7 }
+	if( self == NULL ){ end 0 }
+	local.a = self.flags["coop_actorActualHealth"]
+	local.m = self.flags["ea_hpR0"]
+	if( self.flags["coop_aiBufferVal"] != NIL && self.flags["coop_actorStopPainHandler"] != 1 && local.a != NIL && local.m != NIL && local.m > 0 ){
+		if( local.a <= ( local.m * local.f ) ){ end 1 }
+		end 0
+	}
+	if( self.flags["ea_hp0"] != NIL && self.health <= ( self.flags["ea_hp0"] * local.f ) ){ end 1 }
+}end 0
+
+//[eawire99 2026-12-03] a man's hp as the agony / injured tests need it: the REAL hp (coop_actorActualHealth) when
+//aihandler buffers his engine health (coop_aiBufferVal), else the engine health
+hpnow:{
+	if( self == NULL ){ end 0 }
+	if( self.flags["coop_aiBufferVal"] != NIL && self.flags["coop_actorStopPainHandler"] != 1 && self.flags["coop_actorActualHealth"] != NIL ){ end self.flags["coop_actorActualHealth"] }
+}end self.health
