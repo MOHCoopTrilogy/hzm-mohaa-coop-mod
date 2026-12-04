@@ -378,6 +378,34 @@ hzm_rd_bd_rs_graphics_p1_s
    }
 }
 
+hzm_rd_bd_rs_graphics_p2_c
+{
+   nomipmaps
+   nopicmip
+   cull none
+   force32bit
+   surfaceparm nolightmap
+   {
+      clampMap textures/mohmenu/hzm_theme/bd_rs_graphics_p2_c.jpg
+      rgbgen global
+      blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+   }
+}
+
+hzm_rd_bd_rs_graphics_p2_s
+{
+   nomipmaps
+   nopicmip
+   cull none
+   force32bit
+   surfaceparm nolightmap
+   {
+      clampMap textures/mohmenu/hzm_theme/bd_rs_graphics_p2_s.jpg
+      rgbgen global
+      blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+   }
+}
+
 hzm_rd_bd_rs_graphics_w
 {
    nomipmaps
