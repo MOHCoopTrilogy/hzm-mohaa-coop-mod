@@ -1,0 +1,342 @@
+//=========================================================================
+// fl_mg.scr - [flmg99 2026-12-03] a Frontline disc soldier on a mounted gun plays SoldierA_Roamer's own gun machine
+// (FL FIDELITY AN44). Hand translation of the disc behaviour script (cbs_decode listings SoldierA_Roamer):
+//   b0 20 (alert on the gun)  -> b1 975 / 976: idle clips 776 / 777 (gun type 1) or 2965 / 2964 / 2963 (type 2)
+//   b0 22 (gunner)            -> b1 981-986: fire clip 784 / 2967 x GETRANDOMINTEGER(3, 8), then the pause clip
+//                                826 x (5..10) / 2966 x (3..5), again; the gun fires on the fire clip's 0xc804 marks
+//                                (event 125 -> bi_1a(gun)); every 30 ticks (0.5 s, event 78) no target or a target
+//                                more than 30 degrees off the gun's facing -> b0 25; the target lost -> b0 20
+//   b0 25 (leave the gun)     -> b1 987: 864 (pose state 40) else 865, then the ordinary soldier
+//   b0 23 / 24 (hit on it)    -> b1 988: 823 (type 1) or 2969 / 2970 (type 2, 50 / 50)
+//   b0 26 (death on it)       -> b1 992: 810 (type 1) or 2968 / 2972 (type 2, 50 / 50)
+//   b1 970-974 (mount)        -> 853 (type 1) or 2971 (type 2, m45 == 2)
+// The gun type is m45 = GETWAYPOINTINFO(m39, 1, 6) = 2 when the MMGPoint record's word 28 has bit 4, else 1 (XBE
+// 0x22a50, jump table 0x22f30 case 6 at 0x22d84). Clips by level.fl_fsm_a[id] (converter flanimconv FSM_MG); a clip
+// the converter did not write = the stock MOHAA clip (no hang: every wait is bounded). The rounds leave on the fire
+// clip's marks (level.fl_fsm_sh[id][k]) through game.dll's coop_flmgshot when sv_hzmFlMg is 1 (anim/fl_mgeng.scr);
+// an older game.dll: the turret's own burst inside the fire window. coop_flMgGun 0 = the stock gunner (before).
+//=========================================================================
+
+// the alias of disc clip local.id, NIL when the converter did not write it
+clip local.id:{
+	local.a = NIL
+	if( level.fl_fsm_a != NIL ){ local.a = level.fl_fsm_a[local.id] }
+}end local.a
+
+// its length in seconds (the converter's fl_fsm_t), local.d when unknown
+len local.id local.d:{
+	local.t = local.d
+	if( level.fl_fsm_t != NIL ){
+		if( level.fl_fsm_t[local.id] != NIL ){ local.t = level.fl_fsm_t[local.id] }
+	}
+	if( local.t < 0.1 ){ local.t = 0.1 }
+}end local.t
+
+// 1 when this map can run it (the clips are in the converted pak and it is not switched off)
+ok:{
+	if( getcvar "coop_flMgGun" == "0" || getcvar "coop_flFsm" == "0" || getcvar "coop_flOwnAnim" == "0" ){ end 0 }
+	local.a = waitthread clip 2967
+	local.b = waitthread clip 784
+	if( local.a == NIL && local.b == NIL ){ end 0 }
+}end 1
+
+// the gun type from the MMGPoint record nearest local.pt (converter level.fl_mmg_t), local.d when the pak has none
+gtype local.pt local.d:{
+	local.t = local.d
+	if( level.fl_mmg == NIL || level.fl_mmg_t == NIL ){ end local.t }
+	local.bd = 150
+	for( local.i = 1; level.fl_mmg[local.i] != NIL; local.i++ ){
+		local.v = level.fl_mmg[local.i] - local.pt
+		local.l = vector_length ( local.v[0] local.v[1] 0 )
+		if( local.l < local.bd && level.fl_mmg_t[local.i] != NIL ){
+			local.bd = local.l
+			local.t = level.fl_mmg_t[local.i]
+		}
+	}
+}end local.t
+
+// a live player (fl_live)
+live local.p:{
+	if( local.p == NULL || local.p == NIL ){ end 0 }
+	if( local.p.health <= 0 ){ end 0 }
+	if( level.gametype != 0 && local.p.dmteam == "spectator" ){ end 0 }
+}end 1
+
+// b0 20's REGISTERTARGETSEARCH (fov 180): the nearest live player he can see
+target:{
+	local.best = NULL
+	local.bd = 4000
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( ( waitthread live local.p ) != 1 ){ continue }
+		local.d = vector_length ( local.p.origin - self.origin )
+		if( local.d >= local.bd ){ continue }
+		if( !( self cansee local.p 180 4000 ) ){ continue }
+		local.best = local.p
+		local.bd = local.d
+	}
+}end local.best
+
+// the signed angle (degrees) of local.p from the gun's facing local.yaw (GETOBJINFO(14, target))
+off local.p local.yaw:{
+	local.v = local.p.origin - self.origin
+	local.a = vector_toangles local.v
+	local.d = local.a[1] - local.yaw
+	while( local.d > 180 ){ local.d = local.d - 360 }
+	while( local.d < -180 ){ local.d = local.d + 360 }
+}end local.d
+
+//=========================================================================
+// man local.g local.t local.yaw: self has reached the gun's MMGPoint (the map's claim rule ran him there). Mount
+// clip, the seat, then b0 20 / 22 until he dies, leaves (b0 25) or the gun is gone. Returns "left" / "dead" / "gone"
+//=========================================================================
+man local.g local.t local.yaw:{
+	if( self == NULL || !( isalive self ) || local.g == NULL ){ end "dead" }
+	self.flmg = 1
+	self.flmg_t = local.t
+	self.flmg_s = "mount"
+	self.flmg_w = self.weapon
+	// b1 973 / 974: the mount (m29.f38 4)
+	local.id = 853
+	if( local.t == 2 ){ local.id = 2971 }
+	local.a = waitthread clip local.id
+	if( local.a != NIL ){
+		self exec global/disable_ai.scr
+		self.angles = ( 0 local.yaw 0 )
+		self anim local.a
+		println( "^~^~^ FLMG " + self.entnum + " mount " + local.id + " type " + local.t + " t " + level.time )
+		wait ( waitthread len local.id 1 )
+		if( self == NULL || !( isalive self ) ){ end "dead" }
+		self exec global/enable_ai.scr
+	}
+	if( local.g == NULL ){ self.flmg = 0; end "gone" }
+	self gun "MG42"
+	self type_idle machinegunner
+	self type_attack machinegunner
+	self type_disguise machinegunner
+	self type_grenade machinegunner
+	self turret local.g
+	self.deathhandler = anim/fl_mg.scr::killed
+	local.g burstFireSettings 60 60 0 0		//the fire window is the disc's count of fire clips, not a roll
+	local.g stopfiring
+	local.eng = 0
+	local.fid = 784
+	if( local.t == 2 ){ local.fid = 2967 }
+	if( getcvar "sv_hzmFlMg" == "1" && level.fl_fsm_sh != NIL ){
+		if( level.fl_fsm_sh[local.fid] != NIL ){		//an older pak without the marks: the turret's own rounds
+			waitthread anim/fl_mgeng.scr::scripted local.g 1
+			local.eng = 1
+		}
+	}
+	println( "^~^~^ FLMG " + self.entnum + " on gun " + local.g.targetname + " type " + local.t + " engine shots " + local.eng + " t " + level.time )
+	local.st = 20
+	local.tgt = NULL
+	local.r = "gone"
+	while( local.g != NULL ){
+		if( self == NULL || !( isalive self ) ){ local.r = "dead"; break }
+		if( local.st == 20 ){
+			// b0 20 / b1 975: alert on the gun, waiting for a target
+			self.flmg_s = "alert"
+			local.g stopfiring
+			local.tgt = waitthread target
+			if( local.tgt == NULL ){
+				wait 0.5
+				continue
+			}
+			println( "^~^~^ FLMG " + self.entnum + " b0 22 target " + local.tgt.entnum + " t " + level.time )
+			local.st = 22
+			continue
+		}
+		if( local.st == 25 ){
+			local.r = "left"
+			break
+		}
+		// b0 22 / b1 981: bursts. 982: m47 = 3..8 fire clips, 983 / 985; then 984 / 986 the pause clips
+		local.fid = 784
+		local.pid = 826
+		local.pn = 5 + ( randomint 6 )
+		if( local.t == 2 ){
+			local.fid = 2967
+			local.pid = 2966
+			local.pn = 3 + ( randomint 3 )
+		}
+		local.n = 3 + ( randomint 6 )
+		local.g setaimtarget local.tgt
+		self.flmg_s = "fire"
+		println( "^~^~^ FLMG " + self.entnum + " burst " + local.n + " x " + local.fid + " then " + local.pn + " x " + local.pid + " t " + level.time )
+		local.g startfiring
+		local.lost = 0
+		for( local.ph = 1; local.ph <= 2 && local.st == 22; local.ph++ ){
+			if( local.ph == 1 ){ local.w = local.n * ( waitthread len local.fid 0.27 ) }
+			else{
+				local.g stopfiring
+				self.flmg_s = "pause"
+				local.w = local.pn * ( waitthread len local.pid 0.27 )
+			}
+			while( local.w > 0 && local.st == 22 ){
+				local.s = 0.5
+				if( local.w < local.s ){ local.s = local.w }
+				wait local.s
+				local.w = local.w - local.s
+				if( self == NULL || !( isalive self ) || local.g == NULL ){ local.st = 0; break }
+				// event 78 (every 30 ticks)
+				if( ( waitthread live local.tgt ) != 1 ){
+					local.tgt = NULL
+					local.st = 20		//event 69: the target is gone
+					println( "^~^~^ FLMG " + self.entnum + " b0 20 (target lost) t " + level.time )
+					break
+				}
+				local.o = waitthread off local.tgt local.yaw
+				if( local.o > 30 || local.o < -30 ){
+					local.st = 25
+					println( "^~^~^ FLMG " + self.entnum + " b0 25 (target " + int( local.o ) + " deg off the gun) t " + level.time )
+					break
+				}
+				// event 70 / 156 / 155: out of sight for GETRANDOMINTEGER(180, 360) ticks -> b0 20
+				if( self cansee local.tgt 180 4000 ){ local.lost = 0 }
+				else{
+					if( local.lost == 0 ){ local.lost = level.time + 3 + ( randomint 4 ) }
+					if( level.time >= local.lost ){
+						local.st = 20
+						println( "^~^~^ FLMG " + self.entnum + " b0 20 (target out of sight) t " + level.time )
+						break
+					}
+				}
+			}
+		}
+		if( local.st == 0 ){ continue }
+		if( local.g != NULL ){ local.g stopfiring }
+	}
+	if( local.g != NULL ){
+		local.g stopfiring
+		if( local.eng == 1 ){ waitthread anim/fl_mgeng.scr::scripted local.g 0 }		//never called on an older game.dll
+	}
+	if( local.r == "left" && self != NULL && ( isalive self ) ){ waitthread leave }
+	if( self != NULL ){ self.flmg = 0 }
+}end local.r
+
+// b0 25 / b1 987: off the gun with the leave clip (864 in pose state 40, which no gun state sets: 865), then the
+// ordinary soldier with his own gun again
+leave:{
+	self.flmg_s = "leave"
+	self type_idle "idle"
+	self type_attack "cover"
+	self type_disguise "salute"
+	self type_grenade "grenade"
+	self.deathhandler = NIL
+	wait 0.1
+	if( self == NULL || !( isalive self ) ){ end }
+	local.a = waitthread clip 865
+	if( local.a != NIL ){
+		self exec global/disable_ai.scr
+		self anim local.a
+		println( "^~^~^ FLMG " + self.entnum + " leave 865 t " + level.time )
+		wait ( waitthread len 865 2 )
+		if( self == NULL || !( isalive self ) ){ end }
+		self exec global/enable_ai.scr
+	}
+	if( self.flmg_w != NIL && self.flmg_w != "" && self.flmg_w != "none" ){ self gun self.flmg_w }
+}end
+
+//=========================================================================
+// anim script side (anim/mg42_idle.scr, anim/mg42_shoot.scr): one clip per pass, NIL = the stock clip
+//=========================================================================
+// b1 976 (alert: m45 1 -> 0..48 776 else 777; else 0..29 2965, 30..59 2964, else 2963) or the pause clip (984 / 986)
+idleclip:{
+	local.r = randomint 100
+	if( self.flmg_s == "pause" ){
+		local.id = 826
+		if( self.flmg_t == 2 ){ local.id = 2966 }
+	}else if( self.flmg_t == 2 ){
+		local.id = 2963
+		if( local.r < 60 ){ local.id = 2964 }
+		if( local.r < 30 ){ local.id = 2965 }
+	}else{
+		local.id = 777
+		if( local.r < 49 ){ local.id = 776 }
+	}
+	local.a = waitthread clip local.id
+	if( local.a != NIL && self.flmg_seen[local.id] != 1 ){
+		self.flmg_seen[local.id] = 1
+		println( "^~^~^ FLMGSEEN " + self.entnum + " clip " + local.id + " (" + self.flmg_s + ")" )
+	}
+}end local.a
+
+// b1 983 / 985: the fire clip; its 0xc804 marks fire the gun
+fireclip:{
+	local.id = 784
+	if( self.flmg_t == 2 ){ local.id = 2967 }
+	local.a = waitthread clip local.id
+	if( local.a == NIL ){ end }
+	if( self.flmg_seen[local.id] != 1 ){
+		self.flmg_seen[local.id] = 1
+		println( "^~^~^ FLMGSEEN " + self.entnum + " clip " + local.id + " (fire)" )
+	}
+	self thread marks local.id
+}end local.a
+
+// the clip's shot marks (level.fl_fsm_sh[id][k], seconds): one round each through game.dll (sv_hzmFlMg 1). Also the
+// Sealed Orders nest gunner's 784 (anim/mg42_shoot.scr)
+marks local.id:{
+	if( getcvar "sv_hzmFlMg" != "1" || level.fl_fsm_sh == NIL ){ end }
+	if( level.fl_fsm_sh[local.id] == NIL ){ end }
+	local.g = self.turret
+	if( local.g == NULL || local.g == NIL ){ end }
+	if( local.g.flmg_scr != 1 ){ end }
+	local.t = 0
+	for( local.k = 1; level.fl_fsm_sh[local.id][local.k] != NIL; local.k++ ){
+		local.dt = level.fl_fsm_sh[local.id][local.k] - local.t
+		local.t = level.fl_fsm_sh[local.id][local.k]
+		if( local.dt > 0 ){ wait local.dt }
+		if( self == NULL || !( isalive self ) || local.g == NULL ){ end }
+		if( self.turret != local.g ){ end }
+		if( self.flmg == 1 && self.flmg_s != "fire" ){ end }
+		waitthread anim/fl_mgeng.scr::shot local.g
+	}
+}end
+
+// the Sealed Orders nest gunner (anim/mg42_shoot.scr, family 1102 fire clip 784): his gun fires on 784's marks too
+nestmarks:{
+	if( getcvar "sv_hzmFlMg" != "1" || getcvar "coop_flMgGun" == "0" || level.fl_fsm_sh == NIL ){ end }
+	if( level.fl_fsm_sh[784] == NIL ){ end }
+	local.g = self.turret
+	if( local.g == NIL || local.g == NULL ){ end }
+	if( local.g.flmg_scr != 1 ){
+		waitthread anim/fl_mgeng.scr::scripted local.g 1
+		println( "^~^~^ FLMG nest gun " + local.g.targetname + " fires on 784's marks t " + level.time )
+	}
+	self thread marks 784
+}end
+
+// b0 23 / 24 -> b1 988: the hit on the gun (anim/pain_mg42.scr when the clip is not there)
+pain:
+	self.blendtime = 0.30
+	local.id = 823
+	if( self.flmg_t == 2 ){
+		local.id = 2969
+		if( ( randomint 100 ) >= 50 ){ local.id = 2970 }
+	}
+	local.a = waitthread clip local.id
+	if( local.a == NIL ){
+		waitthread anim/pain_mg42.scr::PainOnMG42
+		end
+	}
+	println( "^~^~^ FLMGSEEN " + self.entnum + " clip " + local.id + " (hit)" )
+	self setaimmotionanim local.a local.a local.a
+	self waittill flaggedanimdone
+end
+
+// b0 26 -> b1 992: the death on the gun, through anim/killed.scr (self.deathanim)
+killed:
+	local.id = 810
+	if( self.flmg_t == 2 ){
+		local.id = 2968
+		if( ( randomint 100 ) >= 50 ){ local.id = 2972 }
+	}
+	local.a = waitthread clip local.id
+	if( local.a != NIL ){
+		self.deathanim = local.a
+		println( "^~^~^ FLMGSEEN " + self.entnum + " clip " + local.id + " (death) t " + level.time )
+	}
+	waitexec anim/killed.scr
+end
