@@ -11,6 +11,7 @@
 main:{
 	level.coop_aaMap = 1
 	waitthread maps/coop_fl_1_1_data.scr::init		//converter output, single frame, no waits
+	waitthread anim/fl_death.scr::hitshapes		//[flfull 2026-12-06] the disc's hit boxes (FL FIDELITY AN212)
 	waitthread fl_disc_guns		//[standins] every gun on the map is the disc's (single frame)
 	waitthread fl_disc_chr		//[standins] the mod's own soldiers in the disc's characters (single frame)
 	//[discbot 2026-11-15] the sound index table (2048) fills during the mission (stock dialogue pools plus the 349
@@ -3807,16 +3808,25 @@ fl_mgs:{
 	}
 	thread fl_mg_man
 	//[flfix2 bug-11094] TRACE_mg_ambush_end.md: nobody ran to guns 2 and 5 in 24 s with the player in their trigger;
-	//the runners (fl_mg_runners, bug-11024) were a reading of the class logic, not seen in the original
+	//[flfull 2026-12-06] the decoded claim rule (L0986 / bi_3c) explains it: a runner needs a target in the gun's 30-degree
+	//cone. The runners run with that rule (FL FIDELITY AN213)
+	thread fl_mg_runners
 }end
 
 //[flfix2 bug-11024] "guns 2, 4, 5, 6 never manned". The disc has nest gunners (SoldierA_MachineGunNest) at gun 1 only;
-//the other guns are manned in Frontline by a RUNNER: a machine gun waypoint (MMGPoint) stands behind guns 1, 2 and 5,
-//and every soldier class carries Logic:RunToMountedMachineGun (it needs that waypoint). Guns 4 (tower) and 6 have no
-//waypoint: unmanned in the original, the player's to use. Stock recipe: global/mg42_active.scr's replacement gunner,
-//who runs his path to the gun and takes it. Here: the nearest living German within 450u of a free gun's waypoint runs
-//to it and mans the gun; if he dies on the way the next one goes.
+//a machine gun waypoint (MMGPoint 272 / 393 / 415) stands behind guns 1, 2 and 5. Guns 4 (tower) and 6 have none: the
+//player's to use.
+//[flfull 2026-12-06] the disc's claim rule, as on Anchor & Anvil (coop_fl_1_3.scr fl_mgrun13, FL FIDELITY AN213): a
+//Soldier entering combat (Roamer b0 state 16 on 31, 32 / 38, watcher 432) calls L0986: if m6 < 5, bi_3c() (XBE 0x26640
+//-> 0x1bc30 -> 0x12510) picks an unclaimed MMGPoint whose facing is within 30 degrees of the line point -> his target
+//(dot > 0.866), with no soldier of another side within 5 m of it, the nearest within 25 m; he is sent 216 and runs
+//(MMGPoint replies 217: b0 18 -> 19 -> b1 970-974, the mount 853 for these points' gun type 1, word 28 = 8). m6 counts
+//his failed trips (event 193 + 1; reaching it = 0). bug-11094's 24 s trace with nobody running had no German whose
+//target lay in a gun's cone. Ours, per gun: every 0.5 s the nearest German in combat within 1200u whose enemy lies in
+//the cone, no player within 240u of the point, runs there and takes the gun with the disc's gun machine
+//(anim/fl_mg.scr::man); a dead gunner or one who leaves frees it. coop_flMgRun 0 = no runners (as before)
 fl_mg_runners:{
+	if( getcvar "coop_flMgRun" == "0" ){ end }
 	local.n = level.fl_list_n["MMGPoint"]
 	if( local.n == NIL || level.fl_mmg == NIL ){ end }
 	for( local.k = 1; local.k <= level.fl_mg_n; local.k++ ){
@@ -3836,47 +3846,101 @@ fl_mg_runners:{
 
 fl_mg_runner local.k local.pt:{
 	local.g = level.fl_mgGun[local.k]
+	if( local.g == NIL || local.g == NULL ){ end }
+	local.f = angles_toforward ( 0 local.g.angles[1] 0 )
+	if( level.fl_mg_yaw[local.k] != NIL ){ local.f = angles_toforward ( 0 level.fl_mg_yaw[local.k] 0 ) }
 	wait 6		//the nest's own gunner first (fl_mg_man)
-	while( local.g != NULL && local.g.flags["fl_manned"] != 1 ){
+	while( local.g != NULL ){
+		wait 0.5
+		if( local.g.flags["fl_manned"] == 1 ){ continue }
+		local.busy = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( local.p.turret == local.g ){ local.busy = 1 }
+			if( ( waitthread fl_live local.p ) == 1 && ( vector_length ( local.p.origin - local.pt ) ) < 240 ){ local.busy = 1 }
+		}
+		if( local.busy == 1 ){ continue }
 		local.best = NULL
-		local.bd = 450
+		local.bd = 1200
 		local.bi = 0
 		for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
 			if( level.fl_axisMg[local.i] == 1 ){ continue }
+			if( level.fl_mgFail[local.i] != NIL ){
+				if( level.fl_mgFail[local.i] >= 5 ){ continue }		//m6 < 5 (NIL tested first: || does not short-circuit)
+			}
 			local.e = level.fl_axisEnt[local.i]
-			if( local.e == NIL || local.e == NULL || !( isalive local.e ) ){ continue }
-			local.d = vector_length( local.e.origin - local.pt )
+			if( local.e == NIL || local.e == NULL ){ continue }
+			if( !( isalive local.e ) || local.e.enemy == NULL || local.e.enemy == NIL ){ continue }
+			if( local.e.fl_covNo == 1 || local.e.fm_drv == 1 ){ continue }
+			local.dv = vector_normalize ( local.e.enemy.origin - local.pt )
+			if( ( local.dv[0] * local.f[0] + local.dv[1] * local.f[1] + local.dv[2] * local.f[2] ) <= 0.866 ){ continue }
+			local.d = vector_length ( local.e.origin - local.pt )
 			if( local.d < local.bd ){
 				local.best = local.e
 				local.bd = local.d
 				local.bi = local.i
 			}
 		}
-		if( local.best == NULL ){
-			wait 1
-			continue
-		}
+		if( local.best == NULL ){ continue }
 		level.fl_axisMg[local.bi] = 1
 		println( "^~^~^ FLSET mg " + local.k + " runner axis " + local.bi + " from " + local.bd )
+		//MOHAA ignores runto while he is attacking (the 1_3 recipe, flmg99): no enemy on the way
+		local.best.enableEnemy = 0
 		local.best runto local.pt
 		local.t = 0
-		while( local.best != NULL && isalive local.best && local.t < 12 && ( vector_length( local.best.origin - local.pt ) ) > 56 ){
+		while( local.best != NULL && ( isalive local.best ) && local.t < 12 && ( vector_length ( local.best.origin - local.pt ) ) > 56 ){
 			wait 0.25
 			local.t = local.t + 0.25
 		}
 		if( local.best == NULL || !( isalive local.best ) ){ continue }
-		if( ( vector_length( local.best.origin - local.pt ) ) > 120 ){
+		local.best.enableEnemy = 1
+		if( ( vector_length ( local.best.origin - local.pt ) ) > 120 ){
 			println( "^~^~^ FLSET mg " + local.k + " runner axis " + local.bi + " did not reach it" )
+			level.fl_axisMg[local.bi] = 0
+			if( level.fl_mgFail[local.bi] == NIL ){ level.fl_mgFail[local.bi] = 0 }
+			level.fl_mgFail[local.bi]++		//event 193: m6 + 1
 			wait 2
 			continue
 		}
-		if( local.g == NULL || local.g.flags["fl_manned"] == 1 ){ end }
+		if( local.g == NULL ){ end }
+		if( local.g.flags["fl_manned"] == 1 ){
+			level.fl_axisMg[local.bi] = 0
+			continue
+		}
 		local.g.flags["fl_manned"] = 1
+		level.fl_mgFail[local.bi] = 0		//reaching it: m6 = 0
+		if( ( waitthread anim/fl_mg.scr::ok ) == 1 ){
+			local.gt = waitthread anim/fl_mg.scr::gtype local.pt 1
+			local.y = 0
+			if( level.fl_mg_yaw[local.k] != NIL ){ local.y = level.fl_mg_yaw[local.k] }
+			local.best targetname ( "fl_mg" + local.k + "_gunner" )
+			local.best.fl_covNo = 1		//on his gun
+			println( "^~^~^ FLSET mg " + local.k + " manned by axis " + local.bi + " (runner, disc gun machine, type " + local.gt + ")" )
+			local.best waitthread anim/fl_mg.scr::man local.g local.gt local.y
+			if( local.best != NULL && ( isalive local.best ) ){
+				local.best targetname ( "fl_mg" + local.k + "_left" + local.bi )
+				local.best.fl_covNo = 0
+				level.fl_axisMg[local.bi] = 0
+				println( "^~^~^ FLSET mg " + local.k + " axis " + local.bi + " left the gun: the point is free" )
+			}
+			else{
+				if( local.best != NULL ){ local.best targetname ( "fl_mg" + local.k + "_gunner_dead" + local.bi ) }
+				println( "^~^~^ FLSET mg " + local.k + " gunner down: the point is free" )
+			}
+			if( local.g != NULL ){ local.g.flags["fl_manned"] = 0 }
+			wait 2
+			continue
+		}
 		local.best targetname ( "fl_mg" + local.k + "_gunner" )
 		local.best gun "MG42"
 		local.best.fl_covNo = 1		//[round 21] on his gun
 		local.g thread global/mg42_active.scr::mg42
 		println( "^~^~^ FLSET mg " + local.k + " manned by axis " + local.bi + " (runner)" )
+		while( local.best != NULL && ( isalive local.best ) ){ wait 1 }
+		if( local.best != NULL ){ local.best targetname ( "fl_mg" + local.k + "_gunner_dead" + local.bi ) }
+		println( "^~^~^ FLSET mg " + local.k + " gunner down: the point is free" )
+		if( local.g != NULL ){ local.g.flags["fl_manned"] = 0 }
 	}
 }end
 
