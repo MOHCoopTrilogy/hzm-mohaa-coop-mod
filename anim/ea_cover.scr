@@ -26,10 +26,12 @@ over:{
 	if( !self ){ end }
 	local.g = self.flags["ea_cvg"]
 	if( local.g == NIL ){ end }
+	local.held = waitthread cvheld
 	self.flags["ea_cvT"] = level.time
 	self.blendtime = 0.25
 	waitexec anim/reload.scr::ReloadInit
 	local.ain = waitthread entered
+	if( local.ain == NIL && local.held != 1 ){ waitthread enterstand "crouch" }
 	local.pos = self.origin
 	local.home = self.origin
 	local.homeYa = self.angles[1]
@@ -212,10 +214,12 @@ corner local.side:{
 	if( !self ){ end }
 	local.g = self.flags["ea_cvg"]
 	if( local.g == NIL ){ end }
+	local.held = waitthread cvheld
 	self.flags["ea_cvT"] = level.time
 	self.blendtime = 0.25
 	waitexec anim/reload.scr::ReloadInit
 	local.ain = waitthread entered
+	if( local.ain == NIL && local.held != 1 ){ waitthread enterstand "stand" }
 	local.pos = self.origin
 	//[ealoco 2026-12-03] a run-in that went straight into the aim round this corner (cover_stand_enter_*_TO_stand_aim_<side>)
 	if( local.ain == local.side ){
@@ -352,10 +356,14 @@ trythrow local.pose local.side:{
 		// the target seen within 5 s (0x315e0); the grenade timer past its threshold (0x2fe80 case 3)
 		if( self cansee self.enemy 180 4000 ){ self.flags["ea_cvSeen"] = level.time }
 		if( self.flags["ea_cvSeen"] == NIL || level.time - self.flags["ea_cvSeen"] >= 5 ){ end 0 }
-		if( self.flags["ea_cvtT"] == NIL ){ self.flags["ea_cvtT"] = level.time }
-		if( self.flags["ea_cvtThr"] == NIL ){ self.flags["ea_cvtThr"] = 40 + randomfloat ( 360 - 40 ) }
-		if( level.time - self.flags["ea_cvtT"] <= self.flags["ea_cvtThr"] ){ end 0 }
-		self.flags["ea_cvtThr"] = 40 + randomfloat ( 360 - 40 )
+		//[eaclips102 2026-12-05] while the grenade timer gate runs (anim/ea_fire.scr::grengate, EA C166) it owns the timer:
+		//his grenades are handed back only when it has passed
+		if( self.flags["ea_grenN"] == NIL ){
+			if( self.flags["ea_cvtT"] == NIL ){ self.flags["ea_cvtT"] = level.time }
+			if( self.flags["ea_cvtThr"] == NIL ){ self.flags["ea_cvtThr"] = 40 + randomfloat ( 360 - 40 ) }
+			if( level.time - self.flags["ea_cvtT"] <= self.flags["ea_cvtThr"] ){ end 0 }
+			self.flags["ea_cvtThr"] = 40 + randomfloat ( 360 - 40 )
+		}
 	}
 	local.a = "ea_cvt_" + local.pose + "_" + local.side
 	if( level.ea_fsl[local.a] == NIL ){ end 0 }
@@ -371,7 +379,11 @@ trythrow local.pose local.side:{
 		if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACVT " + self.entnum + " no toss (" + local.gs + ") grenades " + self.ammo_grenade + " range " + int( vector_length ( self.enemy.origin - self.origin ) ) + " t " + level.time ) }
 		end 0
 	}
-	self.flags["ea_cvtT"] = level.time
+	if( self.flags["ea_grenN"] != NIL ){
+		self.flags["ea_thrIn"] = level.time
+	}else{
+		self.flags["ea_cvtT"] = level.time
+	}
 	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACVT " + self.entnum + " " + local.a + " grenades " + self.ammo_grenade + " t " + level.time ) }
 	self exec anim/say_grenade_thrown.scr
 	self.blendtime = 0.2
@@ -502,6 +514,47 @@ enterplay:{
 		waitthread anim/fl_animeng.scr::flstop self 0 0
 	}
 }end local.ok
+
+// [eaclips102 2026-12-05] 1 = he holds this cover already (a cover pose in the last 4 s, within 24u of where he held it):
+// over / corner restart on the same spot then, or one node along (sidestep: 48u), and no entry plays
+cvheld:{
+	if( self.flags["ea_cvT"] == NIL || self.flags["ea_cvPos"] == NIL ){ end 0 }
+	if( level.time - self.flags["ea_cvT"] > 4 ){ end 0 }
+	local.dd = self.origin - self.flags["ea_cvPos"]
+	local.dd[2] = 0
+	if( ( vector_length local.dd ) > 96 ){ end 0 }
+}end 1
+
+// [eaclips102 2026-12-05] the stand arrival (EA FIDELITY C169): the original enters a cover point through the rig entry
+// its arrival request names - COVER_STAND_ENTER_STAND for a man who arrives in the stand alert, ENTER_CENTER / LEFT /
+// RIGHT (our run-ins, enterwatch / enterplay) for one who arrives running (xemu: 0x2cc10 -> 0x2cad8, struct +0x94 / +0x98).
+// A man who reaches his node with no run-in (he walked in, the leg was too short for one, he stood on it) takes the
+// stand entry and its bridge into the hide (ea_cv3_<g>_enter_s_crouch / _stand: he faces the cover, turns his back to it
+// and goes down into the hide), only with the cover dead ahead of him (the center run-in's own test, enterpick "c")
+// [PROV: the side test 0x29a40 that picks the run-in side is not decoded; the stand entry has no side variants].
+// The hide follows with no blend (as entered). coop_eaCoverEnterStand 0 = off (the hide blends in as before)
+enterstand local.pose:{
+	if( getcvar "coop_eaCoverEnterStand" == "0" ){ end }
+	if( level.ea_anim == NIL || level.ea_anim["cvs"] != 1 ){ end }
+	if( self.flags["ea_cvg"] == NIL ){ end }
+	if( self.position == "crouch" || self.position == "knees" ){ end }
+	local.v = self.velocity
+	local.v[2] = 0
+	if( ( vector_length local.v ) > 60 ){ end }
+	local.n = waitthread cvnode
+	if( local.n == NIL ){ end }
+	local.dd = local.n["origin"] - self.origin
+	local.dd[2] = 0
+	if( ( vector_length local.dd ) > 48 ){ end }
+	local.e = waitthread enterpick local.n
+	if( local.e != ( "c_" + local.pose ) ){ end }
+	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACV3 " + self.entnum + " enterstand " + local.pose + " at " + self.origin + " node " + local.n["origin"] + " yaw " + self.angles[1] + " nodeyaw " + local.n["yaw"] + " t " + level.time ) }
+	self.blendtime = 0.2
+	self setmotionanim ( "ea_cv3_" + self.flags["ea_cvg"] + "_enter_s_" + local.pose )
+	self waittill flaggedanimdone
+	if( !self ){ end }
+	self.blendtime = 0
+}end
 
 // at the head of over / corner: a run-in that just ended leaves him in the hide pose turned 0 / +90 / -90 off his yaw
 // (the cover dead ahead / to his left / right of the run): his yaw takes that turn at once and the hide follows with no
