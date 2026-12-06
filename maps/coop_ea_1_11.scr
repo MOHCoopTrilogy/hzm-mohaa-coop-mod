@@ -2119,8 +2119,11 @@ ea_scene_play local.n:{
 			local.hp notsolid
 			local.e.flags["ea_heldProp"] = local.hp
 		}
-		//[eafull r3] the rig's ENTER pose first (EA FIDELITY C316), then the scene clip blends out of it
-		local.e waitthread ea_ics_pose local.ics "enter"
+		//[eafull r3] the rig's ENTER pose first (EA FIDELITY C316), then the scene clip blends out of it; [eafull r7] the rig's
+		//entry state (C330) where decoded
+		local.e.flags["ea_icsRig"] = local.ics
+		local.inP = local.e waitthread ea_rig_in local.ics
+		if( local.inP == 0 ){ local.e waitthread ea_ics_pose local.ics "enter" }
 		local.e anim ( local.ics + "_1" )
 		local.e thread ea_ics_idlepose local.ics
 		//[2026-11-17] an actor does not take the clip's tag_weapon_right channels (server tag dumps: his tag keeps the
@@ -2195,6 +2198,9 @@ ea_scene_play local.n:{
 		}
 	}
 	if( local.e != NULL && local.e.flags["ea_icsOn"] == 1 ){
+		//[eafull r7] (EA FIDELITY C330) the scene's rig is left through its exit state
+		if( isalive local.e && local.e.flags["ea_icsRig"] != NIL ){ local.e waitthread ea_rig_out local.e.flags["ea_icsRig"] 0 }
+		if( local.e == NULL ){ end }
 		local.e.flags["ea_icsOn"] = 0
 		if( local.e.flags["ea_icsTurn"] != NIL ){
 			if( isalive local.e ){ local.e turnto NULL }
@@ -2681,14 +2687,94 @@ ea_ics_idlepose local.ics:{
 	self anim local.a
 }end
 
+//[eafull r7 2026-12-06] (EA FIDELITY C330) the rig entry / exit definitions (LEVEL_A.STR RuntimeRigEntryDefinitionType /
+//RuntimeRigExitDefinitionType: a state name of the rig's graph each; converter eaanimconv RIG_IO_OUT ->
+//level.ea_rigIo["<rig alias>|<state>"] = n clips, "#k" alias, "T#k" seconds, "F#k" / "L#k" the pelvis travel over the
+//clip, "EF#k" / "EL#k" where the pelvis ends against the rig point): the original's character enters a rig through its
+//entry state and leaves it through its exit state. A single-frame pose (T < 0.05) is held 0.1 s with no blend (C316's
+//rule). The clips stand in the rig's own frame (the converter roots them on the rig point, not per clip), so the origin
+//stays on the point while they play; local.mv: 0 = no move (entries: they end where the scene clips start), 1 = after
+//the last clip onto where its pelvis ends against the point (an exit from a man held on the point), 2 = by each clip's
+//travel (an exit after an action list that already moved him that way). coop_eaRigIo 0 = off. Returns clips played
+ea_rig_play local.key local.mv:{
+	local.n = 0
+	if( getcvar "coop_eaRigIo" == "0" || level.ea_rigIo == NIL ){ end 0 }
+	local.c = level.ea_rigIo[local.key]
+	if( local.c == NIL ){ end 0 }
+	for( local.i = 1; local.i <= local.c; local.i++ ){
+		if( self == NULL ){ end local.n }
+		if( !( isalive self ) ){ end local.n }
+		local.a = level.ea_rigIo[( local.key + "#" + local.i )]
+		local.t = level.ea_rigIo[( local.key + "T#" + local.i )]
+		println( "^~^~^ EARIGIO " + self.entnum + " " + local.key + " " + local.a + " " + local.t + " s at " + self.origin + " t " + level.time )
+		if( local.t < 0.05 ){
+			self.blendtime = 0
+			self anim local.a
+			wait 0.1
+		}else{
+			self anim local.a
+			wait local.t
+			if( self == NULL ){ end local.n }
+		}
+		local.f = NIL
+		if( local.mv == 2 ){
+			local.f = level.ea_rigIo[( local.key + "F#" + local.i )]
+			local.l = level.ea_rigIo[( local.key + "L#" + local.i )]
+		}else if( local.mv == 1 && local.i == local.c ){
+			local.f = level.ea_rigIo[( local.key + "EF#" + local.i )]
+			local.l = level.ea_rigIo[( local.key + "EL#" + local.i )]
+		}
+		if( local.f != NIL && local.l != NIL ){
+			local.y = self.angles[1]
+			local.d = ( ( angles_toforward ( 0 local.y 0 ) ) * local.f ) + ( ( angles_toforward ( 0 ( local.y + 90 ) 0 ) ) * local.l )
+			self.origin = self.origin + local.d
+		}
+		local.n++
+	}
+}end local.n
+
+//the entry: OW_ENTER where the rig has one (HideJumpOver01-03, HidingInCover01 / 2: the stand-alert bridge down into the
+//hide, then ENTER's hide pose - the entry whose first pose fits a man who arrives standing, as ours do), else ENTER. Not
+//when the rig's action list already opens on it (KickOpenGate, JumpIntoChurch01 / 02: their ACT lists start on ENTER)
+ea_rig_in local.ics:{
+	if( getcvar "coop_eaRigIo" == "0" || level.ea_rigIo == NIL ){ end 0 }
+	local.key = local.ics + "|ow_enter"
+	if( level.ea_rigIo[local.key] == NIL ){ local.key = local.ics + "|enter" }
+	if( level.ea_rigIo[local.key] == NIL ){ end 0 }
+	if( level.ea_icsActN != NIL && level.ea_icsActN[local.ics] != NIL ){
+		local.last = level.ea_rigIo[( local.key + "#" + level.ea_rigIo[local.key] )]
+		local.first = local.ics + level.ea_icsActS[( local.ics + "#1" )]
+		if( local.first == local.last ){ end 0 }
+	}
+	local.r = waitthread ea_rig_play local.key 0
+}end local.r
+
+//the exit: EXIT, unless the action list he just played ended on it
+ea_rig_out local.ics local.played:{
+	if( getcvar "coop_eaRigIo" == "0" || level.ea_rigIo == NIL ){ end 0 }
+	local.key = local.ics + "|exit"
+	if( level.ea_rigIo[local.key] == NIL ){ end 0 }
+	if( local.played == 1 && level.ea_icsActN != NIL && level.ea_icsActN[local.ics] != NIL ){
+		local.last = level.ea_rigIo[( local.key + "#" + level.ea_rigIo[local.key] )]
+		local.lk = local.ics + "#" + level.ea_icsActN[local.ics]
+		local.lact = local.ics + level.ea_icsActS[local.lk]
+		if( local.lact == local.last ){ end 0 }
+	}
+	local.m = 1
+	if( local.played == 1 ){ local.m = 2 }
+	local.r = waitthread ea_rig_play local.key local.m
+}end local.r
+
 ea_ics_loop local.ics local.k:{
 	if( ( waitthread ea_own_model self ) != 1 ){ end }
 	self exec global/disable_ai.scr
 	self.flags["ea_icsOn"] = 1
 	//on the floor inside his bench or crate: no physics while he holds the clip, or the push-out lifts him onto it
 	self physics_off
-	//[eafull r3] the rig's ENTER pose first (EA FIDELITY C316)
-	waitthread ea_ics_pose local.ics "enter"
+	//[eafull r3] the rig's ENTER pose first (EA FIDELITY C316); [eafull r7] the rig's entry state (C330) where decoded
+	self.flags["ea_icsRig"] = local.ics
+	local.inP = waitthread ea_rig_in local.ics
+	if( local.inP == 0 ){ waitthread ea_ics_pose local.ics "enter" }
 	//the rig's action clips first, each moving him by its root travel (a vault lands him over the wall)
 	local.n = 0
 	if( level.ea_icsActN != NIL && level.ea_icsActN[local.ics] != NIL ){ local.n = level.ea_icsActN[local.ics] }
@@ -2716,6 +2802,10 @@ ea_ics_loop local.ics local.k:{
 		self.origin = self.origin + local.mv + ( 0 0 level.ea_icsActU[local.key] )
 	}
 	if( local.n > 0 && ( level.ea_icsHold == NIL || level.ea_icsHold[local.ics] == NIL ) ){
+		//[eafull r7] (C330) the rig's exit state when the action list did not end on it (HideJumpOver03)
+		waitthread ea_rig_out local.ics 1
+		if( self == NULL ){ end }
+		if( !( isalive self ) ){ end }
 		//done: back to his AI on the floor where the clip left him (the pose still holds him until his squad's order)
 		self.flags["ea_icsOn"] = 0
 		self.origin = waitthread ea_free_floor self.origin
@@ -3386,6 +3476,9 @@ ea_pose_break local.a local.h0:{
 ea_pose_free local.k local.why:{
 	if( self == NULL ){ end }
 	if( self.flags["ea_icsOn"] == 1 ){
+		//[eafull r7] (EA FIDELITY C330) he leaves the rig through its exit state
+		if( isalive self && self.flags["ea_icsRig"] != NIL ){ waitthread ea_rig_out self.flags["ea_icsRig"] 0 }
+		if( self == NULL ){ end }
 		self.flags["ea_icsOn"] = 0
 		if( isalive self ){
 			//[dbfix] never back to physics inside the bench or cot he sat on: out to the nearest free floor first
