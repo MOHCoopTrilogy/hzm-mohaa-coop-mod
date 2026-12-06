@@ -31,6 +31,7 @@ start:{
 	level.flm_ticks = 0
 	level.flm_dmgN = 0
 	waitthread omhideall		//[nij31 pass 3] the records' own meshes wait for their child (CREATECHILD)
+	thread musgraph		//[nij31 pass 3] the level's music map (converter music graph), walked by the PathFinder level
 	//one object per record: its start class runs, a record without one is still a sender (a trigger)
 	for( local.r = 1; local.r <= level.flm_rn; local.r++ ){
 		local.o = waitthread newobj level.flm_rcls[local.r] local.r 0
@@ -127,6 +128,7 @@ post local.o local.ev local.p local.snd:{
 send local.msg local.p local.snd local.act:{
 	if( level.flm_trace == 1 || level.flm_trace == 2 ){ println( "^~^~^ FLM msg " + local.msg + " p=" + local.p + " from o" + local.snd + " act=" + local.act ) }
 	local.hits = 0
+	if( local.msg == 416 ){ thread convsay local.p local.snd }		//[nij31 pass 3] a Conversation's line (engine-side in the original)
 	for( local.o = 1; local.o <= level.flm_n; local.o++ ){
 		if( level.flm_olive[local.o] != 1 ){ continue }
 		local.c = level.flm_ocls[local.o]
@@ -950,9 +952,65 @@ b_bi_d8 local.o local.a:{
 }end
 b_bi_d9 local.o local.a:{
 }end
+//[nij31 pass 3] the music map (converter fl_levels music "graph": level.fl_mus_g*): PATHFINDERSETLEVEL sets the level the
+//walker's next branch is picked by, PATHFINDERFADEVOLUME(percent, ms) fades the stream (1_3's decode: 60 = 60 %)
 b_PATHFINDERSETLEVEL local.o local.a:{
+	if( local.a == NIL ){ end }
+	if( level.fl_musLevel != local.a ){
+		level.fl_musLevel = local.a
+		println( "^~^~^ FLM music level " + local.a + " (o" + local.o + ") at " + level.time )
+	}
 }end
 b_PATHFINDERFADEVOLUME local.o local.a local.b:{
+	if( local.a == NIL ){ end }
+	local.vol = local.a / 100.0
+	local.t = 0.5
+	if( local.b != NIL && local.b > 0 ){ local.t = local.b / 1000.0 }
+	if( level.fl_musVol == NIL ){ level.fl_musVol = 1.0 }
+	if( level.fl_musVol != local.vol ){
+		waitthread coop_mod/replace.scr::tmfade level.fl_musVol local.vol local.t
+		level.fl_musVol = local.vol
+		println( "^~^~^ FLM music volume " + local.vol + " (o" + local.o + ") at " + level.time )
+	}
+}end
+
+//the walker (1_3's fl_mus_walk13 without its hand-placed segment-18 bridge): each node plays its segment to the end,
+//then the first branch whose lo..hi holds level.fl_musLevel names the next node; kind 2 = the end
+musgraph:{
+	if( level.fl_mus_gn == NIL || level.fl_mus_gn < 1 || level.fl_mus_gentry == NIL ){ end }
+	if( level.fl_musLevel == NIL ){ level.fl_musLevel = 0 }
+	if( level.fl_musVol == NIL ){ level.fl_musVol = 1.0 }
+	wait 1
+	local.i = level.fl_mus_gentry[1]
+	local.guard = 0
+	while( local.i != NIL && local.i > 0 && local.i <= level.fl_mus_gn ){
+		local.k = level.fl_mus_gk[local.i]
+		if( local.k == 2 ){
+			println( "^~^~^ FLM music end" )
+			end
+		}
+		if( local.k == 1 ){
+			local.s = level.fl_mus_gseg[local.i]
+			if( level.fl_music[local.s] == NIL || level.fl_music_len[local.s] == NIL ){ end }
+			waitthread coop_mod/replace.scr::tmstart level.fl_music[local.s] 1
+			if( level.fl_musVol != 1.0 ){ waitthread coop_mod/replace.scr::tmvolume level.fl_musVol }
+			println( "^~^~^ FLM music " + local.s + " node " + local.i + " level " + level.fl_musLevel + " at " + level.time )
+			wait level.fl_music_len[local.s]
+			local.guard = 0
+		}else{
+			local.guard++
+			if( local.guard > 8 ){ end }
+		}
+		local.nx = 0
+		for( local.b = 1; local.b <= level.fl_mus_gbn[local.i]; local.b++ ){
+			local.j = local.i * 8 + local.b
+			if( level.fl_musLevel >= level.fl_mus_glo[local.j] && level.fl_musLevel <= level.fl_mus_ghi[local.j] ){
+				local.nx = level.fl_mus_gnx[local.j]
+				break
+			}
+		}
+		local.i = local.nx
+	}
 }end
 b_bi_ac local.o local.a:{
 }end
@@ -1239,4 +1297,36 @@ paplay local.o local.id local.ev local.tok:{
 padone local.o local.tok:{
 	self waittill animdone
 	level.flm_paDone[local.o] = local.tok
+}end
+
+//[nij31 pass 3] Conversation (msg 416, line param p = 4 + the line index): the original's soldier code, not bytecode, has
+//the squad member whose sound set (his record's category-11 link) holds code p say it - the same rule decoded on 1_3
+//(FIDELITY NB17). Here: the first live object sharing the Conversation's category-2 link whose set has that line says it
+//from his body; when it ends, event 37 goes back to the Conversation (its next line). Nobody to say it: the event follows
+//after half a second, so the exchange does not stall [PROV: the original's behaviour with the speaker dead]
+convsay local.p local.c:{
+	local.who = 0
+	local.a = ""
+	for( local.o = 1; local.o <= level.flm_n; local.o++ ){
+		if( local.o == local.c || level.flm_olive[local.o] != 1 ){ continue }
+		local.b = level.flm_oent[local.o]
+		if( local.b == NIL || local.b == NULL ){ continue }
+		if( ( waitthread sharelink local.o local.c 2 ) != 1 ){ continue }
+		local.a = waitthread sndalias local.o local.p
+		if( local.a == "" ){ continue }
+		if( level.flm_soldier[level.flm_ocls[local.o]] == 1 && !( isalive local.b ) ){ continue }
+		local.who = local.o
+		break
+	}
+	if( local.who == 0 ){
+		println( "^~^~^ FLM conv o" + local.c + " line " + local.p + " nobody to say it at " + level.time )
+		wait 0.5
+	}else{
+		local.t = 3
+		if( level.flm_slen[local.a] != NIL ){ local.t = level.flm_slen[local.a] }
+		println( "^~^~^ FLM conv o" + local.c + " line " + local.p + " o" + local.who + " " + level.flm_ocls[local.who] + " " + local.a + " " + local.t + " s at " + level.time )
+		level.flm_oent[local.who] playsound local.a
+		wait ( local.t + 0.25 )
+	}
+	waitthread post local.c 37 0 local.who
 }end
