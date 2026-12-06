@@ -10,6 +10,8 @@ main:{
 	level.coop_aaMap = 1
 	waitthread maps/coop_fl_3_1_data.scr::init		//converter output (level.fl_start, music ...), single frame
 	waitthread maps/coop_fl_3_1_logic.scr::init		//flmission.py output: the logic tables, single frame
+	waitthread fl31_index		//[nij31] record -> the converter's soldier tables (single frame)
+	waitthread fl31_disc_guns		//[nij31] every gun on the map is the disc's (Sealed Orders recipe, single frame)
 	level.coop_noReplicas = 1
 	level.coop_noCounter = 1
 	level.coop_noOfficerWaves = 1
@@ -31,10 +33,13 @@ main:{
 	level waittill prespawn
 	level waittill spawn
 	println( "^~^~^ FL31 spawn at " + level.time + " logic=" + level.flm_logic + " records=" + level.flm_rn )
+	if( getcvar "coop_dev" == "1" && getcvar "coop_discbot" != "" && getcvar "coop_discbot" != "0" ){ thread coop_mod/discbot.scr::run "fl" }		//[discbot] dev: park / teleport mode for live-engine stills (as coop_fl_1_1 / 1_3)
 	if( getcvar "coop_flmTrace" != "" ){ level.flm_trace = int( getcvar "coop_flmTrace" ) }
+	waitthread fl31_om_hide
 	wait 1
 	thread coop_mod/flvm.scr::start
 	thread fl31_census
+	thread fl_ladders		//[nij31 PROV] the arch ladder, two runs (fl_levels "ladders", Anchor & Anvil recipe)
 }end
 
 //every 20 s: what the translated logic has done (objectives, soldiers made, objects alive)
@@ -52,5 +57,226 @@ fl31_census:{
 			local.p = $player[local.k]
 			if( local.p != NULL ){ println( "^~^~^ FL31 player " + local.k + " team=" + local.p.dmteam + " spec=" + local.p.isSpectator + " hp=" + local.p.health + " at " + local.p.origin + " active=" + local.p.flags["coop_isActive"] ) }
 		}
+	}
+}end
+
+//=========================================================================
+// [nij31 2026-12-06] the soldiers: the translated logic decides WHEN a man is made (his spawner's CREATECHILD, as on
+// the disc); the converter's tables decide WHO he is (character, gun, hit points, cover, moods, path). The soldier
+// helpers are Sealed Orders' (maps/coop_fl_1_1.scr, the most complete FL soldier path: record gun / HP, flat damage,
+// disc gun fire, death drop); called across files, nothing of 1_1's own mission runs (FIDELITY NB4)
+//=========================================================================
+fl31_index:{
+	if( level.fl_axis_n != NIL ){
+		for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+			if( level.fl_axis_rec[local.i] != NIL ){ level.fl31_axisOf[ level.fl_axis_rec[local.i] ] = local.i }
+		}
+	}
+	if( level.fl_ally_n != NIL ){
+		for( local.i = 1; local.i <= level.fl_ally_n; local.i++ ){
+			if( level.fl_ally_rec[local.i] != NIL ){ level.fl31_allyOf[ level.fl_ally_rec[local.i] ] = local.i }
+		}
+	}
+	//[nij31] the charges' own meshes (converter fl_levels "object_meshes" by class: $fl_om_chgA<n> / $fl_om_chgD<n>,
+	//numbered in record order, standing on the spawner record): record -> its mesh's targetname
+	local.na = 0
+	local.nd = 0
+	for( local.r = 1; local.r <= level.flm_rn; local.r++ ){
+		if( level.flm_rchild[local.r] == "EnemyDemoChargeArmed" ){
+			local.na++
+			level.fl31_om[local.r] = "fl_om_chgA" + local.na
+		}
+		if( level.flm_rchild[local.r] == "EnemyDemoChargeDisarmed" ){
+			local.nd++
+			level.fl31_om[local.r] = "fl_om_chgD" + local.nd
+		}
+	}
+	level.fl31_omA = local.na
+	level.fl31_omD = local.nd
+}end
+
+//[nij31] the charge meshes are in the map from the start; hidden until the logic makes their child (CREATECHILD)
+fl31_om_hide:{
+	for( local.i = 1; local.i <= level.fl31_omA; local.i++ ){
+		local.e = $( "fl_om_chgA" + local.i )
+		if( local.e != NULL ){ local.e hide ; local.e notsolid }
+	}
+	for( local.i = 1; local.i <= level.fl31_omD; local.i++ ){
+		local.e = $( "fl_om_chgD" + local.i )
+		if( local.e != NULL ){ local.e hide ; local.e notsolid }
+	}
+	println( "^~^~^ FL31 charge meshes hidden armed=" + level.fl31_omA + " disarmed=" + level.fl31_omD )
+}end
+
+fl31_disc_guns:{
+	if( getcvar "coop_flDiscGuns" == "0" ){ end }
+	if( level.fl_gun_ai == NIL ){ end }
+	level.coop_discAiGun = level.fl_gun_ai
+	level.coop_discGunDrop = level.fl_gun_pick
+	level.coop_discGunLog = 1
+}end
+
+//flvm soldier: one man for record local.r (1-based); NULL = no converter record (flvm's stand-in)
+fl31_soldier local.k local.r:{
+	local.rec = local.r - 1
+	local.i = level.fl31_axisOf[local.rec]
+	if( local.i == NIL ){ end NULL }
+	if( level.fl_axisEnt[local.i] != NIL ){
+		if( level.fl_axisEnt[local.i] != NULL && ( isalive level.fl_axisEnt[local.i] ) ){ end level.fl_axisEnt[local.i] }
+	}
+	//never pop in where a player can see it (user rule): a man made after the load waits out of sight (90 s at most)
+	if( level.time > 3 ){
+		local.t0 = level.time
+		local.seen = waitthread maps/coop_fl_1_1.scr::fl_seen level.fl_axis[local.i]
+		while( local.seen == 1 && level.time - local.t0 < 90 ){
+			wait 1
+			local.seen = waitthread maps/coop_fl_1_1.scr::fl_seen level.fl_axis[local.i]
+		}
+		if( local.seen == 1 ){ println( "^~^~^ FL31 spawn rec " + local.rec + " still in view after 90 s" ) }
+	}
+	local.m = waitthread maps/coop_fl_1_1.scr::fl_chr_model "models/human/german_wehrmact_soldier.tik" level.fl_axis_chr[local.i]
+	local.e = waitthread maps/coop_fl_1_1.scr::fl_mk_axis local.m level.fl_axis[local.i] local.i
+	if( local.e == NULL ){ end NULL }
+	level.fl_axisEnt[local.i] = local.e
+	local.e.fl_cls = level.fl_axis_cls[local.i]		//his disc class: its own idle / alert / curious machine (anim/fl_fsm.scr)
+	local.e waitthread maps/coop_fl_1_1.scr::fl_oa_mark local.m level.fl_axis_chr[local.i]
+	local.e waitthread maps/coop_fl_1_1.scr::fl_mood level.fl_axis_state[local.i]
+	local.e thread maps/coop_fl_1_1.scr::fl_mood_decay level.fl_axis_state[local.i] "axis" local.i
+	if( level.fl_axis_path[local.i] != NIL ){ local.e thread maps/coop_fl_1_1.scr::fl_pathbeat level.fl_axis_path[local.i] level.fl_axis_pathdir[local.i] }
+	println( "^~^~^ FL31 axis " + local.i + " rec " + local.rec + " " + level.fl_axis_cls[local.i] + " chr " + level.fl_axis_chr[local.i] + " model " + local.m )
+}end local.e
+
+//flvm CREATECHILD of a mission class: Captain Tarver (Intro / Idle) is a character the disc draws and animates by his
+//class; here his converted body stands at his record, AI off, out of the fight (his class's animations are logged)
+fl31_child local.k local.r:{
+	local.rec = local.r - 1
+	local.c = level.flm_rchild[local.r]
+	if( local.c == "Health10" || local.c == "Health25" || local.c == "Health50" ){
+		waitthread fl31_health local.k local.r local.c
+		end
+	}
+	if( level.fl31_om[local.r] != NIL ){
+		local.e = $( level.fl31_om[local.r] )
+		if( local.e != NULL ){
+			local.e show
+			level.flm_oent[local.k] = local.e
+			println( "^~^~^ FL31 charge rec " + local.rec + " " + local.c + " mesh " + level.fl31_om[local.r] + " shown" )
+		}
+		end
+	}
+	local.i = level.fl31_allyOf[local.rec]
+	if( local.i == NIL ){ end }
+	local.m = waitthread maps/coop_fl_1_1.scr::fl_chr_model "models/human/allied_airborne_soldier.tik" level.fl_ally_chr[local.i]
+	local.e = spawn local.m
+	if( local.e == NULL ){ end }
+	local.e.origin = level.fl_ally[local.i]
+	local.e droptofloor
+	local.e american
+	local.e.team = "american"
+	if( level.fl_ally_yaw[local.i] != NIL ){ local.e.angles = ( 0 level.fl_ally_yaw[local.i] 0 ) }
+	local.e exec global/disable_ai.scr
+	local.e nodamage
+	local.e rendereffects "+coopboss"
+	level.flm_oent[local.k] = local.e
+	println( "^~^~^ FL31 ally " + local.i + " rec " + local.rec + " " + level.fl_ally_cls[local.i] + " model " + local.m )
+}end
+
+//[nij31] a StartPowerup's CREATECHILD (Health10 / 25 / 50): the pickup appears when the logic makes it, at its
+//record, built as Sealed Orders builds its health (fl_prop_m own mesh when approved, amount, fl_seat). One at a time
+//per record: a second CREATECHILD while the first is still lying there makes nothing
+fl31_health local.k local.r local.c:{
+	if( level.fl31_hpk[local.r] != NIL && level.fl31_hpk[local.r] != NULL ){ end }
+	local.amt = 25
+	local.kind = "health25"
+	local.h = "models/items/item_25_healthbox.tik"
+	if( local.c == "Health10" ){ local.amt = 10 ; local.kind = "health10" }
+	if( local.c == "Health50" ){ local.amt = 50 ; local.kind = "health50" ; local.h = "models/items/item_50_healthbox.tik" }
+	local.h = waitthread maps/coop_fl_1_1.scr::fl_prop_m local.kind local.h
+	local.p = level.flm_rpos[local.r]
+	local.e = spawn local.h origin ( local.p + ( 0 0 24 ) )
+	if( local.e == NULL ){ end }
+	local.e amount local.amt
+	waitthread maps/coop_fl_1_1.scr::fl_seat local.e
+	level.fl31_hpk[local.r] = local.e
+	level.flm_oent[local.k] = local.e
+	println( "^~^~^ FL31 health rec " + ( local.r - 1 ) + " " + local.c + " at " + local.e.origin )
+}end
+
+
+//[nij31] the arch ladder (fl_levels "ladders", two runs split at the cross beam): Anchor & Anvil fl_ladders /
+//fl_ladder_top copied verbatim (steel rails: "rusty" instead of "wood")
+fl_ladders:{
+	if( level.fl_ladder_n == NIL ){ end }
+	for( local.i = 1; local.i <= level.fl_ladder_n; local.i++ ){
+		local.t = waitthread coop_mod/ladder.scr::main level.fl_ladder[local.i] level.fl_ladder_yaw[local.i] level.fl_ladder_h[local.i] "rusty"
+		println( "^~^~^ FLSET ladder " + local.i + " base=" + level.fl_ladder[local.i] + " yaw=" + level.fl_ladder_yaw[local.i] + " h=" + level.fl_ladder_h[local.i] + " exit=" + level.fl_ladder_exit[local.i] )
+		level.fl_ladderTrig[local.i] = local.t
+		thread fl_ladder_top local.i
+	}
+}end
+
+fl_ladder_top local.i:{
+	local.b = level.fl_ladder[local.i]
+	local.top = local.b[2] + level.fl_ladder_h[local.i] - 60
+	local.ex = level.fl_ladder_exit[local.i]
+	local.fz = local.ex[2] - 8		//the floor the hatch is cut in (the exit spot stands on it)
+	println( "^~^~^ FLSET ladder " + local.i + " floor=" + local.fz )
+	while( 1 ){
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p == NULL ){ continue }
+			//[flfix2] going DOWN: a player who steps into the hatch at the top is put on the ladder (the helper's own
+			//top mount needs him to touch a 1u trigger while looking 40 degrees down - over an open 600u shaft)
+			if( local.p.climbing_ladder != 1 && isalive local.p && local.p.flags["coop_isActive"] == 1 && level.fl_ladderTrig[local.i] != NIL && level.fl_ladderTrig[local.i] != NULL ){
+				local.hz = local.b[2] + level.fl_ladder_h[local.i]
+				//the climbing column is the helper's: its trigger origin, 1u out from the face (ladder.scr top mount).
+				//Mounting at the ladder's base x/y instead put the player inside the ladder's clip: stuck, never latched
+				local.lt = level.fl_ladderTrig[local.i]
+				local.hc = local.lt.origin - ( angles_toforward ( 0 level.fl_ladder_yaw[local.i] 0 ) )
+				local.d = local.p.origin - local.hc
+				local.d = ( local.d[0] local.d[1] 0 )
+				//[flfix2 bug-11017] seen in a co-op client: the 20u circle missed a player who walked into the hatch off
+				//centre (he fell 600u down the shaft), and a player still holding forward at the top walked straight back
+				//in. So: anyone not on the ladder inside the shaft column below the floor is put on it at his own height,
+				//and the mount is held off for a second after stepping off at the top.
+				local.inHatch = 0
+				if( ( vector_length local.d ) < 20 && local.p.origin[2] > local.hz - 70 && local.p.origin[2] < local.hz + 30 ){ local.inHatch = 1 }
+				if( ( vector_length local.d ) < 44 && local.p.origin[2] < local.fz - 3 && local.p.origin[2] > local.b[2] + 100 ){ local.inHatch = 2 }
+				if( local.p.flags["fl_ladderOff"] != NIL && level.time < local.p.flags["fl_ladderOff"] ){ local.inHatch = 0 }
+				if( local.inHatch > 0 ){
+					local.mz = local.hz - 72
+					if( local.inHatch == 2 && local.p.origin[2] < local.mz ){ local.mz = local.p.origin[2] }
+					local.t = level.fl_ladderTrig[local.i]
+					local.p.angle = level.fl_ladder_yaw[local.i]
+					local.p face ( local.p.viewangles[0] level.fl_ladder_yaw[local.i] local.p.viewangles[2] )
+					local.p.climbing_ladder = 1
+					local.p forcetorsostate LADDER_DOWN_LEFT
+					//[flfix2 bug-11027] the helper's status loop watches a flag only the GET_ON_LADDER / LATCH_ONTO_LADDER
+					//entry hooks set; a mount straight into LADDER_DOWN_LEFT never ran them, so the loop gave up after
+					//20 frames and forced STAND (log: latchframes=20, a 100u fall, remount, again). Set it here.
+					local.p.legs_state_using_ladder = 1
+					local.p.origin = ( local.hc[0] local.hc[1] local.mz )
+					local.p.velocity = ( 0 0 0 )
+					local.p thread coop_mod/ladder.scr::status_check local.t
+					local.p.flags["fl_ladderOff"] = level.time + 1.0
+					println( "^~^~^ FLSET ladder " + local.i + " down client=" + local.p.entnum + " how=" + local.inHatch + " z=" + local.mz )
+					continue
+				}
+			}
+			if( local.p.climbing_ladder != 1 ){ continue }
+			if( local.p.origin[2] < local.top ){ continue }
+			local.d = local.p.origin - local.b
+			local.d = ( local.d[0] local.d[1] 0 )
+			if( ( vector_length local.d ) > 80 ){ continue }
+			local.p.origin = level.fl_ladder_exit[local.i]
+			local.p.velocity = ( 0 0 0 )
+			local.ev = level.fl_ladder_exit[local.i] - local.b
+			local.ea = vector_toangles ( local.ev[0] local.ev[1] 0 )
+			local.p face ( 0 local.ea[1] 0 )		//step off facing away from the hatch
+			local.p.flags["fl_ladderOff"] = level.time + 1.5
+			local.p forcetorsostate FINISHED_GET_OFF_LADDER
+			println( "^~^~^ FLSET ladder " + local.i + " top client=" + local.p.entnum )
+		}
+		waitframe
 	}
 }end
