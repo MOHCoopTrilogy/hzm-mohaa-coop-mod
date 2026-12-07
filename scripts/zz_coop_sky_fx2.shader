@@ -69,6 +69,42 @@ coop_skyfx_c47prop
 		rgbGen constant 0.1 0.1 0.11
 	}
 }
+coop_skyfx_para
+{
+	spriteGen parallel_oriented
+	{
+		clampmap textures/sprites/paratrooper_sprite.tga
+		rgbGen constant 0.46 0.48 0.52
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+coop_skyfx_smoke
+{
+	cull none
+	spriteGen parallel_oriented
+	spritescale 0.25000
+	{
+		clampmap textures/fx/tehao/tehaoSmoke_dark.tga
+		blendfunc blend
+		rgbGen vertex
+		alphaGen vertex
+		nofog
+	}
+}
+coop_skyfx_gglow
+{
+	cull none
+	spriteGen oriented
+	{
+		clampmap textures/fx/Flak/Flak_skyBox_fire.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen vertex
+		alphaGen vertex
+		nofog
+	}
+}
 coop_sky2_searchlight
 {
 	cull none
