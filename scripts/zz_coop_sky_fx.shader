@@ -30,3 +30,15 @@ coop_drop_tracer_y
 		rgbGen constant 1.0 0.8 0.4
 	}
 }
+// sh_drop round 6: far searchlight shaft, additive pale (tools/make_farbeam.py)
+coop_sky_farbeam
+{
+	cull none
+	surfaceparm nolightmap
+	{
+		map textures/models/animate/searchlight/searchlight.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen constant 0.42 0.45 0.5
+		nofog
+	}
+}
