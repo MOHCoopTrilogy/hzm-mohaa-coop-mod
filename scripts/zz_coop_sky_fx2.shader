@@ -74,9 +74,9 @@ coop_skyfx_para
 	spriteGen parallel_oriented
 	{
 		clampmap textures/sprites/paratrooper_sprite.tga
-		rgbGen constant 0.46 0.48 0.52
+		blendfunc blend
+		rgbGen constant 0.72 0.73 0.76
 		alphaGen vertex
-		alphafunc ge128
 		nofog
 	}
 }
