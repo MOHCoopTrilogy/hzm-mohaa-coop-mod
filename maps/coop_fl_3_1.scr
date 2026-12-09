@@ -40,7 +40,7 @@ main:{
 	wait 1
 	if( level.fl_os_n != NIL && level.fl_os_n > 0 && level.fl_osBank == NIL ){ level.fl_osBank = level.fl_os_bank[1] }		//[nij31 pass 3] until the logic loads one
 	thread coop_mod/flvm.scr::start
-	if( getcvar "coop_dev" == "1" ){ thread fl31_hittest ; thread fl31_devgod ; thread fl31_devpitch ; thread fl31_devlight ; thread fl31_devchase ; thread fl31_devsend }
+	if( getcvar "coop_dev" == "1" ){ thread fl31_hittest ; thread fl31_devgod ; thread fl31_devpitch ; thread fl31_devlight ; thread fl31_devchase ; thread fl31_devsend ; thread fl31_devpfx }
 	thread fl31_census
 	thread fl_ladders		//[nij31 PROV] the arch ladder, two runs (fl_levels "ladders", Anchor & Anvil recipe)
 }end
@@ -169,7 +169,8 @@ fl31_soldier local.k local.r:{
 	local.e thread maps/coop_fl_1_1.scr::fl_mood_decay level.fl_axis_state[local.i] "axis" local.i
 	if( local.e.fl_cls == "SoldierA_ScriptedSniperA" || local.e.fl_cls == "SoldierA_ScriptedSniperB" ){ local.e thread fl31_sniper }	//[nij31 pass 9] their own scene
 	local.e thread maps/coop_fl_1_3.scr::fl_axis_voice13		//[nij31 pass 3] the area bank's own barks (1_3 voice behaviour; bank from flvm b_LOADONESHOTSOUNDBANK)
-	if( level.fl_axis_path[local.i] != NIL ){ local.e thread maps/coop_fl_1_1.scr::fl_pathbeat level.fl_axis_path[local.i] level.fl_axis_pathdir[local.i] }
+	//[nij31 pass 9d] not while his scene runs: b0 state 12 hands the snipers to b1 state 1, never a path state
+	if( level.fl_axis_path[local.i] != NIL && local.e.fm_drv != 1 ){ local.e thread maps/coop_fl_1_1.scr::fl_pathbeat level.fl_axis_path[local.i] level.fl_axis_pathdir[local.i] }
 	println( "^~^~^ FL31 axis " + local.i + " rec " + local.rec + " " + level.fl_axis_cls[local.i] + " chr " + level.fl_axis_chr[local.i] + " model " + local.m )
 }end local.e
 
@@ -257,11 +258,22 @@ fl_ladders:{
 	}
 }end
 
-//[nij31 pass 9] the bridge-top snipers (SoldierA_ScriptedSniperA / B): their disc scene, anim/fl_fsm.scr families
-//SoldierA_ScriptedSniperA_1 / B_1 (flfsm31.py). Idle work loops; the level's messages 110 / 111 (the triggers at the
-//top of the arch ladder) start A's talk and his fall off the tower top, A's 108 / 484 start B's. Driven as the 1_1 nest
-//crew (fl_walk.scr::crewstep); a fall is fl_walk.scr::balcfall (fall loop until he lands, event 133, then the landing
-//clip); SENDEVENTSELF(31) gives him back to his AI. coop_flFsm 0 = off
+//[nij31 pass 9d] the bridge-top snipers (SoldierA_ScriptedSniperA / B) as the disc runs them. Families
+//SoldierA_ScriptedSniperA_1 / B_1 in anim/fl_fsm.scr (flfsm31.py, from the classes' own scripts: gaps9/lst31). Every
+//rule below is read from the disc and checked against the original in xemu (ref_xemu/trace/nij31_snip4 / 5 / 7,
+//captures/nij31_snipers); FIDELITY NB41.
+// - behaviour 0 state 12 (L000a) hands him to behaviour 1 state 1 (SoldierA_Roamer:b0:L09aa(1)): the scene, never his
+//   record's path (so no fl_pathbeat while it runs).
+// - A (b0 state 12): 43 (a hit) -> state 79 -> L09aa(1071) = 589 and the fall (trace snip5 tick 8683); 31 -> 69 -> 70:
+//   he is dead (SENDMESSAGE 27, UPDATEPLAYERSTATS, 957, FADEOUT; trace snip4 tick 8068); in 79 every event is
+//   swallowed (he lies where he landed). 172 / 173 / 174 / 188 (he sees someone) do nothing: A never fights.
+// - B (b0 state 12, the rest from SoldierA_Roamer state 0): 31 -> 69 -> 70 dead; 188 (his target check sees the player,
+//   trace snip4 tick 7894) -> state 39 = his own AI; 43 -> his hit reaction -> his own AI.
+// - a clip ends when its length is over (the disc's event 26 at the clip's end); bi_4c clips play in place
+//   (self.fm_inpl, flfsm31.py), PLAYANIMATION ones move him by the clip.
+// - SETGRAVITY(1) + the fall loop 14392 until he lands (event 133), 14393, then SENDEVENTSELF(31) = dead: played as
+//   the 1_3 balcony man's death (anim/killed.scr -> fl_walk.scr::balcfall), so he dies as the fall starts.
+//coop_flFsm 0 = off
 fl31_sniper:{
 	if( getcvar "coop_flFsm" == "0" || getcvar "coop_flOwnAnim" == "0" ){ end }
 	if( self == NULL || !( isalive self ) ){ end }
@@ -286,47 +298,194 @@ fl31_sniper:{
 	self.fm_grav = 0
 	self.fm_tok = 0
 	self.fm_done = 0
+	self.fm_jump = NIL
+	self.fm_b0 = 12
+	//his clips carry him off the girder (A's 589, B's 500 travel past the edge; the disc has no ledge rule): MOHAA's
+	//actor motion refuses a drop deeper than fallheight
+	self.fallheight = 8192
 	self.fm_drv = 1
+	if( self.fl_cls == "SoldierA_ScriptedSniperA" ){
+		//a hit never kills him on the girder: state 79 swallows the rest (his fall is his death here)
+		self.fl31_h0 = self.health
+		self.health = 100000
+		self.enablePain = 0
+		self thread fl31_snipdmgA
+	}else{
+		self thread fl31_snipwatchB
+	}
 	println( "^~^~^ FL31 sniper " + self.entnum + " " + self.fl_cls + " scene on at " + self.origin )
 	local.ended = 0
 	while( self != NULL && ( isalive self ) && self.fm_drv == 1 ){
-		local.a = self waitthread anim/fl_walk.scr::crewstep local.ended
-		local.ended = 0
+		local.a = NIL
+		if( self.fm_jump != NIL ){
+			local.a = self waitthread fl31_jump self.fm_jump
+			self.fm_jump = NIL
+			local.ended = 0
+		}else{
+			local.a = self waitthread anim/fl_walk.scr::crewstep local.ended
+			local.ended = 0
+		}
 		if( local.a != NIL ){
-			if( self.fm_grav == 1 ){
-				//the clip he is in (B's 500 step-off) ends first: the fall loop starts when it does, as the disc's event 26
-				local.t0 = level.time
-				while( self != NULL && self.fm_tok > 0 && self.fm_done != 1 && level.time - local.t0 < 6 ){ waitframe }
-				if( self == NULL || !( isalive self ) ){ end }
+			//B's 500 (his step-off) goes to the fall branch too: its travel is moved by hand there
+			if( self.fm_grav == 1 || self.fm_curid == 500 ){
+				//the clip he is in (A's 589, B's 500) ends first: SETGRAVITY(1) and the fall loop come at its end
 				self.fm_tok++
-				self waitthread anim/fl_walk.scr::balcfall local.a
-				break
+				while( self != NULL && ( isalive self ) && self.fl31_clipEnd != NIL && level.time < self.fl31_clipEnd ){ waitframe }
+				if( self == NULL || !( isalive self ) ){ end }
+				if( self.fm_curid != 14392 ){
+					//the step handed back the step-off clip itself: it plays whole (it carries him off the edge), then the fall
+					println( "^~^~^ FL31 sniper " + self.entnum + " step-off " + local.a + " " + self.fm_curt + " s t " + level.time )
+					self setmotionanim local.a
+					//its root travel carries him off the girder (emt_3_1: 589 1.84 m ahead; 500 2.1 m ahead, 6.36 m down).
+					//Moved here by hand: the bridge's monster clip stops an actor's own motion at the girder (runs
+					//scenes9d2: A never left his spot, B stopped 77u short of the beam end)
+					local.tr = 0
+					local.tz = 0
+					if( self.fm_curid == 589 ){ local.tr = 88 }
+					if( self.fm_curid == 500 ){ local.tr = 101 ; local.tz = 0 - 305 }
+					local.o = self.origin
+					local.f = angles_toforward ( 0 self.angles[1] 0 )
+					local.t0 = level.time
+					while( self != NULL && ( isalive self ) && level.time - local.t0 < self.fm_curt ){
+						local.k = ( level.time - local.t0 ) / self.fm_curt
+						self.origin = local.o + local.f * ( local.tr * local.k ) + ( 0 0 ( local.tz * local.k ) )
+						waitframe
+					}
+					if( self == NULL || !( isalive self ) ){ end }
+					self.origin = local.o + local.f * local.tr + ( 0 0 local.tz )
+					if( self.fm_grav != 1 ){
+						//500's end (event 26): 1101, SETGRAVITY(1) + the fall loop
+						local.b = self waitthread anim/fl_walk.scr::crewstep 1
+						println( "^~^~^ FL31 sniper " + self.entnum + " after the step-off: " + local.b + " state " + self.fm_s + " grav " + self.fm_grav + " t " + level.time )
+					}
+					local.a = waitthread anim/fl_walk.scr::fsmalias 14392
+				}
+				println( "^~^~^ FL31 sniper " + self.entnum + " falls (" + local.a + ") b0 state " + self.fm_b0 + " at " + self.origin + " t " + level.time )
+				self.fm_drv = 0
+				self.fl_balchit = local.a
+				self.fl_balcgrav = 1
+				self.deathanim = NIL
+				self.health = 1
+				self damage $world 9999 $world self.origin ( 0 0 -1 ) ( 0 0 1 ) 0 0 0 -1
+				end
 			}
 			self.fm_tok++
 			self.fm_done = 0
-			self thread fl31_sniperclip local.a self.fm_tok
+			self.fl31_clipEnd = level.time + self.fm_curt
+			self thread fl31_sniperclip local.a self.fm_tok self.fm_curt self.fm_inpl
 			continue
 		}
-		if( self.fm_bn > self.fm_bh ){ break }
+		if( self.fm_bn > self.fm_bh ){
+			self.fm_bh++
+			println( "^~^~^ FL31 sniper " + self.entnum + " b0 event " + self.fm_be[self.fm_bh] + " in b0 state " + self.fm_b0 + " t " + level.time )
+			continue
+		}
 		if( self.fm_done == 1 ){
 			self.fm_done = 0
 			local.ended = 1
 			continue
 		}
-		wait 0.05
+		waitframe
 	}
 	if( self == NULL || !( isalive self ) ){ end }
+	if( self.fm_grav == 1 ){ end }
+	//B only: his own AI (b0 188 -> state 39, or 43 -> his hit reaction)
 	self.fm_drv = 0
+	self.fm_tok++
 	self.no_idle = 0
 	self exec global/enable_ai.scr
-	println( "^~^~^ FL31 sniper " + self.entnum + " " + self.fl_cls + " back to his AI at " + self.origin + " t " + level.time )
+	println( "^~^~^ FL31 sniper " + self.entnum + " " + self.fl_cls + " to his own AI (b0 state " + self.fm_b0 + ") at " + self.origin + " t " + level.time )
 }end
 
-fl31_sniperclip local.a local.tok:{
-	self setmotionanim local.a
-	self waittill flaggedanimdone
+//behaviour 0 sends him to behaviour 1 state local.st (bi_5b(self, 36, st)): the clip of that state, as crewstep
+fl31_jump local.st:{
+	self.fm_k = ( self.fl_cls + "_1" )
+	self.fm_s = local.st
+	self.fm_e = NIL
+	self.fm_pev = NIL
+	self.fm_qh = self.fm_qn
+	local.id = waitthread anim/fl_fsm.scr::next self.fl_cls 1
+	self.fm_pev = self.fm_e
+	self.fm_e = NIL
+	if( local.id == NIL ){ end }
+	local.a = waitthread anim/fl_walk.scr::fsmalias local.id
+	if( local.a == NIL ){ println( "^~^~^ FL31 sniper " + self.entnum + " clip " + local.id + " not in his tik" ) ; end }
+	self.fm_cur = local.a
+	self.fm_curid = local.id
+	self.fm_curt = 1
+	if( level.fl_fsm_t != NIL ){
+		if( level.fl_fsm_t[local.id] != NIL ){ self.fm_curt = level.fl_fsm_t[local.id] }
+	}
+}end local.a
+
+//one clip: it ends when its length is over (the disc posts event 26 then). A bi_4c clip (self.fm_inpl 1) plays in
+//place: an fl_m (travel) alias is held on its x / y
+fl31_sniperclip local.a local.tok local.t local.inpl:{
+	local.pin = 0
+	if( local.inpl == 1 && local.a[3] == "m" ){ local.pin = 1 }
+	if( local.pin == 1 ){ self anim local.a }else{ self setmotionanim local.a }
+	local.o = self.origin
+	local.t0 = level.time
+	if( local.t == NIL || local.t < 0.05 ){ local.t = 0.05 }
+	while( self != NULL && self.fm_tok == local.tok && level.time - local.t0 < local.t - 0.01 ){
+		if( local.pin == 1 ){ self.origin = ( local.o[0] local.o[1] self.origin[2] ) }
+		waitframe
+	}
 	if( self == NULL ){ end }
 	if( self.fm_tok == local.tok ){ self.fm_done = 1 }
+}end
+
+//A, b0 state 12 on event 43: state 79 and L09aa(1071) (589, then the fall); in 79 he takes no more
+fl31_snipdmgA:{
+	while( self != NULL && ( isalive self ) && self.fm_drv == 1 ){
+		self waittill damage
+		if( self == NULL || !( isalive self ) ){ end }
+		if( self.fm_drv != 1 || self.fm_b0 != 12 || self.fm_grav == 1 ){ continue }
+		self.fm_b0 = 79
+		self.fm_tok++
+		self.fm_jump = 1071
+		println( "^~^~^ FL31 sniper " + self.entnum + " hit: b0 43 -> state 79, b1 1071 t " + level.time )
+	}
+}end
+
+//B, b0 state 12 (Roamer state 0 handlers): 188 - his target check sees a player - and 43 - a hit - end the scene
+//(state 39 / his hit reaction: his own AI). Not while he falls (the fall is his death)
+fl31_snipwatchB:{
+	self thread fl31_snipdmgB
+	while( self != NULL && ( isalive self ) && self.fm_drv == 1 ){
+		if( self.fm_grav != 1 ){
+			for( local.k = 1; local.k <= $player.size; local.k++ ){
+				local.p = $player[local.k]
+				if( local.p == NULL || !( isalive local.p ) ){ continue }
+				if( local.p.flags["coop_isActive"] != 1 ){ continue }
+				//in front of him (90 degrees), on his deck, in sight: the disc's target check (native 0x671e3) is not decoded
+				local.d = local.p.origin - self.origin
+				if( local.d[2] > 128 || local.d[2] < -128 || ( vector_length local.d ) > 1536 ){ continue }
+				local.f = angles_toforward ( 0 self.angles[1] 0 )
+				local.dn = vector_normalize ( local.d[0] local.d[1] 0 )
+				if( local.f[0] * local.dn[0] + local.f[1] * local.dn[1] < 0.707 ){ continue }
+				if( self cansee local.p ){
+					println( "^~^~^ FL31 sniper " + self.entnum + " sees client " + local.p.entnum + ": b0 188 -> state 39 t " + level.time )
+					self.fm_b0 = 39
+					self.fm_drv = 0
+					end
+				}
+			}
+		}
+		wait 0.2
+	}
+}end
+
+fl31_snipdmgB:{
+	while( self != NULL && ( isalive self ) && self.fm_drv == 1 ){
+		self waittill damage
+		if( self == NULL || !( isalive self ) ){ end }
+		if( self.fm_drv != 1 || self.fm_grav == 1 ){ continue }
+		println( "^~^~^ FL31 sniper " + self.entnum + " hit: b0 43 -> his hit reaction t " + level.time )
+		self.fm_b0 = 43
+		self.fm_drv = 0
+		end
+	}
 }end
 
 //flvm send: the level's messages the snipers watch, as "w<msg>" events of their families
@@ -488,6 +647,16 @@ fl31_devsend:{
 			thread fl31_vmmsg local.n 0
 		}
 		wait 0.1
+	}
+}end
+
+//[nij31 pass 9c] test only (coop_dev 1): set coop_fl31PfxLog 1 lifts coop_mod/flvm.scr's 40-line particle-system log
+//cap (level.flm_pfxLog) for the rest of the map, so late systems (the P-38 crash fire) are logged
+fl31_devpfx:{
+	while( getcvar "coop_fl31PfxLog" != "1" ){ wait 0.5 }
+	while( 1 ){
+		level.flm_pfxLog = 0 - 100000
+		wait 5
 	}
 }end
 
