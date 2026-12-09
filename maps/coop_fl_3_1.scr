@@ -40,7 +40,7 @@ main:{
 	wait 1
 	if( level.fl_os_n != NIL && level.fl_os_n > 0 && level.fl_osBank == NIL ){ level.fl_osBank = level.fl_os_bank[1] }		//[nij31 pass 3] until the logic loads one
 	thread coop_mod/flvm.scr::start
-	if( getcvar "coop_dev" == "1" ){ thread fl31_hittest ; thread fl31_devgod ; thread fl31_devpitch ; thread fl31_devlight ; thread fl31_devchase ; thread fl31_devsend ; thread fl31_devpfx }
+	if( getcvar "coop_dev" == "1" ){ thread fl31_hittest ; thread fl31_devgod ; thread fl31_devpitch ; thread fl31_devlight ; thread fl31_devchase ; thread fl31_devsend ; thread fl31_devpfx ; thread fl31_devlook ; thread fl31_devshoot }
 	thread fl31_census
 	thread fl_ladders		//[nij31 PROV] the arch ladder, two runs (fl_levels "ladders", Anchor & Anvil recipe)
 }end
@@ -167,7 +167,7 @@ fl31_soldier local.k local.r:{
 	local.e waitthread maps/coop_fl_1_1.scr::fl_oa_mark local.m level.fl_axis_chr[local.i]
 	local.e waitthread maps/coop_fl_1_1.scr::fl_mood level.fl_axis_state[local.i]
 	local.e thread maps/coop_fl_1_1.scr::fl_mood_decay level.fl_axis_state[local.i] "axis" local.i
-	if( local.e.fl_cls == "SoldierA_ScriptedSniperA" || local.e.fl_cls == "SoldierA_ScriptedSniperB" ){ local.e thread fl31_sniper }	//[nij31 pass 9] their own scene
+	if( local.e.fl_cls == "SoldierA_ScriptedSniperA" || local.e.fl_cls == "SoldierA_ScriptedSniperB" ){ local.e.fm_drv = 1 ; local.e thread fl31_sniper }	//[nij31 pass 9] their own scene
 	local.e thread maps/coop_fl_1_3.scr::fl_axis_voice13		//[nij31 pass 3] the area bank's own barks (1_3 voice behaviour; bank from flvm b_LOADONESHOTSOUNDBANK)
 	//[nij31 pass 9d] not while his scene runs: b0 state 12 hands the snipers to b1 state 1, never a path state
 	if( level.fl_axis_path[local.i] != NIL && local.e.fm_drv != 1 ){ local.e thread maps/coop_fl_1_1.scr::fl_pathbeat level.fl_axis_path[local.i] level.fl_axis_pathdir[local.i] }
@@ -300,9 +300,6 @@ fl31_sniper:{
 	self.fm_done = 0
 	self.fm_jump = NIL
 	self.fm_b0 = 12
-	//his clips carry him off the girder (A's 589, B's 500 travel past the edge; the disc has no ledge rule): MOHAA's
-	//actor motion refuses a drop deeper than fallheight
-	self.fallheight = 8192
 	self.fm_drv = 1
 	if( self.fl_cls == "SoldierA_ScriptedSniperA" ){
 		//a hit never kills him on the girder: state 79 swallows the rest (his fall is his death here)
@@ -362,6 +359,30 @@ fl31_sniper:{
 				}
 				println( "^~^~^ FL31 sniper " + self.entnum + " falls (" + local.a + ") b0 state " + self.fm_b0 + " at " + self.origin + " t " + level.time )
 				self.fm_drv = 0
+				//the fall to the first solid floor below (the disc's fall, xemu snip5: 254 u/s + 922 u/s^2)
+				local.o = self.origin
+				local.tr = traced ( local.o + ( 0 0 8 ) ) ( local.o - ( 0 0 8192 ) ) self.entnum ( -15 -15 0 ) ( 15 15 72 ) 1
+				local.gz = local.tr["endpos"][2]
+				println( "^~^~^ FL31 sniper " + self.entnum + " drop to " + local.gz + " (" + ( local.o[2] - local.gz ) + "u) t " + level.time )
+				local.lt = 1
+				if( level.fl_fsm_t != NIL ){
+					if( level.fl_fsm_t[14392] != NIL ){ local.lt = level.fl_fsm_t[14392] }
+				}
+				self setmotionanim local.a
+				local.t0 = level.time
+				local.tl = level.time
+				while( self != NULL && ( isalive self ) ){
+					local.t = level.time - local.t0
+					local.z = local.o[2] - ( 254 * local.t + 461 * local.t * local.t )
+					if( local.z <= local.gz ){ break }
+					self.origin = ( local.o[0] local.o[1] local.z )
+					self.velocity = ( 0 0 0 )
+					if( level.time - local.tl >= local.lt ){ self setmotionanim local.a ; local.tl = level.time }
+					waitframe
+				}
+				if( self == NULL || !( isalive self ) ){ end }
+				self.origin = ( local.o[0] local.o[1] local.gz )
+				println( "^~^~^ FL31 sniper " + self.entnum + " lands (event 133) after " + ( level.time - local.t0 ) + " s t " + level.time )
 				self.fl_balchit = local.a
 				self.fl_balcgrav = 1
 				self.deathanim = NIL
@@ -437,10 +458,18 @@ fl31_sniperclip local.a local.tok local.t local.inpl:{
 
 //A, b0 state 12 on event 43: state 79 and L09aa(1071) (589, then the fall); in 79 he takes no more
 fl31_snipdmgA:{
+	//a hit = his health drops: an actor's damage goes through Sentient::ArmorDamage, which never wakes 'waittill damage'
+	//(only Entity::DamageEvent unregisters STRING_DAMAGE), so the watch reads health each frame. A script write of
+	//health (Entity::SetHealth) also sets max_health, damage does not: a hit = health below max_health (9g: a drop
+	//alone also caught a spawn-time script write and dropped him at once)
 	while( self != NULL && ( isalive self ) && self.fm_drv == 1 ){
-		self waittill damage
+		waitframe
 		if( self == NULL || !( isalive self ) ){ end }
+		if( self.health >= self.max_health ){ continue }
+		local.was = self.max_health
+		self.health = self.max_health
 		if( self.fm_drv != 1 || self.fm_b0 != 12 || self.fm_grav == 1 ){ continue }
+		println( "^~^~^ FL31 sniper " + self.entnum + " damage " + ( local.was - self.health ) + " (max " + local.was + ")" )
 		self.fm_b0 = 79
 		self.fm_tok++
 		self.fm_jump = 1071
@@ -477,9 +506,11 @@ fl31_snipwatchB:{
 }end
 
 fl31_snipdmgB:{
+	//health watch, as fl31_snipdmgA (no 'waittill damage' on actors; a hit = health below max_health)
 	while( self != NULL && ( isalive self ) && self.fm_drv == 1 ){
-		self waittill damage
+		waitframe
 		if( self == NULL || !( isalive self ) ){ end }
+		if( self.health >= self.max_health ){ continue }
 		if( self.fm_drv != 1 || self.fm_grav == 1 ){ continue }
 		println( "^~^~^ FL31 sniper " + self.entnum + " hit: b0 43 -> his hit reaction t " + level.time )
 		self.fm_b0 = 43
@@ -632,6 +663,77 @@ fl31_devlight1 local.cv:{
 		local.e light 1 0.9 0.7 900
 		local.e lightOn
 		println( "^~^~^ FL31 devlight " + local.t + " at " + local.e.origin )
+	}
+}end
+
+//[nij31 pass 9f] capture drives only (coop_dev 1): set coop_fl31Look <targetname> holds every live
+//player's view on that entity (chest height) each frame, so the clips are framed on him; 0 releases
+fl31_devlook:{
+	while( 1 ){
+		local.t = getcvar "coop_fl31Look"
+		if( local.t == "" || local.t == "0" ){ wait 0.25 ; continue }
+		//"A>B": follow A until he is dead (the landing), then B
+		local.nx = ""
+		local.ps = waitthread fl31_strsplit local.t
+		local.t = local.ps[1]
+		if( local.ps[2] != NIL ){ local.nx = local.ps[2] }
+		local.e = $(local.t)
+		if( local.nx != "" && ( local.e == NULL || !( isalive local.e ) ) ){ setcvar "coop_fl31Look" local.nx ; println( "^~^~^ FL31 look switches to " + local.nx + " t " + level.time ) ; waitframe ; continue }
+		if( local.e != NULL ){
+			for( local.i = 1 ; local.i <= $player.size ; local.i++ ){
+				local.p = $player[local.i]
+				if( local.p == NULL || !( isalive local.p ) ){ continue }
+				//coop_fl31LookFrom "x y z": the camera pinned there in open air (a tele into the arch's solid culls the actors)
+				local.f = getcvar "coop_fl31LookFrom"
+				if( local.f != "" && local.f != "0" ){ local.p.origin = local.f ; local.p.velocity = ( 0 0 0 ) }
+				local.d = ( local.e.origin + ( 0 0 40 ) ) - ( local.p.origin + ( 0 0 82 ) )
+				local.a = vector_toangles local.d
+				local.p.viewangles = ( local.a[0] local.a[1] 0 )
+				//coop_fl31LookAng "pitch yaw": a fixed view (a camera matched to an xemu shot) instead of following him
+				local.g = getcvar "coop_fl31LookAng"
+				if( local.g != "" && local.g != "0" ){ local.ga = waitthread fl31_strsplit2 local.g ; local.ap = float local.ga[1] ; local.ay = float local.ga[2] ; local.p.viewangles = ( local.ap local.ay 0 ) }
+				if( local.p.fl31_lookLog == NIL ){ local.p.fl31_lookLog = 0 }
+				if( level.time >= local.p.fl31_lookLog ){ local.p.fl31_lookLog = level.time + 2 ; println( "^~^~^ FL31 look " + local.t + " from " + local.p.origin + " to " + local.e.origin + " angles " + local.a + " view " + local.p.viewangles ) }
+			}
+		}
+		waitframe
+	}
+}end
+
+//'p y' -> [1] p, [2] y
+fl31_strsplit2 local.s:{
+	local.r[1] = ""
+	local.k = 1
+	for( local.i = 0 ; local.i < local.s.size ; local.i++ ){
+		local.c = local.s[local.i]
+		if( local.c == " " ){ local.k++ ; local.r[local.k] = "" ; continue }
+		local.r[local.k] = local.r[local.k] + local.c
+	}
+}end local.r
+
+//'a>b' -> [1] a, [2] b
+fl31_strsplit local.s:{
+	local.r[1] = ""
+	local.k = 1
+	for( local.i = 0 ; local.i < local.s.size ; local.i++ ){
+		local.c = local.s[local.i]
+		if( local.c == ">" ){ local.k++ ; local.r[local.k] = "" ; continue }
+		local.r[local.k] = local.r[local.k] + local.c
+	}
+}end local.r
+
+//[nij31 pass 9f] capture drives only (coop_dev 1): set coop_fl31Shoot <targetname> = the first player's hit on him
+//(a real damage event from the player, as a bullet; the drive's aimed shot misses the drawn model by a few degrees)
+fl31_devshoot:{
+	while( 1 ){
+		local.t = getcvar "coop_fl31Shoot"
+		if( local.t == "" || local.t == "0" ){ wait 0.25 ; continue }
+		setcvar "coop_fl31Shoot" "0"
+		local.e = $(local.t)
+		local.p = $player[1]
+		if( local.e == NULL || local.p == NULL ){ continue }
+		println( "^~^~^ FL31 devshoot " + local.t + " by " + local.p.netname + " t " + level.time )
+		local.e damage local.p 40 local.p ( local.e.origin + ( 0 0 40 ) ) ( vector_normalize ( local.e.origin - local.p.origin ) ) ( 0 0 0 ) 0 1 6 -1
 	}
 }end
 
