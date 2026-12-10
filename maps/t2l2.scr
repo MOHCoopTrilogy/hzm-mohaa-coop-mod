@@ -15,6 +15,15 @@
 	level.coop_hasCallback["coop_playerJustDied"] = 1
 	level.coop_hasCallback["coop_playerJustLeft"] = 1
 	level.coop_hasCallback["coop_playerJustRespawned"] = 1
+	//HZM coop [report 51C05C] - the whole map is a ride, so a respawn must land IN the seat (coop_playerSpawned), never
+	//on the road. With the respawn warper on, player.scr::manageAliveRespawning set the respawner's origin back to the
+	//spot he died at (saved every 2 s while riding) and dropped him to the floor AFTER coop_playerSpawned had seated
+	//him: the gunner was left on the road still bound to the turret (no movement, the PzB41 HUD up) and the halftrack
+	//drove on without him. Same switch t2l1/t3l1/m6l3a use; it must be set AFTER main.scr::main (variables.scr::main
+	//resets it to false). The stuck rescue is off for the same reason as the e2l1 glider (bug-1312): a seated rider
+	//cannot walk 100 units, so it prompted and stole USE on every long stop.
+	level.coop_disableSpawnWarper = game.true
+	level.coop_noSpawnStuck = 1
 	//HZM coop - jeep/halftrack-ride level: DISABLE DBNO. A downed player can't crawl/be revived while glued
 	//to the moving halftrack, and we want death -> immediate respawn straight back into the seat/turret
 	//(handled by coop_playerSpawned). Same override m1l3a/m1l3b use.
@@ -977,6 +986,14 @@ PLAYER_JEEP_Drive:
 	self modifydrive 255 100 256
 	self waittill drive
 	self stop
+	//HZM coop [report 51C05C] - the level end is a player-only trigger_once (setthread endlevel) ~350 u before the end of
+	//halfpath3. The cannon gunner never touches triggers (Player::TurretMove skips ClientMove/TouchStuff), and a rider
+	//who fell off cannot reach it, so the end camera (triggercamerab, a trigger_vehicle) cut in and the mission never
+	//completed. The halftrack has now passed that trigger: end the level from here (m1l3b recipe - the vehicle activates
+	//its own ride triggers). endlevel is run-once, so a rider who did touch the trigger first changes nothing.
+	if( level.gametype != 0 ){
+		thread endlevel
+	}
 end
 
 //triggered explosions
@@ -1075,6 +1092,10 @@ nolight:
 end
 
 endlevel:
+	//HZM coop [report 51C05C] - run once: the BSP trigger_once and the halftrack's end of path (PLAYER_JEEP_Drive) both call this
+	if( level.coop_t2l2EndRun == 1 ){ end }
+	level.coop_t2l2EndRun = 1
+	println ( "^~^~^ T2L2 endlevel: start (level time " + level.time + ")" )
 	//HZM coop - coop-safe END CUTSCENE + mission end. Unglue everyone (so missioncomplete's transition is
 	//clean), then put ALL players' views on the closing camera (cuecamera broadcasts to every client), hide
 	//their bodies, hold, fade, and complete. Was: SP fadeout + missioncomplete only (no all-player cutscene).
@@ -1135,6 +1156,7 @@ coop_setup:
 	local.t0 = level.playerjeep queryturretslotentity 0
 	if( local.t0 != NULL ){ local.t0.targetname = "s1_jeep1_turret0" }
 	thread coop_playerSpawned
+	thread coop_seatWatchdog		//HZM coop [report 51C05C] - nobody stays left behind on the road
 	//HZM coop - RIDE REINFORCEMENTS: spawn hand-placed enemy groups as the vehicles drive past their spots.
 	thread coop_t2l2_reinforce
 	//re-seat on every (re)spawn so respawners land back in THEIR seat + late joiners get one
@@ -1455,6 +1477,52 @@ coop_playerSpawned:
 				println ("^~^~^ T2L2 seat" + local.seat + ": dummy playerAttach" + local.seat + " missing")
 			}
 		}
+	}
+end
+
+//=========================================================================
+coop_seatWatchdog:
+//=========================================================================
+	//HZM coop [report 51C05C] - a live rider whose seat is set must be AT it: the cannon gunner within 400 u of the
+	//halftrack (seated he reads 70-120), a bed rider within 300 u of his playerAttach dummy (seated he reads 0-40).
+	//Two misses in a row (~2 s) = left behind (the reporter stood on the road at the start of halfpath3, still bound
+	//to the turret, for the rest of the map). Put him back the way a respawn does: free the cannon with an explicit-
+	//position detachturretslot (engine: dismounts a rider, never moves an unmanned gun) and clear coop_inJeep, or
+	//unglue a bed rider, then run coop_playerSpawned. Stops for good once endlevel releases everyone.
+	while( level.playerjeep != NULL && level.coop_t2l2EndRun != 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			if( !isAlive local.p || local.p.isSpectator || local.p.dmteam == "spectator" ){ local.p.flags["coop_seatMiss"] = 0; continue }
+			local.seat = local.p.flags["coop_seatIdx"]
+			if( local.seat == NIL ){ continue }
+			if( local.p == $player[1] && getcvar("coop_dbgNoSeat") == "1" ){ continue }
+			local.anchor = NIL
+			if( local.seat == 1 ){
+				local.anchor = level.playerjeep
+				local.max = 400
+			}else{
+				local.anchor = $("playerAttach" + local.seat)
+				local.max = 300
+			}
+			if( local.anchor == NULL ){ continue }
+			if( vector_length( local.p.origin - local.anchor.origin ) <= local.max ){ local.p.flags["coop_seatMiss"] = 0; continue }
+			if( local.p.flags["coop_seatMiss"] == NIL ){ local.p.flags["coop_seatMiss"] = 0 }
+			local.p.flags["coop_seatMiss"] = local.p.flags["coop_seatMiss"] + 1
+			if( local.p.flags["coop_seatMiss"] < 2 || level.coop_t2l2EndRun == 1 ){ continue }
+			local.p.flags["coop_seatMiss"] = 0
+			println ( "^~^~^ T2L2 seat watchdog: player " + local.i + " seat " + local.seat + " left behind at " + local.p.origin + " - reseating" )
+			if( local.seat == 1 ){
+				local.vt = level.playerjeep queryturretslotentity 0
+				if( local.vt != NULL ){ local.vt unlock }
+				level.playerjeep detachturretslot 0 ( level.playerjeep.origin + ( 0 0 80 ) )
+				local.p.flags["coop_inJeep"] = game.false
+			}else{
+				local.p unglue
+			}
+			thread coop_playerSpawned
+		}
+		wait 1
 	}
 end
 
