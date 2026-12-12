@@ -31,10 +31,254 @@ fl_tg_main local.lv:{
 	level.fl_cue_set[12] = 22
 	level.fl_cue_set[13] = 23
 	level.fl_cue_set[14] = 24
+	level.fl_vl_lv = local.lv
 	for( local.k = 1; local.k <= level.fl_tg_n; local.k++ ){
-		thread fl_tg_watch local.k
+		waitthread fl_tg_reg local.k		//[fl-beats] the one per-frame volume watch (was a fl_tg_watch thread each, 0.25 s)
 	}
 }end
+
+fl_tg_reg local.k:{
+	local.rec = level.fl_tg_rec[local.k]
+	if( level.fl_vol_r[local.rec] == NIL ){ end }
+	local.pl = 0
+	if( level.fl_tg_mn[local.k][0] > 0 || level.fl_tg_mn[local.k][1] > 0 || level.fl_tg_mn[local.k][4] > 0 ){ local.pl = 1 }
+	local.ob = 0
+	if( level.fl_tg_mn[local.k][2] > 0 || level.fl_tg_mn[local.k][3] > 0 ){ local.ob = 1 }
+	if( local.pl == 0 && local.ob == 0 ){ end }
+	local.v = waitthread fl_vl_add local.rec level.fl_tg[local.k] "tg" local.k NIL
+	level.fl_vl_pl[local.v] = local.pl
+	level.fl_vl_ob[local.v] = local.ob
+}end
+
+//=========================================================================
+// [fl-beats 2026-12-09] ONE per-frame watch over every Frontline player volume (the fl_trig groups, the fl_tg records,
+// the objective / exit volumes), as the disc tests them: the native test (XBE 0x32d90) runs every tick on the record's
+// own volume - 0 a sphere (|d| <= r), 1 an upright cylinder (z band, then the radius), 2 a box turned by the record's
+// quaternion (|x| <= hx, |y| <= hy, z band along its third axis; 0x32ca0) - at the player's tracked position - 1.2 m =
+// feet + 19u (nij31 9g). No 192u / 96u floors: those only made up for the old 0.5 s poll stepping over thin volumes.
+// Replay of the disc's own walks (H:\hzm_work\fl_beats tools/whatif.sh): 0 early / extra fires on 1_1 and 1_3.
+// Cost: one thread; per frame and per live volume one vector_length per player (the reach prefilter), the volume
+// test only inside the reach; fired one-shot volumes drop out. Soldiers (slots 2 / 3) are tested at their origin
+// against a candidate list rebuilt every 10 frames.
+//=========================================================================
+fl_vl_add local.rec local.org local.kind local.id local.r2d:{
+	if( level.fl_vl_n == NIL ){ level.fl_vl_n = 0 }
+	level.fl_vl_n++
+	local.k = level.fl_vl_n
+	level.fl_vl_rec[local.k] = local.rec
+	level.fl_vl_org[local.k] = local.org
+	level.fl_vl_kind[local.k] = local.kind
+	level.fl_vl_id[local.k] = local.id
+	level.fl_vl_on[local.k] = 1
+	level.fl_vl_in[local.k] = 0
+	level.fl_vl_used[local.k] = 0
+	level.fl_vl_pl[local.k] = 1
+	level.fl_vl_ob[local.k] = 0
+	level.fl_vl_r2d[local.k] = local.r2d
+	local.r = NIL
+	if( local.rec != NIL && level.fl_vol_shape != NIL && level.fl_vol_shape[local.rec] != NIL ){
+		local.r = level.fl_vol_r[local.rec]
+		local.z = level.fl_vol_zhi[local.rec]
+		if( local.z < 0 ){ local.z = 0 - local.z }
+		local.z2 = level.fl_vol_zlo[local.rec]
+		if( local.z2 < 0 ){ local.z2 = 0 - local.z2 }
+		if( local.z2 > local.z ){ local.z = local.z2 }
+		if( level.fl_vol_shape[local.rec] == 0 ){ local.z = 0 }
+		level.fl_vl_reach[local.k] = local.r + local.z + 48
+	}
+	else{
+		level.fl_vl_rec[local.k] = NIL
+		if( local.r2d == NIL ){ local.r2d = 192 }
+		level.fl_vl_r2d[local.k] = local.r2d
+		level.fl_vl_reach[local.k] = local.r2d + 4096
+		println( "^~^~^ FLVL " + local.kind + " " + local.id + " has no decoded volume: 2D radius " + local.r2d )
+	}
+	if( level.fl_vl_run != 1 ){
+		level.fl_vl_run = 1
+		thread fl_vl_loop
+	}
+}end local.k
+
+//the native test: local.pt the tested point (a player: origin + ( 0 0 19 ); a soldier: his origin)
+fl_vin local.pt local.rec local.org:{
+	local.d = local.pt - local.org
+	local.sh = level.fl_vol_shape[local.rec]
+	if( local.sh == 0 ){
+		if( ( vector_length local.d ) <= level.fl_vol_r[local.rec] ){ end 1 }
+		end 0
+	}
+	if( local.sh == 1 ){
+		if( local.d[2] < level.fl_vol_zlo[local.rec] || local.d[2] > level.fl_vol_zhi[local.rec] ){ end 0 }
+		local.d[2] = 0
+		if( ( vector_length local.d ) <= level.fl_vol_r[local.rec] ){ end 1 }
+		end 0
+	}
+	local.ax = level.fl_vol_ax[local.rec]
+	local.lx = abs ( local.d[0] * local.ax[0] + local.d[1] * local.ax[1] + local.d[2] * local.ax[2] )
+	if( local.lx > level.fl_vol_hx[local.rec] ){ end 0 }
+	local.ay = level.fl_vol_ay[local.rec]
+	local.ly = abs ( local.d[0] * local.ay[0] + local.d[1] * local.ay[1] + local.d[2] * local.ay[2] )
+	if( local.ly > level.fl_vol_hy[local.rec] ){ end 0 }
+	local.az = ( 0 0 1 )
+	if( level.fl_vol_az != NIL && level.fl_vol_az[local.rec] != NIL ){ local.az = level.fl_vol_az[local.rec] }
+	local.lz = local.d[0] * local.az[0] + local.d[1] * local.az[1] + local.d[2] * local.az[2]
+	if( local.lz < level.fl_vol_zlo[local.rec] || local.lz > level.fl_vol_zhi[local.rec] ){ end 0 }
+}end 1
+
+//a volume with no decoded data (old pak): the horizontal radius, as before
+fl_vin2d local.pt local.org local.r:{
+	local.d = local.pt - local.org
+	local.d[2] = 0
+	if( ( vector_length local.d ) < local.r ){ end 1 }
+}end 0
+
+fl_vl_loop:{
+	level.fl_vl_frame = 0
+	local.cost = 0
+	local.costT = level.time
+	while( 1 ){
+		waitframe
+		level.fl_vl_frame++
+		local.np = 0
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( ( waitthread fl_tg_live local.p ) == 1 ){
+				local.np++
+				local.pl[local.np] = local.p
+			}
+		}
+		local.nt = 0
+		for( local.k = 1; local.k <= level.fl_vl_n; local.k++ ){
+			if( level.fl_vl_on[local.k] != 1 ){ continue }
+			if( level.fl_vl_ob[local.k] == 1 ){ waitthread fl_vl_obj local.k }
+			if( level.fl_vl_pl[local.k] != 1 ){ continue }
+			local.org = level.fl_vl_org[local.k]
+			local.rec = level.fl_vl_rec[local.k]
+			local.reach = level.fl_vl_reach[local.k]
+			local.who = NULL
+			local.use = NULL
+			for( local.j = 1; local.j <= local.np; local.j++ ){
+				local.p = local.pl[local.j]
+				if( ( vector_length ( local.p.origin - local.org ) ) > local.reach ){ continue }
+				local.nt++
+				if( local.rec == NIL ){ local.in = waitthread fl_vin2d local.p.origin local.org level.fl_vl_r2d[local.k] }
+				else{ local.in = waitthread fl_vin ( local.p.origin + ( 0 0 19 ) ) local.rec local.org }
+				if( local.in == 1 ){
+					if( local.who == NULL ){ local.who = local.p }
+					if( local.use == NULL && local.p.useheld == 1 ){ local.use = local.p }
+				}
+			}
+			//state changes only: enter / leave / a use press inside
+			if( local.who != NULL && level.fl_vl_in[local.k] != 1 ){
+				level.fl_vl_in[local.k] = 1
+				thread fl_vl_fire local.k "enter" local.who
+			}
+			else if( local.who == NULL && level.fl_vl_in[local.k] == 1 ){
+				level.fl_vl_in[local.k] = 0
+				thread fl_vl_fire local.k "leave" NULL
+			}
+			if( local.use != NULL && level.fl_vl_used[local.k] != 1 ){
+				level.fl_vl_used[local.k] = 1
+				thread fl_vl_fire local.k "use" local.use
+			}
+			else if( local.use == NULL ){ level.fl_vl_used[local.k] = 0 }
+		}
+		//[cost] coop_dev 1: volume tests per second, every 10 s (the per-frame price is measured with com_speeds)
+		local.cost = local.cost + local.nt
+		if( level.time - local.costT >= 10 ){
+			if( getcvar "coop_dev" == "1" ){ println( "^~^~^ FLVL cost " + level.fl_vl_n + " volumes, " + ( local.cost / ( level.time - local.costT ) ) + " tests/s at " + level.time ) }
+			local.cost = 0
+			local.costT = level.time
+		}
+	}
+}end
+
+//one state change of volume k: the record's own action. "once" / "wait" are done after their first enter, "use" after
+//its first use press inside; "zone" and "tg" keep watching
+fl_vl_fire local.k local.ev local.who:{
+	local.kind = level.fl_vl_kind[local.k]
+	local.id = level.fl_vl_id[local.k]
+	if( local.kind == "tg" ){
+		if( local.ev == "enter" && level.fl_tg_mn[local.id][0] > 0 ){ thread fl_tg_fire local.id 0 ( "client " + local.who.entnum ) }
+		if( local.ev == "leave" && level.fl_tg_mn[local.id][1] > 0 ){ thread fl_tg_fire local.id 1 "the last player" }
+		if( local.ev == "use" && level.fl_tg_mn[local.id][4] > 0 ){ thread fl_tg_fire local.id 4 ( "client " + local.who.entnum ) }
+		end
+	}
+	if( local.kind == "wait" ){
+		if( local.ev != "enter" ){ end }
+		level.fl_vl_on[local.k] = 0
+		level.fl_vl_hit[local.k] = local.who
+		end
+	}
+	if( local.kind == "once" && local.ev != "enter" ){ end }
+	if( local.kind == "use" && local.ev != "use" ){ end }
+	if( local.kind == "zone" && local.ev == "use" ){ end }
+	if( local.kind == "once" || local.kind == "use" ){ level.fl_vl_on[local.k] = 0 }
+	if( level.fl_vl_lv == "1_1" ){ thread maps/coop_fl_1_1.scr::fl_vl_on local.id local.ev local.who }
+	if( level.fl_vl_lv == "1_3" ){ thread maps/coop_fl_1_3.scr::fl_vl_on local.id local.ev local.who }
+}end
+
+//an objective / exit volume the map flow waits on (the record's own volume): the first living player inside
+fl_vl_wait local.rec local.forg local.fr:{
+	local.org = NIL
+	if( level.fl_tg_n != NIL ){
+		for( local.j = 1; local.j <= level.fl_tg_n; local.j++ ){
+			if( level.fl_tg_rec[local.j] == local.rec ){ local.org = level.fl_tg[local.j] }
+		}
+	}
+	if( local.org == NIL ){
+		local.org = local.forg
+		println( "^~^~^ FLVL wait rec " + local.rec + ": the caller's origin " + local.forg )
+	}
+	local.k = waitthread fl_vl_add local.rec local.org "wait" local.rec local.fr
+	while( level.fl_vl_hit[local.k] == NIL ){ waitframe }
+	println( "^~^~^ FLVL wait rec " + local.rec + " entered by " + level.fl_vl_hit[local.k].origin + " at " + level.time )
+}end level.fl_vl_hit[local.k]
+
+//soldier slots (2 enters / 3 leaves) of a fl_tg record: candidates within the reach + 256u, rebuilt every 10 frames
+fl_vl_obj local.k:{
+	if( level.fl_axisEnt == NIL || level.fl_axis_n == NIL ){ end }
+	local.tg = level.fl_vl_id[local.k]
+	local.org = level.fl_vl_org[local.k]
+	local.rec = level.fl_vl_rec[local.k]
+	if( level.fl_vl_frame % 10 == 0 || level.fl_vl_cn[local.k] == NIL ){
+		local.n = 0
+		for( local.i = 1; local.i <= level.fl_axis_n; local.i++ ){
+			local.e = level.fl_axisEnt[local.i]
+			local.keep = 0
+			if( level.fl_vl_oin[local.k][local.i] == 1 ){ local.keep = 1 }
+			else if( local.e != NIL && local.e != NULL ){
+				if( ( vector_length ( local.e.origin - local.org ) ) <= level.fl_vl_reach[local.k] + 256 ){ local.keep = 1 }
+			}
+			if( local.keep == 1 ){
+				local.n++
+				level.fl_vl_cand[local.k][local.n] = local.i
+			}
+		}
+		level.fl_vl_cn[local.k] = local.n
+	}
+	for( local.c = 1; local.c <= level.fl_vl_cn[local.k]; local.c++ ){
+		local.i = level.fl_vl_cand[local.k][local.c]
+		local.e = level.fl_axisEnt[local.i]
+		local.in = 0
+		if( local.e != NIL && local.e != NULL ){
+			if( isalive local.e ){
+				if( local.rec == NIL ){ local.in = waitthread fl_vin2d local.e.origin local.org level.fl_vl_r2d[local.k] }
+				else{ local.in = waitthread fl_vin local.e.origin local.rec local.org }
+			}
+		}
+		if( local.in == 1 && level.fl_vl_oin[local.k][local.i] != 1 ){
+			thread fl_tg_fire local.tg 2 ( "axis " + local.i )
+			if( level.fl_tg_how[local.tg] == "cue" ){ thread fl_tg_cue local.tg 2 local.e local.i }
+		}
+		if( local.in != 1 && level.fl_vl_oin[local.k][local.i] == 1 ){
+			thread fl_tg_fire local.tg 3 ( "axis " + local.i )
+			if( level.fl_tg_how[local.tg] == "cue" ){ thread fl_tg_cue local.tg 3 local.e local.i }
+		}
+		level.fl_vl_oin[local.k][local.i] = local.in
+	}
+}end
+
 
 fl_tg_watch local.k:{
 	local.rec = level.fl_tg_rec[local.k]
@@ -104,30 +348,10 @@ fl_tg_live local.p:{
 //height band, 2 a box turned by the record's own axes (its two horizontal extents); the tested point is the middle
 //feet (origin: the disc places a man at his feet; trigrec5, was origin + 40u)
 fl_tg_in local.q local.rec local.org local.r:{
-	local.d = local.q.origin - local.org
-	local.sh = level.fl_vol_shape[local.rec]
-	if( local.sh == NIL ){
-		local.d[2] = 0
-		if( ( vector_length local.d ) < local.r ){ end 1 }
-		end 0
-	}
-	local.dz = local.d[2]
-	if( local.sh == 2 ){
-		local.ax = level.fl_vol_ax[local.rec]
-		local.ay = level.fl_vol_ay[local.rec]
-		local.lx = abs ( local.d[0] * local.ax[0] + local.d[1] * local.ax[1] + local.d[2] * local.ax[2] )
-		local.ly = abs ( local.d[0] * local.ay[0] + local.d[1] * local.ay[1] + local.d[2] * local.ay[2] )
-		local.hx = level.fl_vol_hx[local.rec]
-		local.hy = level.fl_vol_hy[local.rec]
-		if( local.hx < 96 ){ local.hx = 96 }
-		if( local.hy < 96 ){ local.hy = 96 }
-		if( local.lx > local.hx || local.ly > local.hy ){ end 0 }
-		end 1
-	}
-	if( local.dz < level.fl_vol_zlo[local.rec] || local.dz > level.fl_vol_zhi[local.rec] ){ end 0 }
-	local.d[2] = 0
-	if( ( vector_length local.d ) < local.r ){ end 1 }
-}end 0
+	//[fl-beats] the decoded test (fl_vin) at feet + 19u; fl_tg_watch (its only caller) is replaced by fl_vl_loop
+	if( level.fl_vol_shape[local.rec] == NIL ){ end ( waitthread fl_vin2d local.q.origin local.org local.r ) }
+	local.in = waitthread fl_vin ( local.q.origin + ( 0 0 19 ) ) local.rec local.org
+}end local.in
 
 fl_tg_fire local.k local.s local.who:{
 	local.how = level.fl_tg_how[local.k]
