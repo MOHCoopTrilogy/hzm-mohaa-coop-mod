@@ -71,7 +71,7 @@ coop_skyfx_c47prop
 }
 coop_skyfx_para
 {
-	spriteGen parallel_oriented
+	spriteGen parallel	// not parallel_oriented: its up side comes from cos( emitter yaw ), 0 at the stream's yaw 270 - rounding turned half of them over
 	{
 		clampmap textures/sprites/paratrooper_sprite.tga
 		tcMod transform 1 0 0 -1 0 1	// the retail image is stored upside down (the man on top, the dome below)
@@ -123,7 +123,7 @@ coop_sky2_searchlight
 paratrooper_sprite
 {
 	qer_editorimage textures/sprites/paratrooper_sprite.tga
-	spriteGen parallel_oriented
+	spriteGen parallel	// not parallel_oriented: its up side comes from cos( emitter yaw ), 0 at the stream's yaw 270 - rounding turned half of them over
 	{
 		clampmap textures/sprites/paratrooper_sprite.tga
 		tcMod transform 1 0 0 -1 0 1
