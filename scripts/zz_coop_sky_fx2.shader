@@ -134,3 +134,54 @@ paratrooper_sprite
 		alphafunc ge128
 	}
 }
+
+// the retail C-47 pictures of t1l1 (models/emitters/c47_fleet.tik): rgbGen lightingGrid on a sprite reads the light
+// of whatever was lit last, so a whole formation turned pale or black with the view. Same steady night tone as ours
+c47_sprite
+{
+	qer_editorimage textures/sprites/c47_sprite.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+c47_sprite_below
+{
+	qer_editorimage textures/sprites/c47_sprite_below.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite_below.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+c47_sprite_above
+{
+	qer_editorimage textures/sprites/c47_sprite_above.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite_above.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+c47_sprite_behind
+{
+	qer_editorimage textures/sprites/c47_sprite_behind.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite_behind.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
