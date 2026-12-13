@@ -2572,6 +2572,80 @@ state SPRINT_FORWARD
 //
 ////////////////////////////////////////////////////////////////
 
+// HZM coop [t1l1 night drop 2026-12-13] hanging under a canopy, hands on the risers: hang / look down / hang / look round.
+// Entered and left only by script (forcelegsstate), torso STAND; no movement edge, so steering keys never break the pose.
+state COOP_PARA
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_para_hang : default
+	}
+
+	states
+	{
+		COOP_PARA_DOWN : ANIMDONE_LEGS
+	}
+}
+
+state COOP_PARA_DOWN
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_para_lookdown : default
+	}
+
+	states
+	{
+		COOP_PARA_B : ANIMDONE_LEGS
+	}
+}
+
+state COOP_PARA_B
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_para_hang : default
+	}
+
+	states
+	{
+		COOP_PARA_LR : ANIMDONE_LEGS
+	}
+}
+
+state COOP_PARA_LR
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_para_looklr : default
+	}
+
+	states
+	{
+		COOP_PARA : ANIMDONE_LEGS
+	}
+}
+
 state DBNO_COLLAPSE
 {
 	entrycommands
