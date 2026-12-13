@@ -74,6 +74,7 @@ coop_skyfx_para
 	spriteGen parallel_oriented
 	{
 		clampmap textures/sprites/paratrooper_sprite.tga
+		tcMod transform 1 0 0 -1 0 1	// the retail image is stored upside down (the man on top, the dome below)
 		blendfunc blend
 		rgbGen constant 0.72 0.73 0.76
 		alphaGen vertex
@@ -114,5 +115,20 @@ coop_sky2_searchlight
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen constant 0.13 0.14 0.16
 		nofog
+	}
+}
+
+// the retail material of models/emitters/paratrooper_sprites.tik (map t1l1 and gags/coop_t1l1_depth.scr::spriteCloud),
+// same image, turned the right way up
+paratrooper_sprite
+{
+	qer_editorimage textures/sprites/paratrooper_sprite.tga
+	spriteGen parallel_oriented
+	{
+		clampmap textures/sprites/paratrooper_sprite.tga
+		tcMod transform 1 0 0 -1 0 1
+		rgbGen vertex
+		alphaGen vertex
+		alphafunc ge128
 	}
 }
