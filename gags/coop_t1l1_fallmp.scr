@@ -1,0 +1,130 @@
+//-------------------------------------------------------------------
+// HZM coop [user 2026-12-13] "they should fall out of the plane and be able to steer slightly and not be able to go out
+// of map bounds". Every player but $player[1] (retail's glued cinematic, t1l1_falling.scr) used to be set down at the
+// rendezvous 2 s after the jump. Now they leave with him and come down under their own canopies.
+// They are NOT glued: gravity 0 and a velocity set every server frame, so the player's own movement code runs (client
+// predicted, free look) and his movement keys push him sideways - that push, damped and capped, is the steering.
+// BOUNDS: his own descent line runs from the plane to the middle of a surveyed clear circle by the barn; he can never be
+// more than level.coop_t1l1FallR from that line, so wherever he steers he lands inside the circle.
+//-------------------------------------------------------------------
+setup:
+	level.coop_t1l1FallR = 300			// how far he can steer off his line (u)
+	level.coop_t1l1FallV = 80			// the fastest he can steer (u/s)
+	level.coop_t1l1FallT = 29			// s from the plane to the ground: $player[1] takes 30 to the barn roof
+	level.coop_t1l1FallC = ( (0 - 3450) 6330 0 )	// middle of the landing circles (surveyed 2026-12-13: the flat field between the barn and the creek, no tree within 330 u, down to the creek on foot)
+end
+
+// from T1L1_PlaneRide.scr::coop_t1l1_boardPlayers, once $player[1] has jumped
+all:
+	waitthread setup
+	while(level.coop_t1l1Falling != 1){ waitframe }
+	waitthread gags/coop_t1l1_gun.scr::falling
+	if(level.coop_brkTailOut != 1){ thread gags/coop_t1l1_breakup.scr::exitFill }
+	local.n = 0
+	for(local.i = 1; local.i <= $player.size; local.i++){
+		local.p = $player[local.i]
+		if(local.p != NULL && local.p != $player[1] && local.p.dmteam != "spectator" && local.p.health > 0){
+			local.n++
+			local.p thread one local.n
+		}
+	}
+end
+
+// self = the player
+one local.n:
+	// in two files behind $player[1]'s line, 150 u apart; the landing circles are offset the same way. The start is traced
+	// from his own (always clear): 300 u east of the hull there is solid world
+	local.col = local.n % 2
+	local.row = int ((local.n - 1) / 2)
+	local.off = ( ((0 - local.col) * 150) (local.row * 110) 0 )
+	local.s = $playerspot_plane.origin + ( 0 140 0 ) + local.off
+	local.s = trace $playerspot_plane.origin local.s 0 ( (0 - 18) (0 - 18) 0 ) ( 18 18 96 )
+	local.c = level.coop_t1l1FallC + ( 75 0 0 ) + local.off * 0.4
+	local.g = waitthread ground local.c
+	local.spd = (local.s[2] - local.g) / level.coop_t1l1FallT
+	local.pv = ( ((local.c[0] - local.s[0]) / level.coop_t1l1FallT) ((local.c[1] - local.s[1]) / level.coop_t1l1FallT) 0 )
+	self unglue
+	self.origin = local.s
+	self.viewangles = ( 30 (90 - local.col * 40) 0 )
+	self physics_on
+	self freezecontrols 0
+	self gravity 0
+	self immune falling
+	self.velocity = ( 0 0 0 ) - ( 0 0 local.spd )
+	self.flags["coop_t1l1Falling"] = 1
+	local.ch = spawn script_model model "models/static/parachute.tik"
+	local.ch notsolid
+	local.ch.angles = ( 0 90 0 )
+	self.coop_fallChute = local.ch
+	local.w = spawn script_origin
+	local.w.origin = local.s
+	local.w loopsound coop_drama_wind 0.6
+	println ("T1L1FALL start p " + self.entnum + " at " + local.s + " to " + local.c + " ground " + local.g + " spd " + local.spd + " t " + level.time)
+
+	local.t0 = level.time
+	local.max = 0
+	local.down = 0
+	local.still = 0
+	while(self != NULL && self.health > 0 && self.dmteam != "spectator" && level.time < local.t0 + 45){
+		local.o = self.origin
+		local.t = level.time - local.t0
+		if(local.t > level.coop_t1l1FallT){ local.t = level.coop_t1l1FallT }
+		// what his keys added since the last frame, damped and capped
+		local.v = self.velocity - local.pv
+		local.v = ( (local.v[0] * 0.97) (local.v[1] * 0.97) 0 )
+		local.l = vector_length local.v
+		if(local.l > level.coop_t1l1FallV){ local.v = local.v * (level.coop_t1l1FallV / local.l) }
+		// off his line: nothing more outward past the edge, and back in if anything ever put him over it
+		local.d = ( (local.o[0] - local.s[0] - local.pv[0] * local.t) (local.o[1] - local.s[1] - local.pv[1] * local.t) 0 )
+		local.dl = vector_length local.d
+		if(local.dl > local.max){ local.max = local.dl }
+		if(local.dl > level.coop_t1l1FallR - 40){
+			local.u = local.d * (1.0 / local.dl)
+			local.out = local.v[0] * local.u[0] + local.v[1] * local.u[1]
+			local.lim = (level.coop_t1l1FallR - local.dl) * 2
+			if(local.out > local.lim){ local.v = local.v - local.u * (local.out - local.lim) }
+		}
+		// the last 350 u: he flares out
+		local.z = local.spd
+		local.h = local.o[2] - (waitthread ground local.o)
+		if(local.h < 350){ local.z = local.spd * (0.4 + 0.6 * local.h / 350) }
+		if(local.h < 6){
+			local.down = 1
+			break
+		}
+		// standing on something the trace went past (a roof edge, a branch): let go there
+		if(local.t > 2 && self.velocity[2] > -20){ local.still++ }
+		else{ local.still = 0 }
+		if(local.still > 10){ break }
+		local.vx = local.pv
+		if(level.time - local.t0 >= level.coop_t1l1FallT){ local.vx = ( 0 0 0 ) }
+		self.velocity = ( (local.vx[0] + local.v[0]) (local.vx[1] + local.v[1]) (0 - local.z) )
+		if(local.ch != NULL){ local.ch.origin = local.o + ( 0 0 (5 - local.z * 0.05) ) }
+		if(local.w != NULL){ local.w.origin = local.o + ( 0 0 40 ) }
+		waitframe
+	}
+	if(local.w != NULL){ local.w delete }
+	if(self == NULL){
+		if(local.ch != NULL){ local.ch delete }
+		end
+	}
+	println ("T1L1FALL end p " + self.entnum + " at " + self.origin + " down " + local.down + " health " + self.health + " off line max " + local.max + " secs " + (level.time - local.t0))
+	self gravity 1
+	// never left hanging: whatever stopped him up there, he is put down in his circle
+	if(self.health > 0 && self.dmteam != "spectator" && self.origin[2] > (waitthread ground self.origin) + 200){
+		println ("T1L1FALL p " + self.entnum + " stopped in the air, set down in his circle")
+		self.origin = ( local.c[0] local.c[1] (local.g + 8) )
+	}
+	self.velocity = ( 0 0 0 )
+	self.flags["coop_t1l1Falling"] = NIL
+	thread coop_mod/player.scr::spawnFallProtection self
+	if(local.ch != NULL){ thread gags/coop_t1l1_troopers.scr::collapse local.ch self.origin }
+	if(self.health > 0 && self.dmteam != "spectator"){ self playsound cutcord }
+	self waitthread gags/coop_t1l1_gun.scr::landed
+end
+
+ground local.o:
+	local.a = local.o
+	if(local.a[2] > -5000 || local.a[2] == 0){ local.a = ( local.o[0] local.o[1] (0 - 5000) ) }
+	local.t = trace ( local.a[0] local.a[1] (local.a[2] + 20) ) ( local.a[0] local.a[1] (0 - 8000) ) 0 ( (0 - 14) (0 - 14) 0 ) ( 14 14 80 )
+end local.t[2]
