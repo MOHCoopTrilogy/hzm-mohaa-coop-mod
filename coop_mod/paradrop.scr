@@ -73,7 +73,11 @@ coop_paradrop_main local.smoke_pos:{
 	local.bailK = 0
 	//[user 2026-10-12] "they teleport if they get stuck or fall off map... Which tends to happen if they land in a bad
 	//spot": every man's landing point is chosen and tested NOW, while the aircraft are on their way in (coop_para_lz).
-	thread coop_para_lz local.smoke_pos local.base_z local.sid
+	//[mortar] on a listed map the stick may carry two EXTRA men - a mortar gunner and a spotter (mortar.scr). Rolled before
+	//the plan: they get landing points of their own (they used to come down wherever the wind left them)
+	local.nmen = 5
+	if( ( waitthread coop_mod/mortar.scr::mz_para_roll ) == 1 ){ local.nmen = 7 }
+	thread coop_para_lz local.smoke_pos local.base_z local.sid local.nmen
 
 	// Fly the V of three over the smoke (or, on a map with no usable sky, only let it be heard).
 	local.cls = waitthread coop_mod/aircraft.scr::mapClass
@@ -106,6 +110,7 @@ coop_paradrop_main local.smoke_pos:{
 				local.bvel = local.lp.ac_vel
 				local.lp thread coop_mod/aircraft.scr::stricken
 				if( local.lostPlane == 2 ){
+					level.coop_paraLzLock[local.sid_pending] = 1
 					local.lz = waitthread coop_para_lzOf local.sid_pending 3
 					thread coop_paradrop_actor local.bail 3 local.base_z local.sid_pending local.bvel local.run["s"] local.lz
 					local.bailK = 3
@@ -143,17 +148,30 @@ coop_paradrop_main local.smoke_pos:{
 	local.pk[5] = 3
 	local.pk[6] = 2
 	local.pk[7] = 3
-	local.nmen = 5
-	//[mortar] on a listed map the stick may carry two EXTRA men - a mortar gunner and a spotter (mortar.scr)
-	if( ( waitthread coop_mod/mortar.scr::mz_para_roll ) == 1 ){ local.nmen = 7 }
 	local.wave[1] = 1
 	local.wave[2] = 3
 	local.wave[3] = 1
 	local.wave[4] = 3
 	local.wave[5] = 2
-	local.wave[6] = 3
-	local.wave[7] = 3
-	for( local.w = 1; local.w <= 3; local.w++ ){
+	local.wave[6] = 5		//[2026-12-14] (was 3: out of the same door in the same moment as man 4)
+	local.wave[7] = 4
+	local.waves = 3
+	if( local.nmen == 7 ){ local.waves = 5 }
+	//[user 2026-12-14] who gets which point: no two men's ways through the air cross (coop_para_lzAssign)
+	for( local.i = 1; local.i <= local.nmen; local.i++ ){
+		local.from[local.i] = NIL
+		if( local.run == NIL ){ continue }
+		if( local.lostPlane != 0 && local.pk[local.i] == local.lostPlane ){ continue }
+		local.pl = local.run["planes"][local.pk[local.i]]
+		if( local.pl == NULL || local.pl == NIL ){ continue }
+		if( local.pl.ac_dead == 1 ){ continue }
+		local.dp = waitthread coop_mod/aircraft.scr::door local.pl
+		// his door when his turn comes + the forward throw that dies away under the canopy
+		local.from[local.i] = local.dp + ( vector_scale local.pl.ac_vel ( 0.4 * ( local.wave[local.i] - 1 ) + 0.8 ) )
+	}
+	level.coop_paraLzLock[local.sid] = 1		// the stick jumps now: the plan changes nobody's point any more
+	waitthread coop_para_lzAssign local.sid local.nmen local.from
+	for( local.w = 1; local.w <= local.waves; local.w++ ){
 		for( local.i = 1; local.i <= local.nmen; local.i++ ){
 			if( local.wave[local.i] != local.w ){ continue }
 			// the flak victim's stick is lost (bar the man who bailed out early)
@@ -185,7 +203,7 @@ coop_paradrop_main local.smoke_pos:{
 			local.lz = waitthread coop_para_lzOf local.sid local.i
 			thread coop_paradrop_actor local.drop_pos local.i local.base_z local.sid local.vel local.sc local.lz
 		}
-		if( local.w < 3 ){ wait 0.4 }
+		if( local.w < local.waves ){ wait 0.4 }
 	}
 	thread coop_mod/parasquad.scr::brain local.sid
 	if( local.nmen == 7 ){ thread coop_mod/mortar.scr::mz_para_team local.sid level.coop_smoke_player }
@@ -246,6 +264,7 @@ coop_paradrop_actor local.drop_pos local.wtype local.base_z local.sid local.vel 
 	// Spawn the parachute canopy.
 	local.chute = spawn script_model
 	local.chute model "models/static/parachute_actors.tik"
+	local.chute targetname "coop_paraChute"
 	local.chute.origin = local.drop_pos
 	local.chute notsolid
 
@@ -312,6 +331,7 @@ coop_paradrop_actor local.drop_pos local.wtype local.base_z local.sid local.vel 
 	// the floor under the man, traced as he drifts (not the smoke's height: he can come down on a roof or a slope)
 	local.floor = local.base_z
 	local.hov = 0
+	local.gap = waitthread coop_para_gap
 	if( local.lz != NIL ){ waitthread coop_mod/parasquad.scr::dbg ( "lz steer k=" + local.wtype + " to=" + local.lz + " door=" + local.drop_pos ) }
 	while( local.actor != NULL && local.pos[2] > local.floor + 4 && local.age < 60 ){
 		waitframe
@@ -335,6 +355,11 @@ coop_paradrop_actor local.drop_pos local.wtype local.base_z local.sid local.vel 
 			local.h = local.h + ( vector_scale ( local.wv - local.h ) local.sk )
 		} else {
 			local.h = vector_scale local.h ( 1 - 1.2 * local.dt )
+		}
+		//[user 2026-12-14] clear of the other canopies: steered away from one that is closer than the gap, at any height
+		//a canopy's depth or so apart, until he is over his own point
+		if( local.age >= 1.0 && ( local.lz == NIL || local.pos[2] > local.lz[2] + 450 ) ){
+			local.h = local.h + ( vector_scale ( waitthread coop_para_away local.sid local.wtype local.pos ( local.gap * local.sc ) ) ( 900 * local.sc * local.dt ) )
 		}
 		if( local.age < 1.0 ){
 			local.vz = local.vz - 515 * local.sc * local.dt
@@ -389,6 +414,7 @@ coop_paradrop_actor local.drop_pos local.wtype local.base_z local.sid local.vel 
 		}
 		if( local.pos[2] < local.floor + 4 ){ local.pos[2] = local.floor + 4 }
 		local.actor.origin = local.pos
+		level.coop_paraAir[local.sid][local.wtype] = local.pos
 		local.actor scale local.sc
 		if( local.chute != NULL ){
 			local.of = ( local.age - 1.0 ) / 0.6
@@ -398,6 +424,7 @@ coop_paradrop_actor local.drop_pos local.wtype local.base_z local.sid local.vel 
 			local.chute.origin = local.pos + ( 0 0 ( 70 * local.sc ) )
 		}
 	}
+	level.coop_paraAir[local.sid][local.wtype] = NIL
 	if( local.actor != NULL ){ local.actor scale 1 }
 	if( local.actor != NULL ){ local.actor svflags "-broadcast" }
 	local.base_z = local.floor
@@ -553,7 +580,7 @@ coop_paradrop_actor local.drop_pos local.wtype local.base_z local.sid local.vel 
 // coop_paradrop_actor steers each man's canopy onto his point. No point (none passed, or the search ran out of time)
 // = he comes down as he always did.
 //=========================================================================
-coop_para_lz local.smoke local.base_z local.sid:{
+coop_para_lz local.smoke local.base_z local.sid local.nmen:{
 	level.coop_paraLzN[local.sid] = 0
 	local.t0 = level.time
 	local.ref = local.smoke
@@ -580,106 +607,248 @@ coop_para_lz local.smoke local.base_z local.sid:{
 	local.sc physics_off
 	local.sc.origin = local.ref
 	local.sc forceactivate
+	if( local.nmen == NIL ){ local.nmen = 5 }
 	local.n = 0
 	local.tests = 0
-	local.geo = 0
-	// which man gets which point: the gunner and the BAR man nearest the smoke
+	// which man gets which point, first come: the assignment at the green light swaps them (coop_para_lzAssign)
 	local.who[1] = 3
 	local.who[2] = 1
 	local.who[3] = 2
 	local.who[4] = 4
 	local.who[5] = 5
-	// two rounds: first only points NO living German within 1600u has a line to (solid world between his eyes and a
-	// man standing there) - nobody jumps into the enemy's view if there is anywhere else; then the rest
-	for( local.rnd = 1; local.rnd <= 2; local.rnd++ ){
-	for( local.r = 120; local.r <= 840; local.r = local.r + 120 ){
-		for( local.j = 0; local.j < 10; local.j++ ){
-			if( local.n >= 5 || local.tests >= 22 ){ break }
-			local.c = local.smoke + ( vector_scale ( angles_toforward ( 0 ( ( local.j * 36 ) + ( local.r * 0.17 ) ) 0 ) ) local.r )
-			local.g = waitthread coop_para_lzGround local.c local.topz local.ref
-			if( local.g == NIL ){ continue }
-			local.sn = waitthread coop_para_lzSeen local.g
-			if( local.rnd == 1 && local.sn == 1 ){ continue }
-			if( local.rnd == 2 && local.sn != 1 ){ continue }		// (looked at in the first round)
-			local.far = 1
-			for( local.k = 1; local.k <= local.n; local.k++ ){
-				if( vector_length( local.g - local.pt[local.k] ) < 110 ){ local.far = 0; break }
-			}
-			if( local.far != 1 ){ continue }
-			local.geo++
-			local.gp[local.geo] = local.g
-			local.tests++
-			local.sc.origin = local.g
-			local.sc runto local.ref
-			wait 0.3
-			if( local.sc == NULL ){ end }
-			local.pd = local.sc.pathdist
-			local.fd = vector_length( local.g - local.ref )
-			local.ok = 0
-			if( local.pd > 0 && local.pd < ( ( local.fd * 3 ) + 600 ) ){ local.ok = 1 }
-			if( local.ok != 1 && local.ref2 != NIL ){
-				local.sc runto local.ref2
+	local.who[6] = 6
+	local.who[7] = 7
+	//[user 2026-12-14] "those paratroopers that land seem to sorta land on top/too close to each other": the points were
+	//only 110u apart, taken in order from a ring of 120u round the smoke, and a canopy is some 290u wide. Now they lie a
+	//canopy's width and a margin apart (coop_para_gap, 340), and closer only where the place has no room for that:
+	//x0.7, x0.5, then the old 110. The candidates wind outwards (95u x the root of the number, 137.5 degrees on each
+	//time), so no five of them make a circle. Points no German sees come first, down to x0.7, before seen ones.
+	//What a candidate turned out to be is kept for the narrower rounds (local.st), so no ground is looked at and no path
+	//is tested twice; each round may only use up its part of the 22 path tests.
+	local.gap = waitthread coop_para_gap
+	local.g7 = local.gap * 0.7
+	local.g5 = local.gap * 0.5
+	if( local.g7 < 110 ){ local.g7 = 110 }
+	if( local.g5 < 110 ){ local.g5 = 110 }
+	local.pg[1] = local.gap
+	local.ps[1] = 0
+	local.pb[1] = 12
+	local.pg[2] = local.g7
+	local.ps[2] = 0
+	local.pb[2] = 15
+	local.pg[3] = local.gap
+	local.ps[3] = 1
+	local.pb[3] = 17
+	local.pg[4] = local.g7
+	local.ps[4] = 1
+	local.pb[4] = 18
+	local.pg[5] = local.g5
+	local.ps[5] = 0
+	local.pb[5] = 20
+	local.pg[6] = local.g5
+	local.ps[6] = 1
+	local.pb[6] = 21
+	local.pg[7] = 110
+	local.ps[7] = 0
+	local.pb[7] = 22
+	local.pg[8] = 110
+	local.ps[8] = 1
+	local.pb[8] = 22
+	local.looked = 0
+	local.used = 0
+	// 95u x the root of the number
+	local.cr[1] = 95.0
+	for( local.q = 2; local.q <= 96; local.q++ ){ local.cr[local.q] = local.cr[local.q - 1] + 4512.0 / local.cr[local.q - 1] }
+	// st: 0 no place to land, 1 a place, 2 a place with a path, 3 a place without, 4 taken
+	for( local.q = 1; local.q <= 96; local.q++ ){
+		local.c = local.smoke + ( vector_scale ( angles_toforward ( 0 ( local.q * 137.5 ) 0 ) ) local.cr[local.q] )
+		local.g = waitthread coop_para_lzGround local.c local.topz local.ref
+		local.st[local.q] = 0
+		if( local.g != NIL ){
+			local.st[local.q] = 1
+			local.looked++
+			local.gp[local.q] = local.g
+			local.seen[local.q] = waitthread coop_para_lzSeen local.g
+		}
+		if( local.q % 12 == 0 ){ waitframe }
+	}
+	// A FIRST SET, from the ground alone: the path tests can take 13 s where nothing has a path (m2l1), and a stick that
+	// jumped before they were done came down wherever the wind left it. It stands until the tested set is complete
+	for( local.pass = 1; local.pass <= 8; local.pass++ ){
+		for( local.q = 1; local.q <= 96; local.q++ ){
+			if( local.n >= local.nmen ){ break }
+			if( local.st[local.q] != 1 || local.fs[local.q] == 1 ){ continue }
+			if( local.seen[local.q] != local.ps[local.pass] ){ continue }
+			if( ( waitthread coop_para_lzFar local.gp[local.q] local.pt local.n local.pg[local.pass] ) != 1 ){ continue }
+			local.fs[local.q] = 1
+			local.n++
+			local.pt[local.n] = local.gp[local.q]
+		}
+	}
+	waitthread coop_para_lzPublish local.sid local.pt local.n local.who
+	local.n = 0
+	for( local.pass = 1; local.pass <= 8; local.pass++ ){
+		if( local.n >= local.nmen || local.tests >= 22 ){ break }
+		for( local.q = 1; local.q <= 96; local.q++ ){
+			if( local.n >= local.nmen || local.tests >= local.pb[local.pass] ){ break }
+			if( local.st[local.q] != 1 && local.st[local.q] != 2 ){ continue }
+			if( local.seen[local.q] != local.ps[local.pass] ){ continue }
+			local.g = local.gp[local.q]
+			if( ( waitthread coop_para_lzFar local.g local.pt local.n local.pg[local.pass] ) != 1 ){ continue }
+			if( local.st[local.q] == 1 ){
+				local.tests++
+				local.sc.origin = local.g
+				local.sc runto local.ref
 				wait 0.3
 				if( local.sc == NULL ){ end }
 				local.pd = local.sc.pathdist
-				local.fd = vector_length( local.g - local.ref2 )
+				local.fd = vector_length( local.g - local.ref )
+				local.ok = 0
 				if( local.pd > 0 && local.pd < ( ( local.fd * 3 ) + 600 ) ){ local.ok = 1 }
-			}
-			if( local.ok != 1 ){
-				// neither the smoke nor the caller can be reached from here - or they are themselves off the network
-				// (a room with no pathnodes). Two points with a path between them ARE on it: the first such point
-				// is kept as the seed, and a later one that reaches it is taken together with it.
-				if( local.seed == NIL ){
-					local.seed = local.g
-					continue
+				if( local.ok != 1 && local.ref2 != NIL ){
+					local.sc runto local.ref2
+					wait 0.3
+					if( local.sc == NULL ){ end }
+					local.pd = local.sc.pathdist
+					local.fd = vector_length( local.g - local.ref2 )
+					if( local.pd > 0 && local.pd < ( ( local.fd * 3 ) + 600 ) ){ local.ok = 1 }
 				}
-				local.sc runto local.seed
-				wait 0.3
-				if( local.sc == NULL ){ end }
-				if( local.sc.pathdist <= 0 ){ continue }
-				if( local.seedIn != 1 ){
-					local.seedIn = 1
-					local.n++
-					local.pt[local.n] = local.seed
-					local.wk = local.who[local.n]
-					level.coop_paraLz[local.sid][local.wk] = local.seed
-					level.coop_paraLzN[local.sid] = local.n
-					if( local.n >= 5 ){ break }
+				if( local.ok != 1 ){
+					// neither the smoke nor the caller can be reached from here - or they are themselves off the network
+					// (a room with no pathnodes). Two points with a path between them ARE on it: the first such point
+					// is kept as the seed, and a later one that reaches it is taken together with it.
+					local.st[local.q] = 3
+					if( local.seed == NIL ){
+						local.seed = local.g
+						local.seedQ = local.q
+						continue
+					}
+					local.sc runto local.seed
+					wait 0.3
+					if( local.sc == NULL ){ end }
+					if( local.sc.pathdist <= 0 ){ continue }
+					if( local.st[local.seedQ] == 3 ){
+						local.st[local.seedQ] = 2
+						if( ( waitthread coop_para_lzFar local.seed local.pt local.n local.pg[local.pass] ) == 1 && vector_length( local.seed - local.g ) >= local.pg[local.pass] ){
+							local.st[local.seedQ] = 4
+							local.n++
+							local.pt[local.n] = local.seed
+							if( local.n >= local.nmen ){ break }
+						}
+					}
 				}
 			}
+			local.st[local.q] = 4
 			local.n++
+			local.used = local.pg[local.pass]
 			local.pt[local.n] = local.g
-			local.wk = local.who[local.n]
-			level.coop_paraLz[local.sid][local.wk] = local.g
-			level.coop_paraLzN[local.sid] = local.n
 		}
-		if( local.n >= 5 || local.tests >= 22 ){ break }
-		waitframe
-	}
-	if( local.n >= 5 || local.tests >= 22 ){ break }
 	}
 	if( local.sc != NULL ){ local.sc remove }
 	// men without a connected point (a place with no path network at all: m2l1's first road, 21 points tested and
 	// none with a path): the ground that passed everything else - level, open sky, the squad's height - is still
-	// better than where the wind puts a man (there: four of five on the cliff tops, 150 to 660u up)
+	// better than where the wind puts a man (there: four of five on the cliff tops, 150 to 660u up). As far apart as
+	// the place allows, too
 	local.fill = 0
-	for( local.q = 1; local.q <= local.geo; local.q++ ){
-		if( local.n >= 5 ){ break }
-		local.g = local.gp[local.q]
-		local.far = 1
-		for( local.k = 1; local.k <= local.n; local.k++ ){
-			if( vector_length( local.g - local.pt[local.k] ) < 110 ){ local.far = 0; break }
+	for( local.pass = 1; local.pass <= 8; local.pass++ ){
+		if( local.n >= local.nmen ){ break }
+		if( local.ps[local.pass] == 1 ){ continue }
+		for( local.q = 1; local.q <= 96; local.q++ ){
+			if( local.n >= local.nmen ){ break }
+			if( local.st[local.q] == 0 || local.st[local.q] == 4 ){ continue }
+			local.g = local.gp[local.q]
+			if( ( waitthread coop_para_lzFar local.g local.pt local.n local.pg[local.pass] ) != 1 ){ continue }
+			local.st[local.q] = 4
+			local.n++
+			local.fill++
+			local.used = local.pg[local.pass]
+			local.pt[local.n] = local.g
 		}
-		if( local.far != 1 ){ continue }
-		local.n++
-		local.fill++
-		local.pt[local.n] = local.g
-		local.wk = local.who[local.n]
-		level.coop_paraLz[local.sid][local.wk] = local.g
-		level.coop_paraLzN[local.sid] = local.n
 	}
-	waitthread coop_mod/parasquad.scr::dbg ( "lz plan n=" + local.n + " ground_only=" + local.fill + " tests=" + local.tests + " secs=" + ( level.time - local.t0 ) + " ref=" + local.ref )
+	waitthread coop_para_lzPublish local.sid local.pt local.n local.who
+	local.min = 99999
+	for( local.q = 1; local.q < local.n; local.q++ ){
+		for( local.k = local.q + 1; local.k <= local.n; local.k++ ){
+			local.d = vector_length( local.pt[local.q] - local.pt[local.k] )
+			if( local.d < local.min ){ local.min = local.d }
+		}
+	}
+	waitthread coop_mod/parasquad.scr::dbg ( "lz plan n=" + local.n + " of=" + local.nmen + " minpair=" + local.min + " gap=" + local.used + " ground_only=" + local.fill + " tests=" + local.tests + " looked=" + local.looked + " secs=" + ( level.time - local.t0 ) + " ref=" + local.ref )
 }end
+
+
+// the points become the stick's, unless it has jumped
+coop_para_lzPublish local.sid local.pt local.n local.who:{
+	if( level.coop_paraLzLock != NIL ){
+		if( level.coop_paraLzLock[local.sid] == 1 ){ end }
+	}
+	for( local.i = 1; local.i <= local.n; local.i++ ){ level.coop_paraLz[local.sid][local.who[local.i]] = local.pt[local.i] }
+	level.coop_paraLzN[local.sid] = local.n
+}end
+
+
+// how far apart two men come down: a canopy's width (parachute_actors.tik at full size) and a margin. A map may set its own
+coop_para_gap:{
+	local.g = 340
+	if( level.coop_paraGap != NIL ){ local.g = level.coop_paraGap }
+}end local.g
+
+
+// 1 when local.g is local.gap or more from each of the local.n points chosen
+coop_para_lzFar local.g local.pt local.n local.gap:{
+	for( local.k = 1; local.k <= local.n; local.k++ ){
+		if( vector_length( local.g - local.pt[local.k] ) < local.gap ){ end 0 }
+	}
+}end 1
+
+
+// Who comes down where. local.from[k] = about where man k hangs when his canopy opens (NIL: not known, he keeps his point).
+// Two men swap points while that makes the two ways shorter together (squares): no two straight ways cross then.
+coop_para_lzAssign local.sid local.nmen local.from:{
+	if( level.coop_paraLzN[local.sid] == NIL ){ end }
+	for( local.round = 1; local.round <= 6; local.round++ ){
+		local.ch = 0
+		for( local.a = 1; local.a < local.nmen; local.a++ ){
+			for( local.b = local.a + 1; local.b <= local.nmen; local.b++ ){
+				if( local.from[local.a] == NIL || local.from[local.b] == NIL ){ continue }
+				local.pa = level.coop_paraLz[local.sid][local.a]
+				local.pb = level.coop_paraLz[local.sid][local.b]
+				if( local.pa == NIL || local.pb == NIL ){ continue }
+				local.df = local.from[local.a] - local.from[local.b]
+				local.dp = local.pa - local.pb
+				if( ( local.df[0] * local.dp[0] + local.df[1] * local.dp[1] ) < 0 ){
+					level.coop_paraLz[local.sid][local.a] = local.pb
+					level.coop_paraLz[local.sid][local.b] = local.pa
+					local.ch++
+				}
+			}
+		}
+		if( local.ch == 0 ){ break }
+	}
+}end
+
+
+// the way (flat, 0 to 1 long for each) away from the stick's other canopies that are within local.gap of local.pos
+coop_para_away local.sid local.k local.pos local.gap:{
+	local.r = ( 0 0 0 )
+	if( level.coop_paraAir == NIL ){ end local.r }
+	if( level.coop_paraAir[local.sid] == NIL ){ end local.r }
+	for( local.i = 1; local.i <= 7; local.i++ ){
+		if( local.i == local.k ){ continue }
+		local.o = level.coop_paraAir[local.sid][local.i]
+		if( local.o == NIL ){ continue }
+		local.v = local.pos - local.o
+		if( local.v[2] > local.gap || local.v[2] < 0 - local.gap ){ continue }
+		local.v[2] = 0
+		local.d = vector_length local.v
+		if( local.d >= local.gap ){ continue }
+		if( local.d < 1 ){
+			local.v = angles_toforward ( 0 ( local.k * 51 ) 0 )
+			local.d = 1
+		}
+		local.r = local.r + ( vector_scale local.v ( ( 1 - local.d / local.gap ) / local.d ) )
+	}
+}end local.r
 
 
 // 1 when a living German within 1600u has a clear line (solid world only) to a man standing at local.g
