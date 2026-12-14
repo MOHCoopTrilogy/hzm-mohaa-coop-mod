@@ -46,6 +46,8 @@ def main():
     a = ap.parse_args()
     files, sh = set(), None
     for d in ("main", "mainta", "maintt"):
+        for r, _, fs in os.walk(os.path.join(a.base, d, "sound")):      # streamed sounds lie loose on disk
+            files.update(os.path.relpath(os.path.join(r, f), os.path.join(a.base, d)).replace("\\", "/").lower() for f in fs)
         for p in sorted(glob.glob(os.path.join(a.base, d, "pak*.pk3"))):
             with zipfile.ZipFile(p) as z:
                 for n in z.namelist():
@@ -60,7 +62,7 @@ def main():
     out, seen = [], set()
     for al, wav, l, maps in parse(sh):
         w = wav.lower() if wav.lower().endswith((".wav", ".mp3")) else wav.lower() + ".wav"
-        if SKIP.match(al) or (w not in files and w[:-4] + ".mp3" not in files) or l.lower() in seen:     # the engine plays the .mp3
+        if SKIP.match(al) or w not in files or l.lower() in seen:
             continue
         ms = [m for m in TMAPS if on(maps, m) and fam(al) not in got[m]]
         if not ms:
