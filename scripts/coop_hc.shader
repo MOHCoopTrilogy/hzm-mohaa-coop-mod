@@ -5,11 +5,11 @@
 coop_hc_s2_back
 {
 	cull none
-	sort 3.10
+	sort 3.100
 	{
 		map textures/algiers/whsflrset1_1a.tga
 		noDepthTest
-		rgbGen const ( 0.200 0.150 0.120 )
+		rgbGen const 0.200 0.150 0.120
 	}
 	{
 		map textures/algiers/whsflrset1_1a.tga
@@ -22,11 +22,11 @@ coop_hc_s2_back
 coop_hc_s2_side
 {
 	cull none
-	sort 3.11
+	sort 3.110
 	{
 		map textures/mohcommon/strctrset_1base.tga
 		noDepthTest
-		rgbGen const ( 0.160 0.120 0.100 )
+		rgbGen const 0.160 0.120 0.100
 	}
 	{
 		map textures/mohcommon/strctrset_1base.tga
@@ -39,22 +39,22 @@ coop_hc_s2_side
 coop_hc_s2_gab
 {
 	cull none
-	sort 3.12
+	sort 3.120
 	{
 		map textures/algiers/whsflrset1_1a.tga
 		noDepthTest
-		rgbGen const ( 0.100 0.080 0.080 )
+		rgbGen const 0.100 0.080 0.080
 	}
 }
 
 coop_hc_s2_roof
 {
 	cull none
-	sort 3.13
+	sort 3.130
 	{
 		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const ( 0.130 0.100 0.080 )
+		rgbGen const 0.130 0.100 0.080
 	}
 	{
 		map textures/algiers/jh_woodwall_1.tga
@@ -67,11 +67,11 @@ coop_hc_s2_roof
 coop_hc_s1_back
 {
 	cull none
-	sort 3.20
+	sort 3.200
 	{
 		map textures/mohcommon/strctrset_1base.tga
 		noDepthTest
-		rgbGen const ( 0.300 0.200 0.130 )
+		rgbGen const 0.300 0.200 0.130
 	}
 	{
 		map textures/mohcommon/strctrset_1base.tga
@@ -84,11 +84,11 @@ coop_hc_s1_back
 coop_hc_s1_side
 {
 	cull none
-	sort 3.21
+	sort 3.210
 	{
 		map textures/mohcommon/strctrset_1base.tga
 		noDepthTest
-		rgbGen const ( 0.220 0.150 0.100 )
+		rgbGen const 0.220 0.150 0.100
 	}
 	{
 		map textures/mohcommon/strctrset_1base.tga
@@ -101,11 +101,11 @@ coop_hc_s1_side
 coop_hc_s1_gab
 {
 	cull none
-	sort 3.22
+	sort 3.220
 	{
 		map textures/algiers/whsflrset1_1a.tga
 		noDepthTest
-		rgbGen const ( 0.120 0.090 0.080 )
+		rgbGen const 0.120 0.090 0.080
 	}
 	{
 		map textures/algiers/whsflrset1_1a.tga
@@ -118,11 +118,11 @@ coop_hc_s1_gab
 coop_hc_s1_ceil
 {
 	cull none
-	sort 3.23
+	sort 3.230
 	{
 		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const ( 0.170 0.120 0.090 )
+		rgbGen const 0.170 0.120 0.090
 	}
 	{
 		map textures/algiers/jh_woodwall_1.tga
@@ -135,11 +135,11 @@ coop_hc_s1_ceil
 coop_hc_s1_edge
 {
 	cull none
-	sort 3.24
+	sort 3.240
 	{
 		map textures/mohtest/joist.tga
 		noDepthTest
-		rgbGen const ( 0.500 0.400 0.320 )
+		rgbGen const 0.500 0.400 0.320
 	}
 	{
 		map textures/mohtest/joist.tga
@@ -152,11 +152,11 @@ coop_hc_s1_edge
 coop_hc_s1_joist
 {
 	cull none
-	sort 3.25
+	sort 3.250
 	{
 		map textures/mohtest/joist.tga
 		noDepthTest
-		rgbGen const ( 0.340 0.260 0.200 )
+		rgbGen const 0.340 0.260 0.200
 	}
 	{
 		map textures/mohtest/joist.tga
@@ -169,11 +169,11 @@ coop_hc_s1_joist
 coop_hc_s0_back
 {
 	cull none
-	sort 3.30
+	sort 3.300
 	{
 		map textures/mohtest/stonewl1.tga
 		noDepthTest
-		rgbGen const ( 0.300 0.200 0.130 )
+		rgbGen const 0.300 0.200 0.130
 	}
 	{
 		map textures/mohtest/stonewl1.tga
@@ -186,11 +186,11 @@ coop_hc_s0_back
 coop_hc_s0_side
 {
 	cull none
-	sort 3.31
+	sort 3.310
 	{
 		map textures/mohtest/stonewl1.tga
 		noDepthTest
-		rgbGen const ( 0.220 0.150 0.100 )
+		rgbGen const 0.220 0.150 0.100
 	}
 	{
 		map textures/mohtest/stonewl1.tga
@@ -203,11 +203,11 @@ coop_hc_s0_side
 coop_hc_s0_gab
 {
 	cull none
-	sort 3.32
+	sort 3.320
 	{
 		map textures/mohtest/stonewl1.tga
 		noDepthTest
-		rgbGen const ( 0.120 0.090 0.080 )
+		rgbGen const 0.120 0.090 0.080
 	}
 	{
 		map textures/mohtest/stonewl1.tga
@@ -220,11 +220,11 @@ coop_hc_s0_gab
 coop_hc_s0_ceil
 {
 	cull none
-	sort 3.33
+	sort 3.330
 	{
 		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const ( 0.170 0.120 0.090 )
+		rgbGen const 0.170 0.120 0.090
 	}
 	{
 		map textures/algiers/jh_woodwall_1.tga
@@ -237,11 +237,11 @@ coop_hc_s0_ceil
 coop_hc_s0_edge
 {
 	cull none
-	sort 3.34
+	sort 3.340
 	{
 		map textures/mohtest/joist.tga
 		noDepthTest
-		rgbGen const ( 0.500 0.400 0.320 )
+		rgbGen const 0.500 0.400 0.320
 	}
 	{
 		map textures/mohtest/joist.tga
@@ -254,11 +254,11 @@ coop_hc_s0_edge
 coop_hc_s0_joist
 {
 	cull none
-	sort 3.35
+	sort 3.350
 	{
 		map textures/mohtest/joist.tga
 		noDepthTest
-		rgbGen const ( 0.340 0.260 0.200 )
+		rgbGen const 0.340 0.260 0.200
 	}
 	{
 		map textures/mohtest/joist.tga
@@ -271,11 +271,11 @@ coop_hc_s0_joist
 coop_hc_s_beams
 {
 	cull none
-	sort 3.50
+	sort 3.500
 	{
 		map textures/mohtest/joist.tga
 		noDepthTest
-		rgbGen const ( 0.220 0.170 0.140 )
+		rgbGen const 0.220 0.170 0.140
 	}
 	{
 		map textures/mohtest/joist.tga
@@ -288,22 +288,22 @@ coop_hc_s_beams
 coop_hc_rim_stone
 {
 	cull none
-	sort 3.60
+	sort 3.600
 	{
 		map textures/mohtest/stonewl1.tga
 		noDepthTest
-		rgbGen const ( 0.300 0.280 0.270 )
+		rgbGen const 0.300 0.280 0.270
 	}
 }
 
 coop_hc_rim_wall
 {
 	cull none
-	sort 3.61
+	sort 3.610
 	{
 		map textures/mohcommon/strctrset_1base.tga
 		noDepthTest
-		rgbGen const ( 0.300 0.250 0.220 )
+		rgbGen const 0.300 0.250 0.220
 	}
 	{
 		map textures/mohcommon/strctrset_1base.tga
@@ -316,11 +316,11 @@ coop_hc_rim_wall
 coop_hc_rim_roof
 {
 	cull none
-	sort 3.62
+	sort 3.620
 	{
 		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const ( 0.300 0.260 0.240 )
+		rgbGen const 0.300 0.260 0.240
 	}
 }
 
@@ -329,7 +329,7 @@ coop_hc_o_beam
 	cull none
 	{
 		map textures/mohtest/joist.tga
-		rgbGen const ( 0.620 0.550 0.520 )
+		rgbGen const 0.620 0.550 0.520
 	}
 }
 
@@ -338,7 +338,7 @@ coop_hc_r_stone
 	cull none
 	{
 		map textures/mohtest/stonewl1.tga
-		rgbGen const ( 0.300 0.290 0.320 )
+		rgbGen const 0.300 0.290 0.320
 	}
 }
 
@@ -347,7 +347,7 @@ coop_hc_r_wall
 	cull none
 	{
 		map textures/mohcommon/strctrset_1base.tga
-		rgbGen const ( 0.280 0.260 0.270 )
+		rgbGen const 0.280 0.260 0.270
 	}
 }
 
@@ -356,7 +356,7 @@ coop_hc_r_shingle
 	cull none
 	{
 		map textures/mohtest/shngl1.tga
-		rgbGen const ( 0.460 0.460 0.520 )
+		rgbGen const 0.460 0.460 0.520
 	}
 }
 
@@ -365,7 +365,7 @@ coop_hc_r_board
 	cull none
 	{
 		map textures/algiers/jh_woodwall_1.tga
-		rgbGen const ( 0.220 0.200 0.200 )
+		rgbGen const 0.220 0.200 0.200
 	}
 }
 
@@ -374,7 +374,7 @@ coop_hc_r_mound
 	cull none
 	{
 		map textures/models/items/rubblebase.tga
-		rgbGen const ( 0.360 0.340 0.350 )
+		rgbGen const 0.360 0.340 0.350
 	}
 }
 
@@ -385,18 +385,40 @@ coop_hc_soot
 	{
 		clampmap textures/coop_fx/fx/scorch.tga
 		blendFunc blend
-		rgbGen const ( 0.02 0.017 0.015 )
+		rgbGen const 0.02 0.017 0.015
+	}
+}
+
+coop_hc_s2_slope
+{
+	cull none
+	sort 3.040
+	{
+		map textures/mohtest/shngl1.tga
+		noDepthTest
+		rgbGen const 0.200 0.200 0.230
+	}
+}
+
+coop_hc_s2_chim
+{
+	cull none
+	sort 3.045
+	{
+		map textures/mohtest/stonewl1.tga
+		noDepthTest
+		rgbGen const 0.200 0.200 0.220
 	}
 }
 
 coop_hc_s_sky
 {
 	cull none
-	sort 3.05
+	sort 3.050
 	{
 		map $whiteimage
 		noDepthTest
-		rgbGen const ( 0.020 0.020 0.030 )
+		rgbGen const 0.020 0.020 0.030
 	}
 }
 
@@ -419,6 +441,11 @@ coop_hc_wreck
 		map textures/models/vehicles/c47_destroyed/c47_destroyed.tga
 		rgbGen lightingSpherical
 	}
+	{
+		map textures/models/vehicles/c47_destroyed/c47_destroyed.tga
+		blendFunc add
+		rgbGen const 0.11 0.10 0.095
+	}
 }
 
 coop_hc_hull
@@ -427,6 +454,11 @@ coop_hc_hull
 	{
 		map textures/models/vehicles/c47_damage_tail/C47.tga
 		rgbGen lightingSpherical
+	}
+	{
+		map textures/models/vehicles/c47_damage_tail/C47.tga
+		blendFunc add
+		rgbGen const 0.11 0.10 0.095
 	}
 }
 
@@ -445,7 +477,7 @@ coop_hc_cw_stone
 	cull none
 	{
 		map textures/mohtest/argent2d2.tga
-		rgbGen const ( 0.300 0.300 0.420 )
+		rgbGen const 0.300 0.300 0.420
 	}
 }
 
@@ -454,7 +486,7 @@ coop_hc_cw_win
 	cull none
 	{
 		map textures/mohcommon/strctrset_1d.tga
-		rgbGen const ( 0.220 0.220 0.300 )
+		rgbGen const 0.220 0.220 0.300
 	}
 }
 
@@ -463,7 +495,7 @@ coop_hc_cw_wall
 	cull none
 	{
 		map textures/mohcommon/strctrset_1base.tga
-		rgbGen const ( 0.220 0.220 0.300 )
+		rgbGen const 0.220 0.220 0.300
 	}
 }
 
@@ -472,7 +504,7 @@ coop_hc_cw_roof
 	cull none
 	{
 		map textures/mohtest/shngl1.tga
-		rgbGen const ( 0.470 0.470 0.540 )
+		rgbGen const 0.470 0.470 0.540
 	}
 }
 
@@ -481,6 +513,6 @@ coop_hc_furrow
 	cull none
 	{
 		map textures/ddaydark/rubbledark.tga
-		rgbGen const ( 0.170 0.175 0.200 )
+		rgbGen const 0.170 0.175 0.200
 	}
 }
