@@ -71,7 +71,9 @@ coop_skyfx_c47prop
 }
 coop_skyfx_para
 {
-	spriteGen parallel_oriented
+	cull none
+	spriteGen parallel	// parallel_oriented takes its up side from the stream's yaw, a coin toss at yaw 270
+	spritescale -1	// the retail image is stored upside down; -1 turns it over
 	{
 		clampmap textures/sprites/paratrooper_sprite.tga
 		blendfunc blend
@@ -113,6 +115,73 @@ coop_sky2_searchlight
 		map textures/models/animate/searchlight/searchlight.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen constant 0.13 0.14 0.16
+		nofog
+	}
+}
+
+// the retail material of models/emitters/paratrooper_sprites.tik (map t1l1 and gags/coop_t1l1_depth.scr::spriteCloud),
+// same image, turned the right way up
+paratrooper_sprite
+{
+	qer_editorimage textures/sprites/paratrooper_sprite.tga
+	cull none
+	spriteGen parallel	// parallel_oriented takes its up side from the stream's yaw, a coin toss at yaw 270
+	spritescale -1	// the retail image is stored upside down; -1 turns it over
+	{
+		clampmap textures/sprites/paratrooper_sprite.tga
+		rgbGen vertex
+		alphaGen vertex
+		alphafunc ge128
+	}
+}
+
+// the retail C-47 pictures of t1l1 (models/emitters/c47_fleet.tik): rgbGen lightingGrid on a sprite reads the light
+// of whatever was lit last, so a whole formation turned pale or black with the view. Same steady night tone as ours
+c47_sprite
+{
+	qer_editorimage textures/sprites/c47_sprite.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+c47_sprite_below
+{
+	qer_editorimage textures/sprites/c47_sprite_below.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite_below.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+c47_sprite_above
+{
+	qer_editorimage textures/sprites/c47_sprite_above.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite_above.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
+		nofog
+	}
+}
+c47_sprite_behind
+{
+	qer_editorimage textures/sprites/c47_sprite_behind.tga
+	spriteGen oriented
+	{
+		clampmap textures/sprites/c47_sprite_behind.tga
+		rgbGen constant 0.075 0.075 0.09
+		alphaGen vertex
+		alphafunc ge128
 		nofog
 	}
 }
