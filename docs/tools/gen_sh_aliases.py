@@ -60,7 +60,7 @@ def main():
     out, seen = [], set()
     for al, wav, l, maps in parse(sh):
         w = wav.lower() if wav.lower().endswith((".wav", ".mp3")) else wav.lower() + ".wav"
-        if SKIP.match(al) or w not in files or l.lower() in seen:
+        if SKIP.match(al) or (w not in files and w[:-4] + ".mp3" not in files) or l.lower() in seen:     # the engine plays the .mp3
             continue
         ms = [m for m in TMAPS if on(maps, m) and fam(al) not in got[m]]
         if not ms:
