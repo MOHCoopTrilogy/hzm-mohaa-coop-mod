@@ -25,7 +25,8 @@ rng = np.random.default_rng(1944)
 # ---------------------------------------------------------------- shape
 def rad(s):
     # fuselage radius (m) along s (m from the nose tip)
-    P = [(0, 0.0), (0.08, 0.42), (0.35, 0.82), (0.9, 1.10), (1.8, 1.25), (3.0, 1.30), (11.0, 1.30), (13.5, 1.18), (16.0, 0.92), (18.5, 0.55), (LEN - 0.15, 0.2), (LEN, 0.0)]
+    P = [(0, 0.0), (0.04, 0.55), (0.15, 0.90), (0.4, 1.12), (0.9, 1.24), (1.8, 1.29), (3.0, 1.30),   # [ref photos] a bluff nose, not a cone
+          (11.0, 1.30), (13.5, 1.18), (16.0, 0.92), (18.5, 0.55), (LEN - 0.15, 0.2), (LEN, 0.0)]
     xs, ys = zip(*P)
     return np.interp(s, xs, ys)
 def zc(s):
@@ -42,6 +43,8 @@ def ring_pt(s, th, scale=1.0):
     yy = np.sign(sn) * np.abs(sn) ** e * r * 1.02
     zz = np.sign(c) * np.abs(c) ** e * r
     zz = np.where(c < 0, zz * 0.93, zz)
+    # [ref na218 / Box214] the cockpit bulges above the fuselage line: a raised, framed canopy over the top of the nose
+    zz = zz + 0.24 * np.exp(-((s - 1.25) / 0.8) ** 2) * np.clip(c, 0, 1) ** 2 * (s > 0.05) * scale
     return np.stack([xm(s) + 0 * th, yy * M, (zz + zc(s)) * M], -1)
 
 def jag(n, amp, seed):
@@ -293,7 +296,12 @@ def tex_fuse():
         d = np.sqrt((s - 10.9) ** 2 + ((th - thc) * r) ** 2)
         m, c = roundel(d, 'C1'); img = np.where(m[..., None], c * 0.95, img)
     # doors
-    for sc0, sc1, t0, t1 in ((3.4, 4.5, np.pi / 2 - 0.55, np.pi / 2 + 0.45), (4.0, 5.6, 3 * np.pi / 2 - 0.35, 3 * np.pi / 2 + 0.55)):
+    # [ref na218] the big port loading door right behind the cockpit, standing open: a dark opening with a lit sill
+    pd = (s > 3.0) & (s < 4.65) & (th > np.pi / 2 - 0.80) & (th < np.pi / 2 + 0.55)
+    img = np.where(pd[..., None], np.array([15, 13, 11.0]) + 18 * np.clip((th - (np.pi / 2 + 0.25)) / 0.3, 0, 1)[..., None], img)
+    pe = (~pd) & (s > 2.95) & (s < 4.70) & (th > np.pi / 2 - 0.86) & (th < np.pi / 2 + 0.61)
+    img = np.where(pe[..., None], img * 0.45, img)
+    for sc0, sc1, t0, t1 in ((4.0, 5.6, 3 * np.pi / 2 - 0.35, 3 * np.pi / 2 + 0.55),):
         e = ((np.abs(s - sc0) < 0.02) | (np.abs(s - sc1) < 0.02)) & (th > t0) & (th < t1)
         e |= ((np.abs(th - t0) * r < 0.02) | (np.abs(th - t1) * r < 0.02)) & (s > sc0) & (s < sc1)
         img = np.where(e[..., None], img * 0.4, img)
@@ -393,14 +401,17 @@ def tex_tail():
     img = weather(img, H, Wd, 60, (40, 2))
     save("hs_tail", img)
 def tex_glass():
-    H, Wd = 256, 256
+    H, Wd = 512, 512
     v, u = np.mgrid[0:H, 0:Wd].astype(np.float32)
     s = (u + 0.5) / Wd * 2.6; th = (v + 0.5) / H * 2 * np.pi
-    r = rad(s); arc = th * r
-    fr = (np.abs(((s + 0.05) % 0.42) - 0.21) > 0.19) | (np.abs(((arc + 0.1) % 0.5) - 0.25) > 0.23)
-    img = np.where(fr[..., None], np.array([44, 46, 34.0]), np.array([70, 84, 92.0]))
+    # [ref Box214 / na218] few, large panes: hoops at fixed stations and bars at fixed angles round the nose
+    # (angles, not arc length, so the bars do not crowd into the nose tip); frames 5+ px wide so they do not alias
+    hoop = np.min(np.abs(s[..., None] - np.array([0.65, 1.30, 1.95, 2.42])), -1) < 0.035
+    bar = (np.abs(((th / (2 * np.pi) * 16) % 1) - 0.5) > 0.44) & (s > 0.10)
+    fr = hoop | bar
+    img = np.where(fr[..., None], np.array([24, 24, 18.0]), np.array([62, 74, 84.0]))   # [ref] the panes read dark: the cockpit behind them
     img = img * (0.85 + 0.15 * noise(H, Wd, 6, 70)[..., None])
-    al = np.where(fr, 255, 90 + 40 * np.clip(noise(H, Wd, 8, 71), 0, 1))     # dirty, scratched panes
+    al = np.where(fr, 255, 70 + 40 * np.clip(noise(H, Wd, 8, 71), 0, 1))     # dirty, scratched panes
     save("hs_glass", img + grain(H, Wd, 3, 8), al)
 def tex_wood():
     H, Wd = 512, 512
@@ -479,7 +490,8 @@ def split_glass(g, S):
     # the cockpit glazing: the upper half of the nose, s < 2.3
     P, N, UV, T = g
     s = UV[:, 0] * LEN; th = UV[:, 1] * 2 * np.pi
-    isg = (s < 2.3) & ((np.cos(th) > -0.15))
+    # [ref photos] glazing on the upper half; the windscreen comes down the bluff front; the lower nose is solid
+    isg = ((s < 2.45) & (np.cos(th) > 0.22)) | ((s < 0.60) & (np.cos(th) > -0.05))
     tg = isg[T].all(1)
     UVg = np.stack([s / 2.6, th / (2 * np.pi)], -1)
     return (P, N, UV, T[~tg]), (P, N, UVg, T[tg])
