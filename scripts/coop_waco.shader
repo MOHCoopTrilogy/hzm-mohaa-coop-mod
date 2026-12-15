@@ -16,6 +16,17 @@ coop_wc_wing
 		rgbGen lightingSpherical
 	}
 }
+coop_wc_glass
+{
+	qer_editorimage textures/coop_fx/waco/wc_glass.tga
+	cull none
+	{
+		map textures/coop_fx/waco/wc_glass.tga
+		blendFunc blend
+		rgbGen lightingSpherical
+		depthWrite
+	}
+}
 coop_wc_band
 {
 	qer_editorimage textures/coop_fx/waco/wc_band.jpg

@@ -83,6 +83,7 @@ def fuse(sa, sb, n, scale=1.0, inward=False):
     # sa, sb: per-th arrays (or scalars) of the start and end stations (m)
     sa = np.broadcast_to(np.asarray(sa, float), TH.shape); sb = np.broadcast_to(np.asarray(sb, float), TH.shape)
     t = np.linspace(0, 1, n)[:, None]
+    if float(np.max(sa)) == 0.0: t = t ** 1.7     # from the nose tip: rings close together over the bluff front
     S = sa[None, :] + t * (sb - sa)[None, :]
     P = ring_pt(S, TH[None, :], scale)
     ref = np.stack([xm(S), 0 * S, zc(S) * M], -1)
@@ -404,14 +405,29 @@ def tex_glass():
     H, Wd = 512, 512
     v, u = np.mgrid[0:H, 0:Wd].astype(np.float32)
     s = (u + 0.5) / Wd * 2.6; th = (v + 0.5) / H * 2 * np.pi
-    # [ref Box214 / na218] few, large panes: hoops at fixed stations and bars at fixed angles round the nose
-    # (angles, not arc length, so the bars do not crowd into the nose tip); frames 5+ px wide so they do not alias
-    hoop = np.min(np.abs(s[..., None] - np.array([0.65, 1.30, 1.95, 2.42])), -1) < 0.035
-    bar = (np.abs(((th / (2 * np.pi) * 16) % 1) - 0.5) > 0.44) & (s > 0.10)
-    fr = hoop | bar
-    img = np.where(fr[..., None], np.array([24, 24, 18.0]), np.array([62, 74, 84.0]))   # [ref] the panes read dark: the cockpit behind them
-    img = img * (0.85 + 0.15 * noise(H, Wd, 6, 70)[..., None])
-    al = np.where(fr, 255, 70 + 40 * np.clip(noise(H, Wd, 8, 71), 0, 1))     # dirty, scratched panes
+    # [ref Box214 / na218, coordinator 2026-12-15] a cockpit canopy of a few large RECTANGULAR panes: frames at fixed
+    # heights (z) and fixed side offsets (y) in the hull's own metres, plus hoops at fixed stations, so from ahead the
+    # windscreen is a grid, not wedges converging on the tip
+    r = rad(s); c = np.cos(th)
+    yy = np.sin(th) * r; zz = c * r + 0.24 * np.exp(-((s - 1.25) / 0.8) ** 2) * np.clip(c, 0, 1) ** 2 + zc(s)   # true height (the nose drops: zc)
+    hoop = np.min(np.abs(s[..., None] - np.array([0.40, 1.10, 1.80, 2.42])), -1) < 0.03
+    vb = np.min(np.abs(yy[..., None] - np.array([-0.95, -0.45, 0.0, 0.45, 0.95])), -1) < 0.035
+    hb = np.min(np.abs(zz[..., None] - np.array([0.55, 1.05])), -1) < 0.035
+    fr = hoop | vb | hb
+    # glass: dark (the dim cockpit behind it), a faint sky sheen towards the top of each pane
+    sheen = np.clip((zz - 0.55) / 0.9, 0, 1)
+    pane = np.array([20, 25, 31.0]) + np.array([26, 30, 34.0]) * sheen[..., None] * (0.7 + 0.3 * noise(H, Wd, 4, 72)[..., None])
+    img = np.where(fr[..., None], np.array([40, 38, 28.0]), pane)
+    img = img * (0.9 + 0.1 * noise(H, Wd, 6, 70)[..., None])
+    al = np.where(fr, 255, 150 + 50 * np.clip(noise(H, Wd, 8, 71), 0, 1))     # dark, dirty glass: mostly opaque
+    # the whole nose (s < 2.6) wears this texture: below the canopy sill it is the hull's own paint, copied texel for texel
+    # from hs_fuse, opaque; so the sill is a level line in the texture, not a staircase of mesh quads
+    fz = Image.open(TD + "\\hs_fuse.jpg").convert("RGB"); fw, fh = fz.size
+    hull = np.asarray(fz.crop((0, 0, int(round(2.6 / LEN * fw)), fh)).resize((Wd, H), Image.BICUBIC), float)
+    gl = zz > 0.42
+    sill = (zz > 0.38) & (zz <= 0.42)
+    img = np.where(gl[..., None], img, np.where(sill[..., None], np.array([40, 38, 28.0]), hull))
+    al = np.where(gl, al, 255)
     save("hs_glass", img + grain(H, Wd, 3, 8), al)
 def tex_wood():
     H, Wd = 512, 512
@@ -491,8 +507,11 @@ def split_glass(g, S):
     P, N, UV, T = g
     s = UV[:, 0] * LEN; th = UV[:, 1] * 2 * np.pi
     # [ref photos] glazing on the upper half; the windscreen comes down the bluff front; the lower nose is solid
-    isg = ((s < 2.45) & (np.cos(th) > 0.22)) | ((s < 0.60) & (np.cos(th) > -0.05))
-    tg = isg[T].all(1)
+    zr = np.cos(th) * rad(s) + 0.24 * np.exp(-((s - 1.25) / 0.8) ** 2) * np.clip(np.cos(th), 0, 1) ** 2
+    isg = (s < 2.45) & (zr > 0.40)      # the upper part only, a level lower edge: more than half the nose height is solid ply
+    # by the centre of each grid QUAD (grid_tris emits its two triangles in a row), so the edge is clean, not saw-toothed
+    sq = s[T].mean(1).reshape(-1, 2).mean(1); zq = zr[T].mean(1).reshape(-1, 2).mean(1)
+    tg = np.repeat(sq < 2.45, 2)       # the whole nose: hs_glass carries both the canopy and the hull paint below its sill
     UVg = np.stack([s / 2.6, th / (2 * np.pi)], -1)
     return (P, N, UV, T[~tg]), (P, N, UVg, T[tg])
 def fuselage_parts(sa, sb, n, d, glass=True, inner=True):
