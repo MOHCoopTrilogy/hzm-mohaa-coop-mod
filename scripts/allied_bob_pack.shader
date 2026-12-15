@@ -72,7 +72,7 @@ helmet_inside_bob
 	
 	{
 		map textures/models/blank_inside.tga
-		rgbGen identity	// HZM coop: was lightingSpherical -> black on this separate overlay model's bad normals (bug-525)
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
 
@@ -129,7 +129,7 @@ dday_medipack-1
 	qer_editorimage textures/models/dmedipack.tga
 	{
 		map textures/models/dmedipack.tga
-		rgbGen identity	// HZM coop: was lightingSpherical -> the dmedipack.skd's bad normals
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 					// integrate to ~0 under spherical-harmonic lighting = solid BLACK pouch on every 82nd/101st
 					// airborne skin (all except 82nd sgt, who has no medipack). identity uses the baked tan
 					// texture directly so it is always visible. bug-499.
@@ -142,6 +142,6 @@ dday_camo_hel
 	cull none
 	{
 		map textures/models/camo_base-1.tga
-		rgbGen identity	// HZM coop: was lightingSpherical -> black on this separate overlay model's bad normals (bug-525)
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
