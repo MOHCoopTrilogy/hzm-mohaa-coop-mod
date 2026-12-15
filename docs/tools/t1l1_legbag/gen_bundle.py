@@ -38,7 +38,7 @@ def noise(w, h, scale, seed):
 
 def canvas(W=512, H=1024):
     """u round, v along. US olive drab duck, quilted padding seams every ~8 u along, a lacing seam down one side"""
-    base = np.array([84, 80, 56], float)
+    base = np.array([124, 116, 80], float)   # [drape QA] faded OD duck (was 84 80 56: a black tube at night)
     y, x = np.mgrid[0:H, 0:W]
     a = base + ((np.sin(x * 1.7) * np.sin(y * 1.7)) * 4 + rng.normal(0, 3, (H, W)) + (noise(W, H, 40, 1) - 0.5) * 20)[..., None]
     q = np.abs(((y / H) * 9.5) % 1.0 - 0.5)                      # padding quilt lines round the roll
@@ -54,7 +54,7 @@ def canvas(W=512, H=1024):
 
 def webbing(W=256, H=64):
     y, x = np.mgrid[0:H, 0:W]
-    a = np.array([96, 90, 64], float) + ((np.sin(y * 1.6) * 6) + rng.normal(0, 4, (H, W)))[..., None]
+    a = np.array([168, 156, 112], float) + ((np.sin(y * 1.6) * 7) + rng.normal(0, 4, (H, W)))[..., None]   # [drape QA] khaki web, reads against the OD
     a[(y < 4) | (y > H - 5)] -= 22
     return Image.fromarray(np.uint8(np.clip(a, 0, 255)))
 
@@ -67,7 +67,7 @@ def metal(W=64, H=64):
 def end_cap(S=256):
     y, x = np.mgrid[0:S, 0:S]
     r = np.hypot(x - S / 2, y - S / 2) / (S / 2)
-    a = np.array([78, 74, 52], float) + ((np.sin(np.arctan2(y - S / 2, x - S / 2) * 18) * 6 * r) + rng.normal(0, 4, (S, S)))[..., None]
+    a = np.array([116, 108, 74], float) + ((np.sin(np.arctan2(y - S / 2, x - S / 2) * 18) * 6 * r) + rng.normal(0, 4, (S, S)))[..., None]
     a -= (np.exp(-((r - 0.92) / 0.04) ** 2) * 30)[..., None]
     return Image.fromarray(np.uint8(np.clip(a, 0, 255)))
 
@@ -271,6 +271,84 @@ for c in COLS:
         "setup\n{\n\tscale 0.52\n\tpath models/static/coop_para_canopy\n\tskelmodel coop_para_canopy.skd\n"
         "\tsurface parachutequarter shader coop_bundle_chute_%s\n\tsurface parachutestrap shader parachutestrap\n}\n\n"
         "animations\n{\n\tidle coop_para_canopy.skc\n}\n" % (c, c))
+
+
+def drape():
+    """the collapsed canopy on the ground: an irregular streamed-out sheet ~150 x 60 u, low folds, gores running along it
+    (u across, v along), plus 8 suspension lines from its near end back to the container. Origin at the container end."""
+    NU, NV = 14, 30
+    LEN, WID = 150.0, 62.0
+    P, UV = [], []
+    r2 = np.random.default_rng(5)
+    ph = r2.random(6) * 6.28
+    for i in range(NV + 1):
+        v = i / NV
+        x = 18.0 + v * LEN
+        # width: narrow at the skirt end by the lines, widest two thirds along, a rounded crown at the far end
+        sm = min(1.0, v / 0.35); sm = sm * sm * (3 - 2 * sm)
+        w = WID * (0.3 + 0.7 * sm) * (math.sqrt(max(0.05, 1 - ((v - 0.72) / 0.28) ** 2)) if v > 0.72 else 1.0)
+        w *= 1.0 + 0.18 * math.sin(v * 13 + ph[5]) + 0.08 * math.sin(v * 29)   # a ragged, crumpled outline
+        bend = 9.0 * math.sin(v * 3.1 + ph[0])                  # it lies a little crooked
+        row, uvr = [], []
+        for j in range(NU + 1):
+            u = j / NU
+            yy = (u - 0.5) * w + bend
+            # folds: ridges along the gores, a few cross wrinkles, low at the edges (the cloth lies on the grass)
+            edge = math.sin(math.pi * u)
+            z = 0.6 + edge * (2.0 + 2.8 * abs(math.sin(u * 9 + ph[1] + 2 * math.sin(v * 4))) * (0.6 + 0.4 * math.sin(v * 7 + ph[2]))
+                              + 1.6 * math.sin(v * 19 + u * 5 + ph[3]) + r2.normal(0, 0.6))
+            yy += 3.0 * math.sin(v * 23 + u * 3)                 # the gores lie in crooked folds, not straight
+            z += edge * 3.5 * math.exp(-((v - 0.6) / 0.12) ** 2) * (0.5 + 0.5 * math.sin(u * 7 + ph[4]))   # a trapped air pocket
+            row.append([x, yy, max(z, 0.4)])
+            uvr.append((u * 2.0, v))
+        P.append(row)
+        UV.append(uvr)
+    P = np.array(P)
+    out = []
+    for i in range(NV):
+        for j in range(NU):
+            a, b, c, d = P[i, j], P[i, j + 1], P[i + 1, j + 1], P[i + 1, j]
+            n = np.cross(c - a, b - d)
+            if n[2] < 0:
+                n = -n
+            cs = [corner(q, n, uv) for q, uv in ((a, UV[i][j]), (b, UV[i][j + 1]), (c, UV[i + 1][j + 1]), (d, UV[i + 1][j]))]
+            out += [tri(cs[0], cs[1], cs[2]), tri(cs[0], cs[2], cs[3])]
+    lines = []
+    for k in range(8):                                          # the lines: skirt edge -> the container's top end
+        q = np.array([P[0, int(round(k * NU / 7))][0], P[0, int(round(k * NU / 7))][1], 0.7])
+        e = np.array([2.0, (k - 3.5) * 0.6, 1.0])
+        t = q - e
+        t /= np.linalg.norm(t)
+        wv = np.cross(t, (0, 0, 1.0))
+        wv *= 0.25 / np.linalg.norm(wv)
+        qd = [e - wv, e + wv, q + wv, q - wv]
+        cs = [corner(x, np.array([0, 0, 1.0]), (0.5, 0.5)) for x in qd]
+        lines += [tri(cs[0], cs[1], cs[2]), tri(cs[0], cs[2], cs[3])]
+    return {"drape": out, "bundle_web": lines}
+
+
+D = drape()
+for c in COLS:
+    surfs, sl = [], []
+    for k, (sh_, crs) in enumerate(D.items()):
+        ss = X.split_surfaces("d%d_" % k, crs)
+        surfs += ss
+        shn = ("coop_bundle_drape_%s" % c) if sh_ == "drape" else "textures/coop_t1l1/" + sh_
+        sl += ["\tsurface %s shader %s" % (q[0], shn) for q in ss]
+    if c == "red":
+        Pv = np.array([v[3] for s_ in surfs for v in s_[2]])
+        open(os.path.join(MD, "bundle_drape.skd"), "wb").write(X.build_skd("bundle_drape", [("root", "worldbone")], surfs))
+        open(os.path.join(MD, "bundle_drape.skc"), "wb").write(X.build_skc(["root pos", "root rot"], [[(0, 0, 0, 0), (0, 0, 0, 1)]], 0.1,
+                                                                    (Pv.min(0) - 1).tolist(), (Pv.max(0) + 1).tolist(),
+                                                                    float(np.linalg.norm(Pv, axis=1).max()) + 1))
+        print("drape bounds", np.round(Pv.min(0), 1), np.round(Pv.max(0), 1))
+    open(os.path.join(MD, "bundle_drape_%s.tik" % c), "w", newline="\n").write(
+        "TIKI\n// HZM coop [t1l1 2026-12-15] the %s cargo canopy collapsed on the ground beside its container (gen_bundle.py)\n"
+        "setup\n{\n\tscale 1.0\n\tpath models/coop_t1l1\n\tskelmodel bundle_drape.skd\n%s\n}\n\ninit\n{\n\tserver\n\t{\n"
+        "\t\tclassname effectentity\n\t}\n}\n\nanimations\n{\n\tidle bundle_drape.skc\n}\n" % (c, "\n".join(sl)))
+    # the drape: the same dyed cloth, a touch darker in the folds' shade, both faces (a fold can turn its back up)
+    SH.append("coop_bundle_drape_%s\n{\n\tcull none\n\t{\n\t\tmap textures/coop_t1l1/bundle_cloth_%s.jpg\n"
+              "\t\trgbGen lightingSpherical\n\t}\n}" % (c, c))
 open(os.path.join(SD, "coop_t1l1_bundle.shader"), "w", newline="\n").write(
     "// generated by H:/hzm_work/t1l1dz/tools/gen_bundle.py (t1l1 equipment bundles, 2026-12-15)\n\n" + "\n\n".join(SH) + "\n")
 print("ok")
