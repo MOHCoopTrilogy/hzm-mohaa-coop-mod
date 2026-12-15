@@ -121,3 +121,48 @@ coop_bundle_chute_natural
 		rgbGen lightingSpherical
 	}
 }
+
+coop_bundle_drape_red
+{
+	cull none
+	{
+		map textures/coop_t1l1/bundle_cloth_red.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_bundle_drape_green
+{
+	cull none
+	{
+		map textures/coop_t1l1/bundle_cloth_green.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_bundle_drape_yellow
+{
+	cull none
+	{
+		map textures/coop_t1l1/bundle_cloth_yellow.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_bundle_drape_blue
+{
+	cull none
+	{
+		map textures/coop_t1l1/bundle_cloth_blue.jpg
+		rgbGen lightingSpherical
+	}
+}
+
+coop_bundle_drape_natural
+{
+	cull none
+	{
+		map textures/coop_t1l1/bundle_cloth_natural.jpg
+		rgbGen lightingSpherical
+	}
+}
