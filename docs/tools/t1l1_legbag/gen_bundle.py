@@ -26,7 +26,7 @@ for d in (MD, TD, SD):
     os.makedirs(d, exist_ok=True)
 rng = np.random.default_rng(11)
 SH = []
-COLS = {"red": (0.86, 0.20, 0.15), "green": (0.42, 0.62, 0.30), "yellow": (0.95, 0.82, 0.28), "blue": (0.32, 0.45, 0.85),
+COLS = {"red": (0.86, 0.20, 0.15), "green": (0.42, 0.62, 0.30), "yellow": (0.95, 0.82, 0.28), "blue": (0.30, 0.40, 0.72),
         "natural": (1.0, 0.97, 0.88)}
 
 
@@ -89,7 +89,8 @@ def cloth(col, W=256, H=256):
     y, x = np.mgrid[0:H, 0:W]
     c = np.array(col, float)
     g = c.mean()
-    k = (c * 0.65 + g * 0.35) * 235.0
+    m = 0.58 if c[2] > c[0] + 0.3 else 0.35          # blue read loudest at night: further toward grey
+    k = (c * (1 - m) + g * m) * 235.0
     gw = W // 4
     gore = (x // gw) % 4
     panel = np.array([1.0, 0.93, 0.97, 0.90])[gore]
