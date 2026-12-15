@@ -7,15 +7,15 @@ coop_hc_s2_back
 	cull none
 	sort 3.100
 	{
-		map textures/algiers/whsflrset1_1a.tga
+		map textures/coop_fx/housecrash/s2_back.tga
 		noDepthTest
-		rgbGen const 0.200 0.150 0.120
+		rgbGen identity
 	}
 	{
-		map textures/algiers/whsflrset1_1a.tga
+		map textures/coop_fx/housecrash/s2_back_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.06 0.05 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -24,15 +24,15 @@ coop_hc_s2_side
 	cull none
 	sort 3.110
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/coop_fx/housecrash/s2_side.tga
 		noDepthTest
-		rgbGen const 0.160 0.120 0.100
+		rgbGen identity
 	}
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/coop_fx/housecrash/s2_side_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.06 0.05 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -41,9 +41,15 @@ coop_hc_s2_gab
 	cull none
 	sort 3.120
 	{
-		map textures/algiers/whsflrset1_1a.tga
+		map textures/coop_fx/housecrash/s2_gab.tga
 		noDepthTest
-		rgbGen const 0.100 0.080 0.080
+		rgbGen identity
+	}
+	{
+		map textures/coop_fx/housecrash/s2_gab_g.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -60,7 +66,7 @@ coop_hc_s2_roof
 		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.06 0.05 0 7
+		rgbGen wave noise 0.05 0.05 0 7
 	}
 }
 
@@ -69,15 +75,15 @@ coop_hc_s1_back
 	cull none
 	sort 3.200
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/coop_fx/housecrash/s1_back.tga
 		noDepthTest
-		rgbGen const 0.300 0.200 0.130
+		rgbGen identity
 	}
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/coop_fx/housecrash/s1_back_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.15 0.14 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -86,15 +92,15 @@ coop_hc_s1_side
 	cull none
 	sort 3.210
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/coop_fx/housecrash/s1_side.tga
 		noDepthTest
-		rgbGen const 0.220 0.150 0.100
+		rgbGen identity
 	}
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/coop_fx/housecrash/s1_side_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.15 0.14 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -103,15 +109,15 @@ coop_hc_s1_gab
 	cull none
 	sort 3.220
 	{
-		map textures/algiers/whsflrset1_1a.tga
+		map textures/coop_fx/housecrash/s1_gab.tga
 		noDepthTest
-		rgbGen const 0.120 0.090 0.080
+		rgbGen identity
 	}
 	{
-		map textures/algiers/whsflrset1_1a.tga
+		map textures/coop_fx/housecrash/s1_gab_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.15 0.14 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -120,15 +126,15 @@ coop_hc_s1_ceil
 	cull none
 	sort 3.230
 	{
-		map textures/algiers/jh_woodwall_1.tga
+		map textures/coop_fx/housecrash/s1_ceil.tga
 		noDepthTest
-		rgbGen const 0.170 0.120 0.090
+		rgbGen identity
 	}
 	{
-		map textures/algiers/jh_woodwall_1.tga
+		map textures/coop_fx/housecrash/s1_ceil_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.15 0.14 0 7
+		rgbGen wave noise 0.55 0.16 0 6
 	}
 }
 
@@ -137,32 +143,31 @@ coop_hc_s1_edge
 	cull none
 	sort 3.240
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const 0.500 0.400 0.320
+		rgbGen const 0.170 0.135 0.115
 	}
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.15 0.14 0 7
+		rgbGen wave noise 0.11 0.10 0 7
 	}
 }
 
 coop_hc_s1_joist
 {
-	cull none
 	sort 3.250
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const 0.340 0.260 0.200
+		rgbGen const 0.130 0.100 0.085
 	}
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.15 0.14 0 7
+		rgbGen wave noise 0.11 0.10 0 7
 	}
 }
 
@@ -171,15 +176,15 @@ coop_hc_s0_back
 	cull none
 	sort 3.300
 	{
-		map textures/mohtest/stonewl1.tga
+		map textures/coop_fx/housecrash/s0_back.tga
 		noDepthTest
-		rgbGen const 0.300 0.200 0.130
+		rgbGen identity
 	}
 	{
-		map textures/mohtest/stonewl1.tga
+		map textures/coop_fx/housecrash/s0_back_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.17 0.15 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -188,15 +193,15 @@ coop_hc_s0_side
 	cull none
 	sort 3.310
 	{
-		map textures/mohtest/stonewl1.tga
+		map textures/coop_fx/housecrash/s0_side.tga
 		noDepthTest
-		rgbGen const 0.220 0.150 0.100
+		rgbGen identity
 	}
 	{
-		map textures/mohtest/stonewl1.tga
+		map textures/coop_fx/housecrash/s0_side_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.17 0.15 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -205,15 +210,15 @@ coop_hc_s0_gab
 	cull none
 	sort 3.320
 	{
-		map textures/mohtest/stonewl1.tga
+		map textures/coop_fx/housecrash/s0_gab.tga
 		noDepthTest
-		rgbGen const 0.120 0.090 0.080
+		rgbGen identity
 	}
 	{
-		map textures/mohtest/stonewl1.tga
+		map textures/coop_fx/housecrash/s0_gab_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.17 0.15 0 7
+		rgbGen wave noise 0.62 0.16 0 6
 	}
 }
 
@@ -222,15 +227,15 @@ coop_hc_s0_ceil
 	cull none
 	sort 3.330
 	{
-		map textures/algiers/jh_woodwall_1.tga
+		map textures/coop_fx/housecrash/s0_ceil.tga
 		noDepthTest
-		rgbGen const 0.170 0.120 0.090
+		rgbGen identity
 	}
 	{
-		map textures/algiers/jh_woodwall_1.tga
+		map textures/coop_fx/housecrash/s0_ceil_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.17 0.15 0 7
+		rgbGen wave noise 0.55 0.16 0 6
 	}
 }
 
@@ -239,49 +244,47 @@ coop_hc_s0_edge
 	cull none
 	sort 3.340
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const 0.500 0.400 0.320
+		rgbGen const 0.170 0.135 0.115
 	}
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.17 0.15 0 7
+		rgbGen wave noise 0.12 0.11 0 7
 	}
 }
 
 coop_hc_s0_joist
 {
-	cull none
 	sort 3.350
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const 0.340 0.260 0.200
+		rgbGen const 0.130 0.100 0.085
 	}
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.17 0.15 0 7
+		rgbGen wave noise 0.12 0.11 0 7
 	}
 }
 
 coop_hc_s_beams
 {
-	cull none
 	sort 3.500
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
-		rgbGen const 0.220 0.170 0.140
+		rgbGen const 0.060 0.050 0.045
 	}
 	{
-		map textures/mohtest/joist.tga
+		map textures/algiers/jh_woodwall_1.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.06 0.05 0 7
+		rgbGen wave noise 0.05 0.05 0 7
 	}
 }
 
@@ -292,7 +295,7 @@ coop_hc_rim_stone
 	{
 		map textures/mohtest/stonewl1.tga
 		noDepthTest
-		rgbGen const 0.300 0.280 0.270
+		rgbGen const 0.200 0.185 0.180
 	}
 }
 
@@ -301,15 +304,15 @@ coop_hc_rim_wall
 	cull none
 	sort 3.610
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/mohtest/plasterwal1brk.tga
 		noDepthTest
-		rgbGen const 0.300 0.250 0.220
+		rgbGen const 0.165 0.150 0.145
 	}
 	{
-		map textures/mohcommon/strctrset_1base.tga
+		map textures/mohtest/plasterwal1brk.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.06 0.05 0 7
+		rgbGen wave noise 0.05 0.05 0 7
 	}
 }
 
@@ -318,9 +321,9 @@ coop_hc_rim_roof
 	cull none
 	sort 3.620
 	{
-		map textures/algiers/jh_woodwall_1.tga
+		map textures/mohtest/shngl1.tga
 		noDepthTest
-		rgbGen const 0.300 0.260 0.240
+		rgbGen const 0.170 0.150 0.150
 	}
 }
 
@@ -328,8 +331,8 @@ coop_hc_o_beam
 {
 	cull none
 	{
-		map textures/mohtest/joist.tga
-		rgbGen const 0.620 0.550 0.520
+		map textures/algiers/jh_woodwall_1.tga
+		rgbGen const 0.220 0.175 0.150
 	}
 }
 
@@ -338,7 +341,7 @@ coop_hc_r_stone
 	cull none
 	{
 		map textures/mohtest/stonewl1.tga
-		rgbGen const 0.300 0.290 0.320
+		rgbGen const 0.225 0.220 0.240
 	}
 }
 
@@ -346,8 +349,8 @@ coop_hc_r_wall
 {
 	cull none
 	{
-		map textures/mohcommon/strctrset_1base.tga
-		rgbGen const 0.280 0.260 0.270
+		map textures/mohtest/plasterwal1brk.tga
+		rgbGen const 0.270 0.260 0.265
 	}
 }
 
@@ -356,7 +359,7 @@ coop_hc_r_shingle
 	cull none
 	{
 		map textures/mohtest/shngl1.tga
-		rgbGen const 0.460 0.460 0.520
+		rgbGen const 0.350 0.350 0.400
 	}
 }
 
@@ -373,8 +376,8 @@ coop_hc_r_mound
 {
 	cull none
 	{
-		map textures/models/items/rubblebase.tga
-		rgbGen const 0.360 0.340 0.350
+		map textures/it_3-2cassino/it_e_3-2rubble06-512.tga
+		rgbGen const 0.250 0.245 0.255
 	}
 }
 
@@ -385,7 +388,24 @@ coop_hc_soot
 	{
 		clampmap textures/coop_fx/fx/scorch.tga
 		blendFunc blend
-		rgbGen const 0.02 0.017 0.015
+		rgbGen const 0.020 0.017 0.015
+	}
+}
+
+coop_hc_s2_ceil
+{
+	cull none
+	sort 3.130
+	{
+		map textures/coop_fx/housecrash/s2_ceil.tga
+		noDepthTest
+		rgbGen identity
+	}
+	{
+		map textures/coop_fx/housecrash/s2_ceil_g.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.55 0.16 0 6
 	}
 }
 
@@ -408,6 +428,163 @@ coop_hc_s2_chim
 		map textures/mohtest/stonewl1.tga
 		noDepthTest
 		rgbGen const 0.200 0.200 0.220
+	}
+}
+
+coop_hc_s2_rear
+{
+	cull none
+	sort 3.050
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		rgbGen const 0.055 0.048 0.046
+	}
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.05 0.05 0 7
+	}
+}
+
+coop_hc_s2_raft
+{
+	sort 3.140
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		rgbGen const 0.075 0.060 0.054
+	}
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.05 0.05 0 7
+	}
+}
+
+coop_hc_s1_slab
+{
+	cull none
+	sort 3.190
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		rgbGen const 0.050 0.042 0.038
+	}
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.11 0.10 0 7
+	}
+}
+
+coop_hc_s0_slab
+{
+	cull none
+	sort 3.290
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		rgbGen const 0.050 0.042 0.038
+	}
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.12 0.11 0 7
+	}
+}
+
+coop_hc_s1_furn
+{
+	sort 3.260
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		rgbGen const 0.170 0.110 0.080
+	}
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.11 0.10 0 7
+	}
+}
+
+coop_hc_s1_cloth
+{
+	sort 3.265
+	{
+		map textures/general_structure/plaster_wall1.tga
+		noDepthTest
+		rgbGen const 0.260 0.250 0.250
+	}
+	{
+		map textures/general_structure/plaster_wall1.tga
+		noDepthTest
+		blendFunc add
+		rgbGen wave noise 0.11 0.10 0 7
+	}
+}
+
+coop_hc_o_furn
+{
+	cull none
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		rgbGen const 0.210 0.140 0.100
+	}
+}
+
+coop_hc_o_cloth
+{
+	cull none
+	{
+		map textures/general_structure/plaster_wall1.tga
+		rgbGen const 0.320 0.310 0.320
+	}
+}
+
+coop_hc_o_brk
+{
+	cull none
+	{
+		map textures/algiers/jh_woodwall_1.tga
+		rgbGen const 0.160 0.125 0.100
+	}
+}
+
+coop_hc_o_brkst
+{
+	cull none
+	{
+		map textures/algiers/jh_brick3.tga
+		rgbGen const 0.220 0.200 0.200
+	}
+}
+
+coop_hc_crack
+{
+	cull none
+	polygonOffset
+	{
+		clampmap textures/decals/cracked1.tga
+		blendFunc blend
+		rgbGen const 0.020 0.020 0.020
+	}
+}
+
+coop_hc_dust
+{
+	cull none
+	polygonOffset
+	{
+		clampmap textures/coop_fx/fx/scorch.tga
+		blendFunc blend
+		rgbGen const 0.175 0.165 0.155
 	}
 }
 

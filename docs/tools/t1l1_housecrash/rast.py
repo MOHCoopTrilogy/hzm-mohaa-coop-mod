@@ -1,5 +1,5 @@
 # offline renderer: triangles (N,3,3), uv (N,3,2), texture id, colour mult -> image. z up, camera pos/yaw/pitch
-import numpy as np, struct, io, re
+import os, numpy as np, struct, io, re
 from numba import njit
 from PIL import Image
 import paks
@@ -7,6 +7,9 @@ _T={}
 def tex(name):
     n=name.lower().replace('\\','/'); n=re.sub(r'\.(tga|jpg|dds)$','',n)
     if n in _T: return _T[n]
+    for e in ('.tga','.jpg'):
+        q='H:/hzm_work/wt_t1l1crash/'+n+e
+        if os.path.exists(q): _T[n]=np.asarray(Image.open(q).convert('RGBA'),dtype=np.uint8); return _T[n]
     I=paks.index(); a=None
     for e in ('.tga','.jpg','.dds'):
         if n+e in I:
@@ -51,7 +54,12 @@ def _ras(P,UV,C,T0,TW,TH,TX,W,H,img,zb,alpha):
                 u=(l0*a[2]*UV[t,0,0]+l1*b[2]*UV[t,1,0]+l2*c[2]*UV[t,2,0])/iz
                 v=(l0*a[2]*UV[t,0,1]+l1*b[2]*UV[t,1,1]+l2*c[2]*UV[t,2,1])/iz
                 q=T0[t]+(int(np.floor(v*h))%h)*w+(int(np.floor(u*w))%w)
-                if alpha[t] and TX[q,3]<100: continue
+                m=alpha[t]
+                if m==1 and TX[q,3]<100: continue
+                if m>=2:
+                    e=1. if m==3 else TX[q,3]/255.
+                    for k in range(3): img[y,x,k]=min(255.,img[y,x,k]*(1. if m==3 else 1-e)+e*TX[q,k]*(l0*C[t,0,k]+l1*C[t,1,k]+l2*C[t,2,k]))
+                    continue
                 zb[y,x]=iz
                 for k in range(3): img[y,x,k]=min(255.,TX[q,k]*(l0*C[t,0,k]+l1*C[t,1,k]+l2*C[t,2,k]))
 def render(tris,eye,yaw,pitch,fov,W=1600,H=900,bg=(30,34,48)):
@@ -59,7 +67,7 @@ def render(tris,eye,yaw,pitch,fov,W=1600,H=900,bg=(30,34,48)):
     P=np.array([t[0] for t in tris],float); UV=np.array([t[1] for t in tris],float); C=np.array([t[3] for t in tris],float)
     names=sorted({t[2] for t in tris}); off={};L=[];o=0
     for n in names: a=tex(n); off[n]=(o,a.shape[1],a.shape[0]); L.append(a.reshape(-1,4)); o+=a.shape[0]*a.shape[1]
-    TX=np.concatenate(L); T=np.array([off[t[2]] for t in tris]); al=np.array([bool(t[4]) for t in tris])
+    TX=np.concatenate(L); T=np.array([off[t[2]] for t in tris]); al=np.array([int(t[4]) for t in tris])
     y,p=np.radians(yaw),np.radians(pitch)
     f=np.array([np.cos(y)*np.cos(p),np.sin(y)*np.cos(p),-np.sin(p)]); r=np.array([np.sin(y),-np.cos(y),0]); u=np.cross(r,f)
     q=P-np.array(eye); X=q@r; Y=q@u; Z=q@f

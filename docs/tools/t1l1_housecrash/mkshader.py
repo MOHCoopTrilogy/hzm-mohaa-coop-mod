@@ -5,16 +5,18 @@ o=["// HZM coop [house crash 2026-12-14] t1l1: the C-47 that comes down on the f
 "// after everything behind it and before the world's walls), and the rooms in it are painted first, without a depth test, far to near.",""]
 def sh(n,b): o.extend(["coop_hc_"+n,"{"]+["\t"+x for x in b]+["}",""])
 for n,(t,c,srt,fl) in M.items():
-    col="rgbGen const ( %.3f %.3f %.3f )"%c
+    col="rgbGen const %.3f %.3f %.3f"%c
     m="map "+t+(".tga" if not t.startswith('$') else "")
     if fl=='mask': sh(n,["surfaceparm trans","sort 3.9","polygonOffset","{","\tmap $whiteimage","\tblendFunc GL_ZERO GL_ONE","\tdepthWrite","}"]); continue
-    if fl=='blend': sh(n,["cull none","polygonOffset","{","\t"+m.replace("map ","clampmap "),"\tblendFunc blend","\trgbGen const ( 0.02 0.017 0.015 )","}"]); continue
-    if fl=='ent': sh(n,["cull none","{","\t"+m,"\trgbGen lightingSpherical","}"]); continue
+    if fl=='blend': sh(n,["cull none","polygonOffset","{","\t"+m.replace("map ","clampmap "),"\tblendFunc blend","\t"+col,"}"]); continue
+    if fl=='ent': sh(n,["cull none","{","\t"+m,"\trgbGen lightingSpherical","}","{","\t"+m,"\tblendFunc add","\trgbGen const 0.11 0.10 0.095","}"]); continue
     if fl=='prop': sh(n,["cull none","{","\t"+m.replace("map ","clampmap "),"\ttcmod rotate 5000","\tblendFunc blend","}"]); continue
+    if fl=='bake':
+        sh(n,["cull none","sort %.3f"%srt,"{","\t"+m,"\tnoDepthTest","\trgbGen identity","}","{","\tmap "+t+"_g.tga","\tnoDepthTest","\tblendFunc add","\trgbGen wave noise %.2f 0.16 0 6"%(.55 if 'ceil' in n else .62),"}"]); continue
     if srt:
-        b=["cull none","sort %.2f"%srt,"{","\t"+m,"\tnoDepthTest","\t"+col,"}"]
-        if n[:2] in('s0','s1') or n in('s2_back','s2_side','s2_roof','s_beams','rim_wall'):
-            a={'s1':.30,'s0':.34}.get(n[:2],.12)
+        b=([] if fl=='conv' else ["cull none"])+["sort %.3f"%srt,"{","\t"+m,"\tnoDepthTest","\t"+col,"}"]
+        if n[:2] in('s0','s1','s2') and n not in('s2_slope','s2_chim') or n in('s_beams','rim_wall'):
+            a={'s1':.22,'s0':.24}.get(n[:2],.10)
             b+=["{","\t"+m,"\tnoDepthTest","\tblendFunc add","\trgbGen wave noise %.2f %.2f %.2f 7"%(a*.5,a*.45,M_ph(n)) if 0 else "\trgbGen wave noise %.2f %.2f 0 7"%(a*.5,a*.45),"}"]
         sh(n,b); continue
     sh(n,["cull none","{","\t"+m,"\t"+col,"}"])

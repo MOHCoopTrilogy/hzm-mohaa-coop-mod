@@ -8,6 +8,25 @@ M={
 'o_beam':(JO,(.62,.55,.52),None,''),'r_stone':(ST,(.30,.29,.32),None,''),'r_wall':(W,(.28,.26,.27),None,''),'r_shingle':(SH,(.46,.46,.52),None,''),'r_board':(BD,(.22,.2,.2),None,''),
 'r_mound':('textures/models/items/rubblebase',(.36,.34,.35),None,'solid'),'soot':('textures/coop_fx/fx/scorch',(1,1,1),None,'blend'),
 }
+BK='textures/coop_fx/housecrash/'
+for k,b in (('s2',3.10),('s1',3.20),('s0',3.30)):
+    for j,w in enumerate(('back','side','gab','ceil')): M[k+'_'+w]=(BK+k+'_'+w,(1,1,1),b+.01*j,'bake')
+WD='textures/algiers/jh_woodwall_1'
+M['s2_slope']=(SH,(.20,.20,.23),3.04,'')
+M['s2_chim']=(ST,(.20,.20,.22),3.045,'')
+M['s2_rear']=(WD,(.055,.048,.046),3.05,'')
+M['s2_raft']=(WD,(.075,.06,.054),3.14,'conv')
+for k,b in (('s1',3.2),('s0',3.3)):
+    M[k+'_slab']=(WD,(.05,.042,.038),b-.01,''); M[k+'_edge']=(WD,(.17,.135,.115),b+.04,''); M[k+'_joist']=(WD,(.13,.10,.085),b+.05,'conv')
+M['s1_furn']=(WD,(.17,.11,.08),3.26,'conv'); M['s1_cloth']=('textures/general_structure/plaster_wall1',(.26,.25,.25),3.265,'conv')
+M['o_furn']=(WD,(.21,.14,.10),None,'solid'); M['o_cloth']=('textures/general_structure/plaster_wall1',(.32,.31,.32),None,'solid')
+M['s_beams']=(WD,(.06,.05,.045),3.50,'conv'); M['o_beam']=(WD,(.22,.175,.15),None,'solid')
+M['rim_stone']=(ST,(.20,.185,.18),3.60,''); M['rim_wall']=('textures/mohtest/plasterwal1brk',(.165,.15,.145),3.61,''); M['rim_roof']=(SH,(.17,.15,.15),3.62,'')
+M['o_brk']=(WD,(.16,.125,.10),None,''); M['o_brkst']=('textures/algiers/jh_brick3',(.22,.20,.20),None,'')
+M['r_mound']=('textures/it_3-2cassino/it_e_3-2rubble06-512',(.25,.245,.255),None,'solid')
+M['r_wall']=('textures/mohtest/plasterwal1brk',(.27,.26,.265),None,'')
+M['r_stone']=(ST,(.225,.22,.24),None,''); M['r_shingle']=(SH,(.35,.35,.40),None,'')
+M['crack']=('textures/decals/cracked1',(.02,.02,.02),None,'blend'); M['dust']=('textures/coop_fx/fx/scorch',(.175,.165,.155),None,'blend'); M['soot']=('textures/coop_fx/fx/scorch',(.02,.017,.015),None,'blend')
 M['s_sky']=('$whiteimage',(.02,.02,.03),3.05,'')
 M['mask']=('$whiteimage',(0,0,0),3.9,'mask')
 M['wreck']=('textures/models/vehicles/c47_destroyed/c47_destroyed',(1,1,1),None,'ent')
