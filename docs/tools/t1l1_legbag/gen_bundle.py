@@ -276,8 +276,8 @@ for c in COLS:
 def drape():
     """the collapsed canopy on the ground: an irregular streamed-out sheet ~150 x 60 u, low folds, gores running along it
     (u across, v along), plus 8 suspension lines from its near end back to the container. Origin at the container end."""
-    NU, NV = 14, 30
-    LEN, WID = 150.0, 62.0
+    NU, NV = 22, 40
+    LEN, WID = 120.0, 74.0
     P, UV = [], []
     r2 = np.random.default_rng(5)
     ph = r2.random(6) * 6.28
@@ -287,7 +287,7 @@ def drape():
         # width: narrow at the skirt end by the lines, widest two thirds along, a rounded crown at the far end
         sm = min(1.0, v / 0.35); sm = sm * sm * (3 - 2 * sm)
         w = WID * (0.3 + 0.7 * sm) * (math.sqrt(max(0.05, 1 - ((v - 0.72) / 0.28) ** 2)) if v > 0.72 else 1.0)
-        w *= 1.0 + 0.18 * math.sin(v * 13 + ph[5]) + 0.08 * math.sin(v * 29)   # a ragged, crumpled outline
+        w *= 1.0 + 0.16 * math.sin(v * 13 + ph[5]) + 0.07 * math.sin(v * 29)   # a ragged, crumpled outline
         bend = 9.0 * math.sin(v * 3.1 + ph[0])                  # it lies a little crooked
         row, uvr = [], []
         for j in range(NU + 1):
@@ -299,6 +299,17 @@ def drape():
                               + 1.6 * math.sin(v * 19 + u * 5 + ph[3]) + r2.normal(0, 0.6))
             yy += 3.0 * math.sin(v * 23 + u * 3)                 # the gores lie in crooked folds, not straight
             z += edge * 3.5 * math.exp(-((v - 0.6) / 0.12) ** 2) * (0.5 + 0.5 * math.sin(u * 7 + ph[4]))   # a trapped air pocket
+            # [drape QA 2] a collapsed canopy is a HEAP, not a ribbon: a rumpled mound of cloth toward the apex (to ~22 u),
+            # lumps in it, one gore still half-inflated along one side, the skirt scalloped by its lines
+            cu = (u - 0.5) * 2
+            mound = 19.0 * math.exp(-((v - 0.74) / 0.2) ** 2) * max(0.0, 1 - cu * cu) ** 0.8
+            mound *= 0.75 + 0.25 * math.sin(u * 13 + v * 9 + ph[1]) * math.sin(v * 15 + ph[2]) + 0.2 * abs(math.sin(u * 21 + v * 11))
+            gore = 11.0 * math.exp(-((u - 0.28) / 0.09) ** 2) * math.exp(-((v - 0.45) / 0.18) ** 2)     # the half-inflated gore
+            fold = 6.0 * math.exp(-((u - 0.72) / 0.07) ** 2) * math.exp(-((v - 0.3) / 0.12) ** 2)       # a fold turned over
+            z += mound + gore + fold
+            if v < 0.12:                                       # the skirt: scalloped where each line pulls it
+                yy *= 1.0 + 0.10 * math.sin(u * math.pi * 8) * (1 - v / 0.12)
+                z += 1.5 * max(0.0, math.sin(u * math.pi * 8)) * (1 - v / 0.12)
             row.append([x, yy, max(z, 0.4)])
             uvr.append((u * 2.0, v))
         P.append(row)
@@ -317,13 +328,16 @@ def drape():
     for k in range(8):                                          # the lines: skirt edge -> the container's top end
         q = np.array([P[0, int(round(k * NU / 7))][0], P[0, int(round(k * NU / 7))][1], 0.7])
         e = np.array([2.0, (k - 3.5) * 0.6, 1.0])
-        t = q - e
-        t /= np.linalg.norm(t)
-        wv = np.cross(t, (0, 0, 1.0))
-        wv *= 0.25 / np.linalg.norm(wv)
-        qd = [e - wv, e + wv, q + wv, q - wv]
-        cs = [corner(x, np.array([0, 0, 1.0]), (0.5, 0.5)) for x in qd]
-        lines += [tri(cs[0], cs[1], cs[2]), tri(cs[0], cs[2], cs[3])]
+        # tangled: each line kinks through a crossing point a little off the straight run, and lifts over its neighbours
+        m = (q + e) / 2 + np.array([r2.normal(0, 3), r2.normal(0, 6), 0.6 + abs(r2.normal(0, 1.5))])
+        for a0, a1 in ((e, m), (m, q)):
+            t = a1 - a0
+            t /= np.linalg.norm(t)
+            wv = np.cross(t, (0, 0, 1.0))
+            wv *= 0.25 / np.linalg.norm(wv)
+            qd = [a0 - wv, a0 + wv, a1 + wv, a1 - wv]
+            cs = [corner(x, np.array([0, 0, 1.0]), (0.5, 0.5)) for x in qd]
+            lines += [tri(cs[0], cs[1], cs[2]), tri(cs[0], cs[2], cs[3])]
     return {"drape": out, "bundle_web": lines}
 
 
