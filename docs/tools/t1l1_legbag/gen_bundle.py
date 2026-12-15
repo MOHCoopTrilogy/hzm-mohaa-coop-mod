@@ -84,11 +84,23 @@ tex("bundle_end", end_cap())
 # the A-1 lamp lens (fullbright, a solid colour texture) and the dyed canopy cloth: our own drawn gores, not the retail texture.
 # [plane1 2026-12-15] multi-stage shaders with rgbGen const rendered every canopy flat cyan under gl2: single stage only.
 def cloth(col, W=256, H=256):
+    """dyed rayon/nylon at night: colour mixed 35 % toward grey, gore panels each shaded a little differently, the seams,
+    soft folds running along the gores and a billow (lighter crown, darker skirt)"""
     y, x = np.mgrid[0:H, 0:W]
-    k = np.array(col) * 255.0
-    shade = 0.82 + 0.10 * (noise(W, H, 32, 5) - 0.5) + 0.05 * np.sin(x * 2.1) * np.sin(y * 2.1)
-    seam = np.exp(-(((x % (W // 4)) - 2) / 1.6) ** 2) * 0.28 + np.exp(-(((y % (H // 3)) - 1) / 1.4) ** 2) * 0.18
-    a = k[None, None, :] * np.clip(shade - seam, 0.3, 1.1)[..., None]
+    c = np.array(col, float)
+    g = c.mean()
+    k = (c * 0.65 + g * 0.35) * 235.0
+    gw = W // 4
+    gore = (x // gw) % 4
+    panel = np.array([1.0, 0.93, 0.97, 0.90])[gore]
+    u = (x % gw) / gw                                             # across one gore
+    cross = 1.0 - 0.10 * (2 * u - 1) ** 2                         # each gore bellies out between its seams
+    folds = 1.0 + 0.07 * np.sin(u * math.pi * 3 + noise(W, H, 64, 9) * 4) * (0.5 + 0.5 * noise(W, H, 48, 8))
+    billow = 1.05 - 0.22 * (y / H) ** 1.5                         # v runs crown -> skirt
+    weave = 1.0 + 0.04 * (noise(W, H, 4, 6) - 0.5)
+    shade = panel * cross * folds * billow * weave
+    seam = np.exp(-(((x % gw) - 1.5) / 1.4) ** 2) * 0.30 + np.exp(-(((y % (H // 3)) - 1) / 1.4) ** 2) * 0.16
+    a = k[None, None, :] * np.clip(shade - seam, 0.25, 1.15)[..., None]
     return Image.fromarray(np.uint8(np.clip(a, 0, 255)))
 
 
