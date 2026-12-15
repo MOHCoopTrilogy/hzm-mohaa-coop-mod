@@ -8,3 +8,12 @@ textures/coop_t1l1/riser_web
 		rgbGen lightingSpherical
 	}
 }
+
+// his own hands on the risers: the HD pt_hands skin, darker and less saturated (night)
+textures/coop_t1l1/own_hands
+{
+	{
+		map textures/coop_t1l1/own_hands.jpg
+		rgbGen lightingSpherical
+	}
+}
