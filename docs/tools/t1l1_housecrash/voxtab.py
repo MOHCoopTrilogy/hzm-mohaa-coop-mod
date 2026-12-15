@@ -1,0 +1,2 @@
+# seconds after the house is hit; french a,b = "Il y a un bebe", c = "no no no", d = "Aidez-nous"
+TAB=[(17,'french_a'),(21.5,'woman_a'),(24,'french_b'),(29,'french_d'),(31,'baby_a'),(36,'french_a'),(39,'woman_b'),(41,'french_c'),(44.3,'french_d'),(49,'baby_b'),(51,'french_d'),(55,'woman_c'),(55.8,'french_c'),(59,'french_d'),(64,'french_d'),(71,'baby_a'),(75,'french_d'),(84,'woman_d'),(90,'french_d'),(99,'baby_b'),(107,'french_c'),(121,'french_d'),(143,'french_d')]
