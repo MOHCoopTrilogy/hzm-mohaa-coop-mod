@@ -12,7 +12,7 @@ coop_searchlight_skybeam
 	{
 		map textures/models/animate/searchlight/searchlight.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen dot 0 1
+		rgbGen dot 0 0.55	// [user 2026-12-14 tone down] was dot 0 1: the face of the shaft at about half
 		nofog
 	}
 }

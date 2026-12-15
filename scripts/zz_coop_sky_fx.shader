@@ -38,7 +38,7 @@ coop_sky_farbeam
 	{
 		map textures/models/animate/searchlight/searchlight.tga
 		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen constant 0.42 0.45 0.5
+		rgbGen constant 0.21 0.23 0.26	// [user 2026-12-14 tone down] was 0.42 0.45 0.5
 		nofog
 	}
 }
