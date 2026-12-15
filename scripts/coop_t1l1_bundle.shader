@@ -36,8 +36,8 @@ textures/coop_t1l1/bundle_lamp_red
 {
 	surfaceparm nolightmap
 	{
-		map $whiteimage
-		rgbGen const ( 0.91 0.48 0.45 )
+		map textures/coop_t1l1/bundle_lamp_red.jpg
+		rgbGen identity
 	}
 }
 
@@ -45,13 +45,8 @@ coop_bundle_chute_red
 {
 	cull none
 	{
-		map textures/models/static/parachute/Parachutequarter.tga
+		map textures/coop_t1l1/bundle_cloth_red.jpg
 		rgbGen lightingSpherical
-	}
-	{
-		map $whiteimage
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
-		rgbGen const ( 0.69 0.16 0.12 )
 	}
 }
 
@@ -59,8 +54,8 @@ textures/coop_t1l1/bundle_lamp_green
 {
 	surfaceparm nolightmap
 	{
-		map $whiteimage
-		rgbGen const ( 0.62 0.75 0.54 )
+		map textures/coop_t1l1/bundle_lamp_green.jpg
+		rgbGen identity
 	}
 }
 
@@ -68,13 +63,8 @@ coop_bundle_chute_green
 {
 	cull none
 	{
-		map textures/models/static/parachute/Parachutequarter.tga
+		map textures/coop_t1l1/bundle_cloth_green.jpg
 		rgbGen lightingSpherical
-	}
-	{
-		map $whiteimage
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
-		rgbGen const ( 0.34 0.50 0.24 )
 	}
 }
 
@@ -82,8 +72,8 @@ textures/coop_t1l1/bundle_lamp_yellow
 {
 	surfaceparm nolightmap
 	{
-		map $whiteimage
-		rgbGen const ( 0.97 0.88 0.53 )
+		map textures/coop_t1l1/bundle_lamp_yellow.jpg
+		rgbGen identity
 	}
 }
 
@@ -91,13 +81,8 @@ coop_bundle_chute_yellow
 {
 	cull none
 	{
-		map textures/models/static/parachute/Parachutequarter.tga
+		map textures/coop_t1l1/bundle_cloth_yellow.jpg
 		rgbGen lightingSpherical
-	}
-	{
-		map $whiteimage
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
-		rgbGen const ( 0.76 0.66 0.22 )
 	}
 }
 
@@ -105,8 +90,8 @@ textures/coop_t1l1/bundle_lamp_blue
 {
 	surfaceparm nolightmap
 	{
-		map $whiteimage
-		rgbGen const ( 0.56 0.64 0.90 )
+		map textures/coop_t1l1/bundle_lamp_blue.jpg
+		rgbGen identity
 	}
 }
 
@@ -114,13 +99,8 @@ coop_bundle_chute_blue
 {
 	cull none
 	{
-		map textures/models/static/parachute/Parachutequarter.tga
+		map textures/coop_t1l1/bundle_cloth_blue.jpg
 		rgbGen lightingSpherical
-	}
-	{
-		map $whiteimage
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
-		rgbGen const ( 0.26 0.36 0.68 )
 	}
 }
 
@@ -128,8 +108,8 @@ textures/coop_t1l1/bundle_lamp_natural
 {
 	surfaceparm nolightmap
 	{
-		map $whiteimage
-		rgbGen const ( 1.00 0.98 0.92 )
+		map textures/coop_t1l1/bundle_lamp_natural.jpg
+		rgbGen identity
 	}
 }
 
@@ -137,12 +117,7 @@ coop_bundle_chute_natural
 {
 	cull none
 	{
-		map textures/models/static/parachute/Parachutequarter.tga
+		map textures/coop_t1l1/bundle_cloth_natural.jpg
 		rgbGen lightingSpherical
-	}
-	{
-		map $whiteimage
-		blendFunc GL_DST_COLOR GL_SRC_COLOR
-		rgbGen const ( 0.52 0.50 0.46 )
 	}
 }

@@ -81,15 +81,25 @@ tex("bundle_canvas", canvas())
 tex("bundle_web", webbing())
 tex("bundle_metal", metal())
 tex("bundle_end", end_cap())
-# the A-1 lamp: a small lit lens in the canopy's colour (unlit, no dynamic light), one per colour
+# the A-1 lamp lens (fullbright, a solid colour texture) and the dyed canopy cloth: our own drawn gores, not the retail texture.
+# [plane1 2026-12-15] multi-stage shaders with rgbGen const rendered every canopy flat cyan under gl2: single stage only.
+def cloth(col, W=256, H=256):
+    y, x = np.mgrid[0:H, 0:W]
+    k = np.array(col) * 255.0
+    shade = 0.82 + 0.10 * (noise(W, H, 32, 5) - 0.5) + 0.05 * np.sin(x * 2.1) * np.sin(y * 2.1)
+    seam = np.exp(-(((x % (W // 4)) - 2) / 1.6) ** 2) * 0.28 + np.exp(-(((y % (H // 3)) - 1) / 1.4) ** 2) * 0.18
+    a = k[None, None, :] * np.clip(shade - seam, 0.3, 1.1)[..., None]
+    return Image.fromarray(np.uint8(np.clip(a, 0, 255)))
+
+
 for c, v in COLS.items():
-    k = tuple(min(1.0, 0.35 + 0.65 * t) for t in v)
-    SH.append("textures/coop_t1l1/bundle_lamp_%s\n{\n\tsurfaceparm nolightmap\n\t{\n\t\tmap $whiteimage\n\t\trgbGen const ( %.2f %.2f %.2f )\n\t}\n}"
-              % ((c,) + k))
-    # the canopy: the retail canopy cloth (mean ~105 grey-tan) times 2 x const (cargo canopies were dyed)
-    SH.append("coop_bundle_chute_%s\n{\n\tcull none\n\t{\n\t\tmap textures/models/static/parachute/Parachutequarter.tga\n"
-              "\t\trgbGen lightingSpherical\n\t}\n\t{\n\t\tmap $whiteimage\n\t\tblendFunc GL_DST_COLOR GL_SRC_COLOR\n"
-              "\t\trgbGen const ( %.2f %.2f %.2f )\n\t}\n}" % ((c,) + tuple(t * (0.52 if c == "natural" else 0.8) for t in v)))
+    k = tuple(int(255 * min(1.0, 0.35 + 0.65 * t)) for t in v)
+    Image.new("RGB", (16, 16), k).save(os.path.join(TD, "bundle_lamp_%s.jpg" % c), quality=95)
+    SH.append("textures/coop_t1l1/bundle_lamp_%s\n{\n\tsurfaceparm nolightmap\n\t{\n\t\tmap textures/coop_t1l1/bundle_lamp_%s.jpg\n"
+              "\t\trgbGen identity\n\t}\n}" % (c, c))
+    cloth(v).save(os.path.join(TD, "bundle_cloth_%s.jpg" % c), quality=92)
+    SH.append("coop_bundle_chute_%s\n{\n\tcull none\n\t{\n\t\tmap textures/coop_t1l1/bundle_cloth_%s.jpg\n"
+              "\t\trgbGen lightingSpherical\n\t}\n}" % (c, c))
 
 
 def corner(p, n, uv):
