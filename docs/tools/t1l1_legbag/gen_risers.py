@@ -23,6 +23,19 @@ a = np.array([62, 64, 40], float) + ((np.sin(y * 1.9) * 5) + rng.normal(0, 3, (H
 a[(x < 3) | (x > W - 4)] -= 14
 Image.fromarray(np.uint8(np.clip(a, 0, 255))).save(os.path.join(TD, "riser_web.jpg"), quality=92)
 
+import glob, io, zipfile
+from PIL import ImageEnhance
+_hp = sorted(glob.glob(r"G:/GOG/Medal of Honor - Allied Assault War Chest/main*/zzzzzz_hd_charskins.pk3"))
+_src = None
+for _p in _hp:
+    _z = zipfile.ZipFile(_p)
+    if "textures/models/human/pt_hands.jpg" in _z.namelist():
+        _src = Image.open(io.BytesIO(_z.read("textures/models/human/pt_hands.jpg"))).convert("RGB")
+if _src is None:
+    raise SystemExit("pt_hands.jpg not found")
+_h = ImageEnhance.Color(_src.resize((512, 512))).enhance(0.6)
+_h = ImageEnhance.Brightness(_h).enhance(0.55)
+_h.save(os.path.join(TD, "own_hands.jpg"), quality=92)
 S = 1 / 0.52                    # world units -> this model's units (tik scale 0.52)
 WID = 2.0 * S                   # 2 in webbing
 THK = 0.35 * S
@@ -33,34 +46,42 @@ def corner(p, n, uv):
 
 
 def strap(pts, side):
-    """a flat strap along the polyline pts, its broad face turned across (normal ~ y, toward the eye)"""
+    """a flat strap along the polyline pts, its broad face turned across (normal ~ y, toward the eye). [coordinator
+    2026-12-15, bund6] it tapers from the confluence (full 2 in) toward his shoulder and ends 12 u (world) short of the eye:
+    the last stretch past his ear ran across the lens. Model origin = his eye."""
     out = []
+    P = []
     pts = [np.array(p, float) for p in pts]
-    vlen = 0.0
-    for i in range(len(pts) - 1):
+    for i in range(len(pts) - 1):                    # resample: 2 u (world) steps
         a, b = pts[i], pts[i + 1]
-        d = b - a
-        L = np.linalg.norm(d)
-        t = d / L
-        wv = np.cross(t, (0, 1, 0)); wv /= np.linalg.norm(wv)       # across the strap (mostly x)
-        nv = np.cross(wv, t); nv /= np.linalg.norm(nv)               # face normal (mostly y)
+        n = max(1, int(np.linalg.norm(b - a) / (2.0 * S)))
+        P += [a + (b - a) * k / n for k in range(n)]
+    P.append(pts[-1])
+    total = sum(np.linalg.norm(P[k + 1] - P[k]) for k in range(len(P) - 1))
+    CUT, FADE = 12.0 * S, 10.0 * S
+    run, vlen = 0.0, 0.0
+    for k in range(len(P) - 1):
+        a, b = P[k], P[k + 1]
+        da, db = np.linalg.norm(a), np.linalg.norm(b)
+        if db < CUT or da < CUT:
+            break
+        L = np.linalg.norm(b - a)
+        def wid(q, r):
+            taper = 1.0 - 0.55 * (r / total)                       # full at the top, 45 % at the shoulder end
+            near = min(1.0, (np.linalg.norm(q) - CUT) / FADE)       # narrows to a point at the cut
+            return WID * taper * max(0.0, near)
+        wa, wb = wid(a, run), wid(b, run + L)
+        run += L
+        t = (b - a) / L
+        wv = np.cross(t, (0, 1, 0)); wv /= np.linalg.norm(wv)
+        nv = np.cross(wv, t); nv /= np.linalg.norm(nv)
         v0, v1 = vlen / 8.0, (vlen + L) / 8.0
         vlen += L
-        for sg in (1, -1):                                           # both broad faces
-            o = nv * THK * 0.5 * sg
-            q = [a - wv * WID / 2 + o, a + wv * WID / 2 + o, b + wv * WID / 2 + o, b - wv * WID / 2 + o]
-            n = nv * sg
-            if np.dot(np.cross(q[1] - q[0], q[3] - q[0]), n) < 0:
-                q = q[::-1]
-            cs = [corner(q[k], n, uv) for k, uv in enumerate([(0, v0), (1, v0), (1, v1), (0, v1)])]
-            out += [[cs[0], cs[2], cs[1]], [cs[0], cs[3], cs[2]]]
-        for sg in (1, -1):                                           # the thin edges
-            o = wv * WID * 0.5 * sg
-            q = [a + o - nv * THK / 2, a + o + nv * THK / 2, b + o + nv * THK / 2, b + o - nv * THK / 2]
-            n = wv * sg
-            if np.dot(np.cross(q[1] - q[0], q[3] - q[0]), n) < 0:
-                q = q[::-1]
-            cs = [corner(q[k], n, uv) for k, uv in enumerate([(0, v0), (0.1, v0), (0.1, v1), (0, v1)])]
+        q = [a - wv * wa / 2, a + wv * wa / 2, b + wv * wb / 2, b - wv * wb / 2]
+        for sg in (1, -1):                                         # one ribbon, both faces (no slab edges)
+            n_ = nv * sg
+            qq = q if np.dot(np.cross(q[1] - q[0], q[3] - q[0]), n_) >= 0 else q[::-1]
+            cs = [corner(qq[m], n_, uv) for m, uv in enumerate([(0, v0), (1, v0), (1, v1), (0, v1)])]
             out += [[cs[0], cs[2], cs[1]], [cs[0], cs[3], cs[2]]]
     return out
 
@@ -119,7 +140,7 @@ for name, t, V in RS:
         parts["cords"] = cords
         print("lines", len(sk), "skirt points")
 SHD = {"parachutequarter": "parachutequarter", "cords": "parachutequarter", "uk_pt_top": "uk_pt_top_nocull",
-       "pt_hands": "pt_hands", "risers": "textures/coop_t1l1/riser_web"}
+       "pt_hands": "textures/coop_t1l1/own_hands", "risers": "textures/coop_t1l1/riser_web"}
 parts["risers"] = [[(c[0], c[1], c[2], c[3]) for c in tr] for tr in tris]
 surfs, sl = [], []
 for k, (nm_, crs) in enumerate(parts.items()):
@@ -139,5 +160,7 @@ open(os.path.join(MD, nm + ".tik"), "w", newline="\n").write(
     % (nm, "\n".join(sl), nm))
 open(os.path.join(SD, "coop_t1l1_riser.shader"), "w", newline="\n").write(
     "// generated by gen_risers.py (t1l1 own-view risers)\n\ntextures/coop_t1l1/riser_web\n{\n\tcull none\n\t{\n"
-    "\t\tmap textures/coop_t1l1/riser_web.jpg\n\t\trgbGen lightingSpherical\n\t}\n}\n")
+    "\t\tmap textures/coop_t1l1/riser_web.jpg\n\t\trgbGen lightingSpherical\n\t}\n}\n\n"
+    "// his own hands on the risers: the HD pt_hands skin, darker and less saturated (night)\n"
+    "textures/coop_t1l1/own_hands\n{\n\t{\n\t\tmap textures/coop_t1l1/own_hands.jpg\n\t\trgbGen lightingSpherical\n\t}\n}\n")
 print("ok", len(tris), "tris", Pv.min(0).round(1), Pv.max(0).round(1))
