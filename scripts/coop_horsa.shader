@@ -50,3 +50,13 @@ coop_hs_inner
 		rgbGen lightingSpherical
 	}
 }
+
+// t1l1 Waco (coop_gl_waco_*): the mod's CG-4A skin with the invasion stripes painted white (mkwacotex.py)
+coop_wc_out
+{
+	qer_editorimage textures/coop_fx/waco/wc_out.jpg
+	{
+		map textures/coop_fx/waco/wc_out.jpg
+		rgbGen lightingSpherical
+	}
+}

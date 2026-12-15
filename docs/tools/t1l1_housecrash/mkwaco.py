@@ -12,11 +12,11 @@ import sys, os, numpy as np
 sys.path.insert(0, r"H:\hzm_work\t1l1crash"); sys.path.insert(0, "H:/hzm_work/sh_drop/root/docs/proposals/c96_model_2026-10-18/tools")
 import rast, skx
 W = r"H:\hzm_work\wt_t1l1crash"
-SH = {'interior': 'Sc_V_CG4Alit', 'glider_body_M': 'Sc_V_CG4Aout', 'glider_gauges': 'Sc_V_CG4Agauge', 'glider_body_glass': 'Sc_V_CG4Aglass'}
+SH = {'interior': 'Sc_V_CG4Alit', 'glider_body_M': 'coop_wc_out', 'glider_gauges': 'Sc_V_CG4Agauge', 'glider_body_glass': 'Sc_V_CG4Aglass'}
 def shader_of(s):
     for k, v in SH.items():
         if s.startswith(k): return v
-    return 'Sc_V_CG4Aout'
+    return 'coop_wc_out'
 o, _, _ = rast.posed('models/vehicles/cg4aglider/cg4aglider.skd', 'models/vehicles/cg4aglider/cg4aglider.skc', 0.52)
 rng = np.random.default_rng(1944)
 
