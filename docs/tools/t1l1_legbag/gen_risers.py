@@ -91,7 +91,9 @@ for sx in (1, -1):
     conf = 19.0 * sx            # the stock lines meet at x +-19, y 0, z 73.5
     fist = (18.5 if sx > 0 else -22.0)
     for fy in (2.2, -2.2):      # front and rear riser of each side
-        tris += strap([(conf, fy, 73.5), (fist, 16.0 + fy * 0.6, 31.0), (13.0 * sx, -3.0 + fy, -36.0)], sx)
+        # [bund7 QA] the fist-to-shoulder stretch ran down across the forward-down view 20-40 u from the eye as flat bands;
+        # the risers now end in the fists (the hands cover the ends), as a jumper looking down sees them: above, not across
+        tris += strap([(conf, fy, 73.5), (fist, 16.0 + fy * 0.6, 31.0)], sx)
 
 # [bund5] the slabs were not the straps but the canopy's own suspension lines: each is a flat quad a few units wide
 # that ends at the confluence just over his eye, so its last stretch fills the lens. The own canopy is rebuilt from the
