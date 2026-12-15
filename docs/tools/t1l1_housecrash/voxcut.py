@@ -20,13 +20,24 @@ def far(d):
     w=w+.34*fftconvolve(w,yard)[:len(w)]; a=int(.004*SR); w[:a]*=np.linspace(0,1,a); b=int(.35*SR); w[-b:]*=np.linspace(1,0,b)**2; return w/np.abs(w).max()*.80
 V={}
 for i,k in enumerate('abcd'):
-    a,b=int(C[i]*SR),int(C[i+1]*SR); d=x[a:b].copy(); f=int(.012*SR); d[:f]*=np.linspace(0,1,f); g=int(.03*SR); d[-g:]*=np.linspace(1,0,g); d/=np.abs(d).max()*1.05; wr('vox/dry/french_%s.wav'%k,d); V[k]=far(d); wr(OUT+'\\french_%s.wav'%k,resample_poly(V[k],1,2),SR//2); print(k,round(len(d)/SR,2),'s dry',round(len(V[k])/SR,2),'s baked, rms dB',round(20*np.log10(np.sqrt((V[k]**2).mean())),1))
+    a,b=int(C[i]*SR),int(C[i+1]*SR); d=x[a:b].copy(); f=int(.012*SR); d[:f]*=np.linspace(0,1,f); g=int(.03*SR); d[-g:]*=np.linspace(1,0,g); d/=np.abs(d).max()*1.05; wr('vox/dry/french_%s.wav'%k,d); V[k]=V['french_'+k]=far(d); wr(OUT+'\\french_%s.wav'%k,resample_poly(V[k],1,2),SR//2); print(k,round(len(d)/SR,2),'s dry',round(len(V[k])/SR,2),'s baked, rms dB',round(20*np.log10(np.sqrt((V[k]**2).mean())),1))
+def take(src,t0,t1,name,fi=.02,fo=.06):
+    y=ff(src)[int(t0*SR):int(t1*SR)].copy(); y[:int(fi*SR)]*=np.linspace(0,1,int(fi*SR)); y[-int(fo*SR):]*=np.linspace(1,0,int(fo*SR)); y/=np.abs(y).max()*1.05
+    wr('vox/dry/%s.wav'%name,y); V[name]=far(y); wr(OUT+'\\%s.wav'%name,resample_poly(V[name],1,2),SR//2); print(name,round(len(y)/SR,2),'s')
+W='dl/fs_439518_hq.mp3'
+for k,(a_,b_) in zip('abcd',((17.44,19.65),(24.84,26.57),(29.53,31.28),(39.08,40.76))): take(W,a_-.03,b_+.05,'woman_'+k)
+B1=ff('dl/fs_631487_hq.mp3'); n=int(.05*SR); e=np.convolve(B1**2,np.ones(int(2.6*SR)),'valid'); s0=int(np.argmax(e[:int(26*SR)])); 
+q=np.sqrt(np.convolve(B1**2,np.ones(n)/n,'same')); lo=s0+int(np.argmin(q[s0:s0+int(.4*SR)])); hi=lo+int(2.4*SR)+int(np.argmin(q[lo+int(2.4*SR):lo+int(2.9*SR)]))
+take('dl/fs_631487_hq.mp3',lo/SR,hi/SR,'baby_a'); take('dl/fs_442655_hq.mp3',12.30,14.66,'baby_b')
+for k in 'abcd': V[k]=V.get('french_'+k,V[k])
 # preview: 30 s of the real time table (16..46 s after the hit) from the windmill, 4500 units off
 import paks,pickle
 open('vox/fire.wav','wb').write(paks.read('sound/amb/amb_fireloop_01.wav')); f=ff('vox/fire.wav'); L=30*SR; f=np.resize(f,L*2); r=np.interp(np.arange(L)*.62,np.arange(len(f)),f); fire=.5*lp(f[:L],3200)+1.0*lp(r,900); fire=fire/np.sqrt((fire**2).mean())*10**(-27/20); ramp=np.linspace(.6,1.2,L); mix=fire*ramp
 from voxtab import TAB
-for tt,w in TAB:
-    if w.startswith('french') and 16<=tt<45.5:
-        p=1+rng.uniform(-.03,.03); v=V[w[-1]]; v=np.interp(np.arange(int(len(v)/p))*p,np.arange(len(v)),v)*10**(-11/20)*rng.uniform(.85,1.1); k=int((tt-16)*SR); v=v[:L-k]; mix[k:k+len(v)]+=v
-mix/=max(1,np.abs(mix).max()*1.1); st=np.stack([mix,mix],1); wr('vox/preview_windmill_30s.wav',mix)
-subprocess.run(['ffmpeg','-v','error','-y','-i','vox/preview_windmill_30s.wav','-b:a','160k','vox/preview_windmill_30s.mp3'],check=True)
+for where,vg,fg in (('windmill',-11,-27),('road',-5,-20)):
+    m=fire/10**(-27/20)*10**(fg/20)*ramp
+    for tt,w in TAB:
+        if 16<=tt<45.5 and w in V:
+            p=1+rng.uniform(-.03,.03); v=V[w]; v=np.interp(np.arange(int(len(v)/p))*p,np.arange(len(v)),v)*10**(vg/20)*rng.uniform(.85,1.1); k=int((tt-16)*SR); v=v[:L-k]; m[k:k+len(v)]+=v
+    m/=max(1,np.abs(m).max()*1.1); wr('vox/preview_%s_30s.wav'%where,m)
+    subprocess.run(['ffmpeg','-v','error','-y','-i','vox/preview_%s_30s.wav'%where,'-b:a','160k','vox/preview_%s_30s.mp3'%where],check=True)

@@ -105,8 +105,10 @@ def skd(path,skc=None):
     return ver,S,bones
 def skcpose(path,frame=0):
     b=paks.read(path)
-    if b[4]!=13: return {}
-    _,ver,fl,end,ft=struct.unpack_from('<4s3if',b,0); nc,oc,nf=struct.unpack_from('<3i',b,36); ov,=struct.unpack_from('<i',b,48+48*frame+44)
+    if b[4] not in (13,14): return {}
+    _,ver,fl,end,ft=struct.unpack_from('<4s3if',b,0); nc,oc,nf=struct.unpack_from('<3i',b,36)
+    if b[4]==13: ov,=struct.unpack_from('<i',b,48+48*frame+44)
+    else: ov=48+48*nf+16*nc*frame   # v14: channels packed after the frames (skeletor ConvertSkelFileToGame)
     return {b[oc+32*i:oc+32*i+32].split(b'\0')[0].decode():struct.unpack_from('<4f',b,ov+16*i) for i in range(nc)}
 def qmat(q):
     x,y,z,w=q; return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],[2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],[2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]])
