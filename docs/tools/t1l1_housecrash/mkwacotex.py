@@ -1,4 +1,5 @@
-"""t1l1 Waco: the invasion stripes on the stock CG-4A skin are a dim lilac, nearly invisible in the dark; the photos
+"""SUPERSEDED 2026-12-15: mkwaco.py now paints the Waco (wc_out, wc_wing, wc_band); kept for history only.
+t1l1 Waco: the invasion stripes on the stock CG-4A skin are a dim lilac, nearly invisible in the dark; the photos
 (NARA / NWWII GPA gallery, REFERENCES.md) show bold white bands. This copies the mod's own Sc_V_CG4Aout and turns the
 stripe pixels white, for the coop_gl_waco_* models only (shader coop_wc_out). Run: python mkwacotex.py <maintt dir> <out jpg>"""
 import sys, zipfile, io, numpy as np
