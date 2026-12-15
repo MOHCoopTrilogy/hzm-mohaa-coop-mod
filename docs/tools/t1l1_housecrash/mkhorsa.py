@@ -687,7 +687,12 @@ for sh in list(d):
     out = []
     for P, N, UV, T in d[sh]:
         Q = crush(P)
-        if sh == 'coop_hs_glass': T = T[r.random(len(T)) < 0.08]
+        if sh == 'coop_hs_glass':
+            # only the canopy loses its panes (8 % kept); the hull paint below the sill (same texture) stays whole
+            ss = UV[:, 0] * 2.6; tt = UV[:, 1] * 2 * np.pi; cc = np.cos(tt)
+            zv = cc * rad(ss) + 0.24 * np.exp(-((ss - 1.25) / 0.8) ** 2) * np.clip(cc, 0, 1) ** 2 + zc(ss)
+            canopy = zv[T].mean(1) > 0.42
+            T = T[~canopy | (r.random(len(T)) < 0.08)]
         out.append((Q, N, UV, T))
     d[sh] = out
 # the glazing frame, bent with the nose: hoops round it and bars along it, some broken out
