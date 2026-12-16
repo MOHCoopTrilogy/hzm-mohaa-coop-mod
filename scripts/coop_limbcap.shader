@@ -36,3 +36,150 @@ coop_limbbloodpool
 		rgbGen vertex
 	}
 }
+
+// [dismember-64] floor versions of the wall-blood splatter: alpha blend, hue from the decal colour (the multiply wall
+// stains printed black on snow and white gravel). Used by G_CoopBloodMark when the surface faces up.
+coop_floorblood_mist1
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_mist1.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_mist2
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_mist2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_mist3
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_mist3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_mist4
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_mist4.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_streak1
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_streak1.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_streak2
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_streak2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_streak3
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_streak3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_streak4
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_streak4.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_splash1
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_splash1.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_splash2
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_splash2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_splash3
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_splash3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_splash4
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_splash4.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_drip1
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_drip1.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_drip2
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_drip2.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_drip3
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_drip3.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
+coop_floorblood_drip4
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_floorblood_drip4.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
