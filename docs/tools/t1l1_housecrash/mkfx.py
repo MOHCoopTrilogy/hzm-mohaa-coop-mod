@@ -40,7 +40,7 @@ tik("wallblow","the corner of the house bursts",[dust(16,1.5,5.5,330,(20,300)),d
 tik("dust","masonry lands: a low roll of dust",[dust(9,1.2,5.0,230,(10,90)),stones(5,260,(80,300),1.0,2.4)],False)
 tik("dirtburst","the belly hits the field",[dust(14,1.2,3.6,380,(160,620),"0.15 0.125 0.10",.9,60),["","model bh_dirt_piece.spr","count 70","color 0.2 0.17 0.14","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
 # ---- sounds
-A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 15000"),("coop_hc_dive","sound/vehicle/coop_c47_dive.wav","2.2 0.0 1.0 0.0 3000 16000"),
+A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 15000"),("coop_hc_roar","sound/vehicle/c47_loop.wav","1.8 0.0 1.12 0.0 3000 18000"),("coop_hc_dive","sound/vehicle/coop_c47_dive.wav","2.2 0.0 1.0 0.0 3000 16000"),
 ("coop_hc_tree","sound/mechanics/tree_explode1.wav","2.2 0.0 0.85 0.0 1800 9000"),("coop_hc_tear","sound/vehicle/truck_crash_start2.wav","2.4 0.0 0.72 0.0 2200 12000"),
 ("coop_hc_belly","sound/weapons/explo/explo_stonelarge2.wav","2.6 0.0 0.70 0.0 2600 14000"),("coop_hc_groan1","sound/characters/fs_metalcreak_01.wav","3.0 0.0 0.34 0.0 2000 9000"),
 ("coop_hc_groan2","sound/characters/fs_metalcreak_03.wav","3.0 0.0 0.30 0.0 2000 9000"),("coop_hc_wall","sound/weapons/explo/explo_stonelarge1.wav","3.0 0.0 0.82 0.0 2800 15000"),
