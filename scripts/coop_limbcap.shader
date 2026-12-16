@@ -22,3 +22,17 @@ coop_limbblood
 		rgbGen vertex
 	}
 }
+
+// [dismember-62] the dismember blood pools (stump grow-rings, blast pools). coop_bloodpool is rgbGen identity, so
+// its baked #150200 near-black ignored the decal colour; this one takes the hue from the decal (rgbGen vertex) and
+// alpha-blends, so overlapping rings stay one dark wet red instead of multiplying to black. "bloodpool" in the
+// name keeps it persistent in cgame (cg_ents.c).
+coop_limbbloodpool
+{
+	polygonOffset
+	{
+		map textures/coop_gore/coop_limbpool.tga
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen vertex
+	}
+}
