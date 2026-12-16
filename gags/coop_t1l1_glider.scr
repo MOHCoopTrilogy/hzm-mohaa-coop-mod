@@ -34,8 +34,22 @@ rendezvous:
 	waitthread global/objectives.scr::add_objectives 3 2 level.coop_hsText local.pt
 	waitthread global/objectives.scr::current_objectives 3
 	println ("HS objective 3 t " + level.time)
-	// the glider: comes over a few seconds after the objective shows (the players are still round the barn)
-	wait 5
+	// [user 2026-12-15 "each must play when players are near and can see it, never missed"] the glider comes when a player
+	// is near the field and looks up to where it comes out of the dark (its first point, high over the middle field), or
+	// 8 s after the first one comes near, looking or not. Nobody near: it waits (the objective leads them there)
+	local.t1 = NIL
+	while(1){
+		if((waitthread hsnear) == 1){
+			if(local.t1 == NIL){
+				local.t1 = level.time
+				println ("HS player near t " + level.time)
+			}
+			if((waitthread hsseen) == 1){ break }
+			if(level.time - local.t1 >= 8){ break }
+		}
+		wait 0.25
+	}
+	println ("HS go: seen " + (waitthread hsseen) + " t " + level.time)
 	thread crash
 	local.t0 = level.time
 	while(level.coop_hsState < 3 && level.time - local.t0 < 40){ wait 0.25 }
@@ -49,6 +63,7 @@ rendezvous:
 end
 
 preload:
+	if(level.hsQN == NIL){ waitthread gags/coop_t1l1_glider_approach.scr::main }
 	cache models/static/coop_hs_fly.tik
 	cache models/static/coop_hs_nosei.tik
 	cache models/static/coop_hs_nose.tik
@@ -84,6 +99,86 @@ end
 //-------------------------------------------------------------------
 // helpers
 //-------------------------------------------------------------------
+// 1 = a living player within 4500 u of the barn and the field south of it
+hsnear:
+	for(local.i = 1; local.i <= $player.size; local.i++){
+		local.p = $player[local.i]
+		if(local.p == NULL || !(isalive local.p) || local.p.dmteam == "spectator"){ continue }
+		if((vector_length (local.p.origin - ( -3300 4300 -6950 ))) < 4500){ end 1 }
+	}
+end 0
+
+// 1 = such a player who looks toward the glider's first point (within 60 deg, sideways)
+hsseen:
+	for(local.i = 1; local.i <= $player.size; local.i++){
+		local.p = $player[local.i]
+		if(local.p == NULL || !(isalive local.p) || local.p.dmteam == "spectator"){ continue }
+		if((vector_length (local.p.origin - ( -3300 4300 -6950 ))) > 4500){ continue }
+		local.d = level.hsQ[0] - local.p.origin
+		local.d[2] = 0
+		local.d = vector_normalize local.d
+		if((vector_dot local.d (angles_toforward ( 0 local.p.viewangles[1] 0 ))) > 0.5){ end 1 }
+	}
+end 0
+
+// the approach out of the sky (gags/coop_t1l1_glider_approach.scr, from mkglapproach.py), played on local.e: local.k 1 the
+// Horsa, 2 the Waco. Silent: the rush of the air (its own loopsound), a whistle that follows it, and the airframe creaking
+fly local.e local.k:
+	if(local.k == 1){ local.n = level.hsQN }
+	else{ local.n = level.wcQN }
+	local.w = spawn script_origin
+	local.w.origin = local.e.origin
+	local.w thread follow local.e coop_gl_whistle
+	local.t0 = level.time
+	local.end = local.n * 0.05
+	local.t = 0
+	local.cr = level.time + 1.2
+	while(local.t < local.end && local.e != NULL){
+		waitframe
+		local.t = level.time - local.t0
+		if(local.t > local.end){ local.t = local.end }
+		local.f = local.t / 0.05
+		local.i = int local.f
+		local.u = local.f - local.i
+		if(local.i >= local.n){
+			local.i = local.n - 1
+			local.u = 1
+		}
+		local.j = local.i + 1
+		if(local.k == 1){
+			local.p = level.hsQ[local.i] + (level.hsQ[local.j] - level.hsQ[local.i]) * local.u
+			local.a = level.hsQA[local.i] + (level.hsQA[local.j] - level.hsQA[local.i]) * local.u
+		}
+		else{
+			local.p = level.wcQ[local.i] + (level.wcQ[local.j] - level.wcQ[local.i]) * local.u
+			local.a = level.wcQA[local.i] + (level.wcQA[local.j] - level.wcQA[local.i]) * local.u
+		}
+		if(local.e != NULL){
+			local.e.origin = local.p
+			local.e.angles = local.a
+		}
+		if(level.time >= local.cr){
+			local.cr = level.time + 1.1 + (randomint 10) * 0.12
+			thread snd ("coop_gl_creak" + ((randomint 2) + 1)) local.p
+		}
+	}
+end
+
+// self = a sound source that rides on local.e (its loop local.s) until local.e is gone or self.stop is set
+follow local.e local.s:
+	wait 0.05
+	if(self == NULL){ end }
+	self loopsound local.s
+	while(self != NULL && local.e != NULL && self.stop != 1){
+		self.origin = local.e.origin
+		waitframe
+	}
+	if(self != NULL){
+		self stoploopsound
+		self remove
+	}
+end
+
 put local.m local.o local.a:
 	local.e = spawn script_model model local.m
 	if(local.e == NULL || local.e == NIL){ println ("HS no " + local.m) end NULL }
@@ -148,7 +243,8 @@ end
 // ONE thread moves the glider along an analytic path that ends on the same rest pose as before (the men, the meet point
 // and the objective hang on it); every piece that breaks away leaves with the velocity and spin it had at that moment
 // (fling: gravity, a bounce, ground friction, its spin dying on the ground) and nothing separates once it is at rest.
-//   A  glide   y 11000 .. 4150 at 1500 u/s, from 1500 u up to 200 u over the field (the intact model)
+//   A  glide   [2026-12-15] fly: 8.3 s out of the sky (an orbit, north, a left turn past the barn), then the old glide
+//              y 5500 .. 4150 at 1500 u/s down to 200 u over the field (the intact model)
 //   B  air     y 4150: the left wing goes into the tree line and tears off, cartwheeling away with the glider's speed;
 //              the glider yaws left and drops the left side at once, slowing, and comes down in 0.42 s
 //   C  slide   touchdown: a hard bounce, the gear collapses (the legs fly), dirt and turf from the belly; it ploughs on
@@ -164,7 +260,7 @@ crash:
 	local.yS = 4150
 	local.yR = 2440
 	local.gS = waitthread gz local.x0 local.yS
-	local.e = waitthread put models/static/coop_hs_fly.tik ( local.x0 local.yA (local.gS + 1500) ) ( 0 270 0 )
+	local.e = waitthread put models/static/coop_hs_fly.tik level.hsQ[0] level.hsQA[0]
 	if(local.e == NULL){
 		level.coop_hsState = 3
 		end
@@ -173,8 +269,12 @@ crash:
 	level.coop_hsTrack = local.e
 	level.coop_hsState = 2
 	local.ta = (local.yA - local.yS) / 1500.0
-	local.t0 = level.time
 	println ("HS glider in t " + level.time)
+	// [user 2026-12-15 "a real approach in sight from the sky, ~8-10 s"] out of the dark high over the middle field: one
+	// descending orbit, north, a left turn past the barn (8.3 s), then the old final glide from y 5500 (0.9 s)
+	waitthread fly local.e 1
+	println ("HS final t " + level.time)
+	local.t0 = level.time - (local.yA - 5500) / 1500.0
 	// A
 	while(1){
 		local.t = level.time - local.t0
@@ -207,6 +307,8 @@ crash:
 	thread fx models/fx/coop_hc_dust.tik local.tp 8
 	thread snd coop_wc_tree local.tp
 	thread snd coop_wc_crunch local.tp
+	thread snd coop_house_timber local.tp
+	thread snd coop_hc_splinter local.tp
 	// the wing hit the trees: it keeps 40 % of the speed, kicked up and out into the field (model -y = right, away from the
 	// trees), and cartwheels
 	local.fw = angles_toforward local.A
@@ -249,6 +351,7 @@ crash:
 	thread fx models/fx/coop_hc_dirtburst.tik ( local.x local.yT local.gT ) 6
 	thread snd coop_wc_touch ( local.x local.yT local.gT )
 	thread snd coop_wc_crunch ( local.x local.yT local.gT )
+	thread snd coop_gl_wood1 ( local.x local.yT local.gT )
 	thread near ( local.x local.yT local.gT ) 1800 0.45 0.3
 	// the slide: from 1150 u/s to nothing at the trees; a hard bounce first (0.3 s), then it ploughs
 	local.D = local.yT - local.yR
@@ -260,6 +363,7 @@ crash:
 	local.ply = 0
 	local.shedT = 0
 	local.furD = -1
+	local.slT = 0
 	local.Op = local.O
 	local.tp = level.time
 	while(1){
@@ -290,6 +394,10 @@ crash:
 				local.furD = local.d - 200
 			}
 			if(local.pl != NULL){ local.pl.origin = ( local.bl[0] local.bl[1] local.g ) }
+			if(level.time >= local.slT && local.f < 0.85){
+				local.slT = level.time + 0.45
+				thread snd coop_gl_slide ( local.bl[0] local.bl[1] local.g )
+			}
 			// the furrow grows under it, one length at a time, under the body and the dirt it throws up
 			if(local.d - local.furD >= 150){
 				local.furD = local.d
@@ -310,6 +418,7 @@ crash:
 			local.pp = waitthread piece ("ply" + local.ply) local.O local.A
 			local.sd = 1
 			if(local.ply == 2 || local.ply == 3){ local.sd = -1 }
+			thread snd ("coop_gl_wood" + ((randomint 3) + 1)) local.O
 			if(local.pp != NULL){ local.pp thread fling (local.vel * 0.45 + local.rt * (130 * local.sd) + ( 0 0 200 )) ( ((randomint 500) - 250) ((randomint 300) - 150) ((randomint 600) - 300) ) 6 1400 0.25 1 }
 		}
 		// the fuselage parts at the rear transport joint: the tail slews off on its own path and digs in harder
@@ -320,6 +429,7 @@ crash:
 			thread fx models/fx/coop_hc_dust.tik local.jt 8
 			thread snd coop_wc_crunch local.jt
 			thread snd coop_wc_creak local.jt
+			thread snd coop_hc_splinter local.jt
 			if(local.tl != NULL){ local.tl thread fling (local.vel + local.rt * 120 + ( 0 0 40 )) ( 4 -40 9 ) 50 520 0.15 0 }
 			local.tl = NULL
 		}
@@ -330,6 +440,7 @@ crash:
 			thread fx models/fx/coop_hc_leaves.tik local.tp2 8
 			thread fxa models/fx/coop_hs_splinter.tik local.tp2 local.A 9
 			thread snd coop_wc_tree local.tp2
+			thread snd coop_house_timber local.tp2
 			if(local.wr != NULL){ local.wr thread fling (local.vel * 0.45 + local.rt * 70 + ( 0 0 60 )) ( 10 -70 35 ) 14 800 0.3 1 }
 			local.wr = NULL
 		}
@@ -353,6 +464,8 @@ crash:
 	thread fx models/fx/coop_hc_leaves.tik ( local.np + ( 0 0 160 ) ) 8
 	thread snd coop_wc_crunch local.np
 	thread snd coop_wc_glass local.np
+	thread snd coop_hc_wood local.np
+	thread snd coop_gl_wood2 local.np
 	thread near local.np 1500 0.5 0.3
 	waitframe
 	waitframe
@@ -401,6 +514,7 @@ fling local.v local.w local.hr local.mu local.b local.flat:
 	if(local.dbg){ println ("HSF go " + self.model + " at " + self.origin + " v " + local.v + " w " + local.w + " t " + level.time) }
 	local.ts = level.time
 	local.tp = level.time
+	local.nb = 0
 	while(self != NULL){
 		waitframe
 		if(self == NULL){ end }
@@ -422,6 +536,10 @@ fling local.v local.w local.hr local.mu local.b local.flat:
 				local.vz = (0 - local.v[2]) * local.b
 				local.h = local.h * 0.65	// each hit takes a third of its speed
 				thread fx models/fx/coop_hc_dust.tik local.p 5
+				if(local.nb < 3){
+					local.nb++
+					thread snd ("coop_hc_debris" + ((randomint 6) + 1)) local.p
+				}
 			}
 			else{ local.on = 1 }
 			local.hs = vector_length local.h
@@ -493,6 +611,7 @@ men:
 		else if(local.k == 2){
 			local.a gun "sten"
 			local.a.coop_hsRole = 2
+			local.a thread torch 120
 		}
 		else if(local.k == 3){
 			local.a gun "Lee-Enfield"
@@ -524,6 +643,31 @@ men:
 	thread germans
 end
 
+// self = a wounded man: he cries out now and then for local.t s, until a player is at his side (the glider's or the Waco's)
+moan local.t:
+	local.t0 = level.time
+	wait 2
+	while(self != NULL && (isalive self) && level.time - local.t0 < local.t){
+		local.p = waitthread nearestPlayer self.origin
+		if(local.p != NULL && (vector_length (local.p.origin - self.origin)) < 250){ break }
+		self playsound ("coop_gl_moan" + ((randomint 3) + 1))
+		wait (4 + (randomint 5))
+	}
+end
+
+// self = a survivor with a torch (a dim warm light on him) for local.t s: the one light at the wreck
+torch local.t:
+	wait 1
+	if(self == NULL){ end }
+	self light 1 0.9 0.68 130
+	local.t0 = level.time
+	while(self != NULL && (isalive self) && level.time - local.t0 < local.t){
+		wait 0.3
+		if(self != NULL){ self light 1 0.9 0.68 (118 + (randomint 24)) }
+	}
+	if(self != NULL){ self light 0 0 0 0 }
+end
+
 // self = a dead pilot: killed where he sat
 deadpilot:
 	wait 0.2
@@ -551,6 +695,7 @@ climbout local.a local.b local.hurt:
 		self.leash = 48
 		self.mindist = 0
 		self.maxdist = 1
+		self thread moan 75
 	}
 	else{
 		self.leash = 350
