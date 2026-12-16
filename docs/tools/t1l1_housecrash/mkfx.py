@@ -53,7 +53,8 @@ VOX=[("coop_house_%s_%s"%(w,k),"sound/coop/housefire/%s_%s.wav"%(w,k),"0.85 0.15
 SUB=dict(french_a="Il y a un b\xe9b\xe9 !",french_b="Il y a un b\xe9b\xe9 !",french_c="Non ! Non ! Non !",french_d="Aidez-nous !")
 o=["// HZM coop [house crash 2026-12-14] t1l1: the C-47 that comes down on the farmhouse (gags/coop_t1l1_housecrash.scr). Retail and shipped-mod","// sound files only. Same rules as coop_t1l1drop.scr: every line has both always and a maps list."]
 o+=["aliascache %-16s %-62s soundparms %s %s loaded always maps \"t1l1\""%(n,f,p,"dialog" if "shout" in n else "auto") for n,f,p in A]
-for n,f,p in VOX: o.append("aliascache %-20s %-42s soundparms %s auto loaded always%s maps \"t1l1\""%(n,f,p,' subtitle "%s"'%SUB[n[11:]] if n[11:] in SUB else ''))
+# a multi-word subtitle needs alias, not aliascache: cgame's CacheAlias does not re-quote it ("Unknown parameter", hc bug log)
+for n,f,p in VOX: o.append(("alias     " if n[11:] in SUB and ' ' in SUB[n[11:]] else "aliascache")+" %-20s %-42s soundparms %s auto loaded always%s maps \"t1l1\""%(n,f,p,' subtitle "%s"'%SUB[n[11:]] if n[11:] in SUB else ''))
 open(W+r"\ubersound\coop_t1l1crash.scr","w",newline="\n",encoding="latin-1").write("\n".join(o)+"\n")
 # ---- the path
 def v(x): return "( %.1f %.1f %.1f )"%tuple(x)
@@ -67,6 +68,10 @@ for k,(n,a,b,f) in enumerate(TR,1):
         p,q=f(max(i*.05,a)); s.append("\tlevel.hcP[%d][%d] = %s"%(k,i,v(p)))
         if not n.startswith('fire') and n!='belly': s.append("\tlevel.hcA[%d][%d] = %s"%(k,i,v(q)))
 Ch=pickle.load(open('chunks.pkl','rb')); s.append("\t// pieces of the house: place, fall after the blow, speed, spin")
+# [user 2026-12-15 "make sure it's believable": nothing comes off once it is at rest] the two pieces mkchunks.py lets hang
+# on (falls at >50 = after the rest) fall with the rest of the corner, the last ones out: 0.45 s and 0.70 s after the blow
+HANGFALL={55:0.45,59:0.70}
+Ch=[(nm,c,(HANGFALL[int(d)] if d>50 else d),vv,sp,G) for (nm,c,d,vv,sp,G) in Ch]
 for i,(nm,c,d,vv,sp,G) in enumerate(Ch,1): s+=["\tlevel.hcCP[%d] = %s"%(i,v(c)),"\tlevel.hcCT[%d] = %.2f"%(i,d),"\tlevel.hcCV[%d] = %s"%(i,v(vv)),"\tlevel.hcCS[%d] = %s"%(i,v(sp))]
 s.append("\tlevel.hcCN = %d"%len(Ch))
 for i,(c,t,*_) in enumerate(pickle.load(open('furrow.pkl','rb')),1): s+=["\tlevel.hcFP[%d] = %s"%(i,v(c)),"\tlevel.hcFT[%d] = %.2f"%(i,t)]
