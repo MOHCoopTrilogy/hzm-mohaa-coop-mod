@@ -136,7 +136,9 @@ tik('winfar','flames out of a window, the small one',[fl(10,1.2,.9,1.8,"range 0 
 tik('roof','flames through the roof, as high as a storey',[fl(14,1.45,1.9,3.8,"crandom 46 crandom 74 range -6 40","crandom 14 crandom 18 range 78 90"),fl(8,1.75,2.4,4.6,"crandom 34 crandom 58 range 44 50","crandom 16 crandom 20 range 92 96",1,.46),sm(2.4,7.5,1.5,2.5,.42,"crandom 40 crandom 60 range 150 50","crandom 18 crandom 18 range 72 46",.62),em(13,"crandom 60 crandom 80 range 20 60",(110,210)),glow(7,11,"0 0 90")])
 tik('eaves','smoke pressed out under the eaves',[sm(3.4,3.8,.45,.8,.55,"range 0 10 crandom 150 range -6 8","range 12 22 crandom 12 range 18 24",.42,"0.11 0.10 0.10")])
 tik('column','the smoke over the burning house, lit from below',[sm(1.5,15,3.2,5.0,.40,"crandom 70 crandom 190 range 260 340","crandom 14 crandom 16 range 62 34",.40,"0.22 0.17 0.14","7 4 2"),sm(2.6,5.5,2.8,4.6,.35,"crandom 80 crandom 200 range 180 260","crandom 12 crandom 12 range 70 30",.55,"0.80 0.36 0.11","5 3 2"),em(16,"crandom 90 crandom 210 range -20 80",(100,230),4.6)])
-tik('light1','the light of the fire: the broken corner and the fuel round it',[["firelight 1.15 0.58 0.19 1600 0.30","offset 0 0 0"]]); tik('light2','the light of the fire: the front of the house',[["firelight 1.50 0.78 0.25 1700 0.28","offset 0 0 0"]]); tik('light3','the light of the fire: through the roof, on the trees and the smoke',[["firelight 1.45 0.74 0.22 2100 0.26","offset 0 0 0"]])
+# [main 2026-12-15] the ground in front stood as a hot orange band at T60-T120: the corner and front lights sit higher (a
+# flatter angle onto the ground, the walls keep theirs) and the front light reaches less far
+tik('light1','the light of the fire: the broken corner and the fuel round it',[["firelight 1.15 0.58 0.19 1600 0.30","offset 0 0 0"]]); tik('light2','the light of the fire: the front of the house',[["firelight 1.40 0.72 0.24 1500 0.28","offset 0 0 0"]]); tik('light3','the light of the fire: through the roof, on the trees and the smoke',[["firelight 1.45 0.74 0.22 2100 0.26","offset 0 0 0"]])
 burst=["model cfx_ember.spr","color 1 0.70 0.34","alpha 1","life 2.8 1.2","scalemin 0.05","scalemax 0.16","offset crandom 70 crandom 100 range 0 40","randvel crandom 190 crandom 220 range 150 520","accel 14 8 -120","fadein 0.04","fadedelay 1.2","fade"]
 def wr(L): return ["count %d"%L[0]]+L[1]
 tik('fall','part of the roof goes in: sparks, dust, a ball of flame',[],[wr([110,burst]),wr([12,["model "+FS[0],"color 1 0.66 0.36","alpha 0.7","life 1.3 0.4","scalemin 3.0","scalemax 6.0","scalerate 0.3","offset crandom 80 crandom 100 range 0 40","randvel crandom 60 crandom 70 range 70 220","angles 0 0 crandom 60","fadein 0.06","fadedelay 0.5","fade"]]),wr([12,["model "+PS,"color 0.15 0.125 0.11","alpha 0.7","life 5.0 1.4","scalemin 1.6","scalemax 2.8","scalerate 0.5","offset crandom 90 crandom 110 range 0 40","randvel crandom 90 crandom 100 range 40 190","angles 0 0 crandom 180","fadein 0.1","fadedelay 1.6","fade"]])])
@@ -163,7 +165,7 @@ for g in (1,2,3,4):
         p=w['c'].copy(); p[2]=w['lo'][2]+6; p+=w['N']*4; yaw=0 if w['N'][0]>.9 else 90; tt=b+i*1.6
         if w['N'][0]<=.9: add(tt,'fx','pane',w['c']+w['N']*5,yaw,4); add(tt,'snd','coop_house_pane',w['c'])
         add(tt+2.5+.8*i,'stay','win' if fi%3!=2 else 'winfar',p,yaw); fi+=1   # every window pours flame, room after room
-add(2,'sound','coop_house_crackle'); add(0.3,'light','light1',(-6040,-1830,-6470)); add(30,'light','light2',(-6120,-2380,-6380))
+add(2,'sound','coop_house_crackle'); add(0.3,'light','light1',(-6040,-1830,-6300)); add(30,'light','light2',(-6160,-2330,-6170))
 add(40,'stay','eaves',(-6150,-2600,-6250),0); add(28,'stay','eaves',(-6205,-2290,-6190),0)
 add(50,'sound','coop_house_roar'); add(88,'sound','coop_house_blaze')   # the roar grows with the fire: crackle, roar, the whole house
 # the house works in the heat: beams cracking, snaps (variants drawn at random by the alias), more as more of it burns
