@@ -7,11 +7,16 @@
 // The stump spurts on its own: the engine's artery jet on the cut bone runs on the same clock (bleed).
 // Players can finish him; a medic cannot save him; he does not fight back.
 
+// local.leg = the kind of wound: 0 arm, 1 leg, 2 hand only, 3 foot only (game.dll CoopLimbCut)
 dying local.a local.attacker local.leg local.bleed local.mod:{
 	if( local.a == NULL || local.a == NIL ){ end }
 	waitframe	// the cutting hit may also have been his death: then he is a body, and the body path owns him
 	if( local.a == NULL || local.a == NIL || !( isAlive local.a ) ){ end }
 	if( local.a.flags["coop_limbDying"] == 1 ){ end }
+	if( local.bleed < 0.5 ){	// game.dll: a direct hit / two limbs - dead on the spot, credited to the cutter
+		waitthread dying_kill local.a local.attacker local.mod
+		end
+	}
 	local.a.flags["coop_limbDying"] = 1
 	local.a.flags["coop_retreating"] = 1
 	local.a.flags["coop_smokeHold"] = 1
@@ -25,21 +30,25 @@ dying local.a local.attacker local.leg local.bleed local.mod:{
 	local.a.ignorebadplaces = 1
 	local.a holster
 	local.a forceactivate
+	local.a.no_idle = 1
+	local.a exec global/disable_ai.scr
 	local.a.deathhandler = coop_mod/wounded.scr::coop_crawlDeathDone
 	local.a thread dying_pin local.a.origin	// no root motion: the transitions must not slide him across the ground
-	if( getcvar "coop_goreDebug" == "1" ){ println ( "^~^~^ LIMBDYING start ent " + local.a.entnum + " leg " + local.leg + " bleed " + local.bleed ) }
+	if( getcvar "coop_goreDebug" == "1" ){ println ( "^~^~^ LIMBDYING start ent " + local.a.entnum + " kind " + local.leg + " bleed " + local.bleed ) }
 	local.a thread dying_screams local.bleed
 	local.end = level.time + local.bleed
 
-	// down: a lost leg drops him at once; a lost arm keeps him on his knees a while, clutching it
+	// down: a lost leg or foot (kind 1 / 3) drops him at once; a lost arm (0) keeps him on his knees a while, clutching
+	// it; a lost hand (2) keeps him kneeling much longer, gripping the wrist, before the slow bleed puts him down
 	local.a.blendtime = 0.2
-	if( local.leg == 1 ){
+	if( local.leg == 1 || local.leg == 3 ){
 		waitthread dying_play local.a unarmed_pain_standtoknees
 		waitthread dying_play local.a unarmed_pain_kneestofloor
 	}
 	else{
 		waitthread dying_play local.a unarmed_pain_standtoknees
 		local.k = 2 + randomint 2
+		if( local.leg == 2 ){ local.k = 5 + randomint 3 }
 		for( local.i = 0; local.i < local.k && level.time < local.end - 3; local.i++ ){
 			waitthread dying_hold local.a unarmed_pain_kneesidle ( 1.2 + randomfloat 1.0 )
 		}
@@ -56,6 +65,12 @@ dying local.a local.attacker local.leg local.bleed local.mod:{
 	if( local.a == NULL || !( isAlive local.a ) ){ end }
 	waitthread dying_play local.a unarmed_pain_floortodeath
 	if( local.a == NULL || !( isAlive local.a ) ){ end }
+	waitthread dying_kill local.a local.attacker local.mod
+}end
+
+// DEATH through the real path
+dying_kill local.a local.attacker local.mod:{
+	if( local.a == NULL || !( isAlive local.a ) ){ end }
 	// DEATH through the real path; kill credit to the cutter (addKillToPlayer reads self.fact)
 	if( local.attacker == NIL || local.attacker == NULL ){ local.attacker = $world }
 	if( local.a.fact == NIL ){ local.a.fact = local CreateListener }
@@ -66,17 +81,19 @@ dying local.a local.attacker local.leg local.bleed local.mod:{
 	local.a damage local.attacker 150000 local.attacker local.a.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 local.mod local.loc
 }end
 
-// a transition anim, played to its end
+// a transition anim, played to its end. anim_scripted is the recipe that owns a live actor's body (cabinet.scr,
+// burning.scr): setmotionanim outside a pain handler is overwritten by his own think the next frame (he stood on the
+// stump for two seconds in the first C1 clip). no_idle keeps the last frame instead of dropping back to idle.
 dying_play local.a local.anim:{
 	if( local.a == NULL || !( isAlive local.a ) ){ end }
-	local.a setmotionanim local.anim
-	local.a waittill flaggedanimdone
+	local.a anim_scripted local.anim
+	local.a waittill animdone
 }end
 
-// a looping pose (kneesidle, flooridle): held for a while - a loop never posts its end
+// a looping pose (kneesidle, flooridle): held for a while
 dying_hold local.a local.anim local.t:{
 	if( local.a == NULL || !( isAlive local.a ) ){ end }
-	local.a setmotionanim local.anim
+	local.a anim_scripted local.anim
 	wait local.t
 }end
 
@@ -103,6 +120,8 @@ dying_screams local.bleed:{
 //   coop_limbDo "hit m l d" one hit from player 1: means of death m, hit location l, damage d
 //   coop_limbDo "kill"      kill the nearest one with a rifle round to the chest (a corpse to shoot at)
 //   coop_limbDo "aim <bone>" point player 1's view at that bone of the nearest living-or-dead soldier
+//   coop_limbDo "give weapons/x.tik" into player 1's hands
+//   coop_limbDo "view d"   step player 1 back to d units from the target, looking at his pelvis
 //   coop_limbDo "nade"      a grenade-sized blast at the nearest soldier's feet (effect + radiusdamage)
 //-------------------------------------------------------------------------------------------------------------------
 init:{
@@ -122,6 +141,50 @@ dev_poll:{
 		local.p = $player[1]
 		local.w = waitthread dev_word local.c 0
 		local.arg = waitthread dev_word local.c 1
+		if( local.w == "clear" ){	// remove every dev soldier, dead or alive
+			waitthread dev_clear
+			println "^~^~^ LIMBDEV clear"
+			continue
+		}
+		if( local.w == "give" ){	// give <weapons/x.tik>: into player 1's hands
+			local.p item local.arg
+			local.p use local.arg
+			local.p ammo mg 400
+			local.p ammo smg 400
+			local.p ammo shotgun 60
+			println ( "^~^~^ LIMBDEV give " + local.arg )
+			continue
+		}
+		if( local.w == "home" ){	// home <lane>: back to the first-recorded spot, <lane> x 220u ahead
+			if( level.coop_limbDevHome == NIL ){
+				level.coop_limbDevHome = local.p.origin
+				level.coop_limbDevYaw = local.p.viewangles[1]
+			}
+			local.k = 0
+			if( local.arg != "" ){ local.k = int local.arg }
+			local.r = angles_toforward ( 0 level.coop_limbDevYaw 0 )	// lanes run out into the open ahead
+			local.p.origin = level.coop_limbDevHome + ( vector_scale local.r ( local.k * 220 ) )
+			local.p.viewangles = ( 0 level.coop_limbDevYaw 0 )
+			println ( "^~^~^ LIMBDEV home " + local.k )
+			continue
+		}
+		if( local.w == "viewgib" ){	// viewgib <dist>: look at the newest flying limb (C2) from <dist>
+			if( $coop_limbgib == NULL ){ println "^~^~^ LIMBDEV no gib"; continue }
+			local.g = $coop_limbgib[$coop_limbgib.size]
+			local.dd = 70
+			if( local.arg != "" ){ local.dd = float local.arg }
+			local.o = local.g.pivot	// game.dll: the piece's own position (its origin is the bind-pose model origin)
+			local.v = local.p.origin - local.o
+			local.v = vector_normalize ( local.v[0] local.v[1] 0 )
+			local.p.origin = local.o + ( vector_scale local.v local.dd ) + ( 0 0 8 )
+			local.p.origin = ( local.p.origin[0] local.p.origin[1] ( local.o[2] + 4 ) )
+			waitframe
+			local.eye = waitthread dev_eye local.p
+			local.ang = vector_toangles ( local.o - local.eye )
+			local.p.viewangles = ( local.ang[0] local.ang[1] 0 )
+			println ( "^~^~^ LIMBDEV viewgib " + local.g.entnum + " of " + $coop_limbgib.size )
+			continue
+		}
 		if( local.w == "spawn" ){
 			local.fwd = angles_toforward ( 0 local.p.viewangles[1] 0 )
 			local.a = spawn models/human/german_wehrmact_soldier.tik
@@ -132,6 +195,13 @@ dev_poll:{
 			local.a.health = 400
 			local.a.targetname = "limbdev"
 			local.a.enableEnemy = 0
+			local.a.fixedleash = 1	// a test target stays where he was put (pain / grenade flight would walk him off)
+			local.a.leash = 0
+			local.a thread dying_pin local.a.origin
+			level.coop_limbDevLast = local.a
+			if( level.coop_limbDevAll == NIL ){ level.coop_limbDevAll = 0 }
+			level.coop_limbDevAll++
+			level.coop_limbDevList[level.coop_limbDevAll] = local.a
 			println ( "^~^~^ LIMBDEV spawned " + local.a.entnum )
 			continue
 		}
@@ -140,26 +210,71 @@ dev_poll:{
 		if( local.w == "aim" ){
 			local.bone = waitthread dev_rest local.c 4	// the bone name may hold spaces
 			local.pos = local.t gettagposition local.bone
-			local.eye = local.p.origin + ( 0 0 82 )
+			local.eye = waitthread dev_eye local.p
 			local.d = local.pos - local.eye
 			local.ang = vector_toangles local.d
 			local.p.viewangles = ( local.ang[0] local.ang[1] 0 )
 			println ( "^~^~^ LIMBDEV aim " + local.bone + " ent " + local.t.entnum )
 		}
+		else if( local.w == "view" ){	// view <dist>: step player 1 back to <dist> from the target, looking at his pelvis
+			local.dd = 150
+			if( local.arg != "" ){ local.dd = float local.arg }
+			local.v = local.p.origin - local.t.origin
+			local.v = ( local.v[0] local.v[1] 0 )
+			local.v = vector_normalize local.v
+			local.p.origin = local.t.origin + ( vector_scale local.v local.dd ) + ( 0 0 8 )
+			local.pos = local.t gettagposition "Bip01 Pelvis"
+			waitframe
+			local.pos = local.t gettagposition "Bip01 Pelvis"
+			local.eye = waitthread dev_eye local.p
+			local.ang = vector_toangles ( local.pos - local.eye )
+			local.p.viewangles = ( local.ang[0] local.ang[1] 0 )
+			println ( "^~^~^ LIMBDEV view " + local.dd + " ent " + local.t.entnum )
+		}
+		else if( local.w == "fire" ){	// fire <projectile tik> <body|near|sky>: ONE real projectile (script_aimedstrafinggunfire)
+			local.mode = waitthread dev_word local.c 2
+			local.aim = spawn script_origin
+			local.fwd = angles_toforward ( 0 local.p.viewangles[1] 0 )
+			if( local.mode == "body" ){
+				local.aim.origin = local.t gettagposition "Bip01 Spine1"
+				local.from = local.p.origin + ( 0 0 70 ) + ( vector_scale local.fwd 40 )
+			}
+			else if( local.mode == "sky" ){	// artillery / mortar: down out of the sky, 48u from his feet
+				local.aim.origin = local.t.origin + ( vector_scale local.fwd 48 )
+				local.from = local.aim.origin + ( 60 0 700 )
+			}
+			else{	// near: a ground strike 56u short of him, from the player's side
+				local.aim.origin = local.t.origin - ( vector_scale local.fwd 56 )
+				local.from = local.p.origin + ( 0 0 70 ) + ( vector_scale local.fwd 40 )
+			}
+			local.g = spawn script_aimedstrafinggunfire
+			local.g.origin = local.from
+			local.g projectile local.arg
+			local.g aimtarget local.aim
+			local.g bulletspread 0 0
+			local.g firedelay 5
+			local.g on
+			wait 0.3
+			local.g off
+			local.g remove
+			local.aim thread dev_removeLater 6
+			println ( "^~^~^ LIMBDEV fire " + local.arg + " " + local.mode + " ent " + local.t.entnum )
+		}
 		else if( local.w == "hit" ){	// hit <mod> <location> <damage>: one hit from player 1 (functional test, no gun)
 			local.mod = int local.arg
 			local.loc = int ( waitthread dev_word local.c 2 )
 			local.dmg = float ( waitthread dev_word local.c 3 )
-			local.t damage local.p local.dmg local.p local.t.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 local.mod local.loc
+			local.hp = local.t gettagposition "Bip01 Spine"
+			local.t damage local.p local.dmg local.p local.hp ( 0 0 0 ) ( 0 0 1 ) 0 0 local.mod local.loc
 			println ( "^~^~^ LIMBDEV hit ent " + local.t.entnum + " mod " + local.mod + " loc " + local.loc + " dmg " + local.dmg )
 		}
 		else if( local.w == "kill" ){
-			local.t damage local.p 150000 local.p local.t.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 18 3
+			local.t damage local.p 600 local.p local.t.origin ( 0 0 0 ) ( 0 0 1 ) 0 0 18 3
 			println ( "^~^~^ LIMBDEV kill ent " + local.t.entnum )
 		}
 		else if( local.w == "nade" ){
 			local.at = local.t.origin + ( 0 0 4 )
-			local.x = spawn models/fx/grenexp_base.tik
+			local.x = spawn script_model model "models/fx/grenexp_base.tik"	// a bare tik spawn is refused (bug-3476)
 			local.x.origin = local.at
 			local.x notsolid
 			local.x anim start
@@ -170,17 +285,21 @@ dev_poll:{
 	}
 }end
 
+// the soldier spawned last (the target of every command), NIL when gone
 dev_nearest local.p:{
-	local.best = NIL
-	local.bd = 99999
-	if( $limbdev == NULL || $limbdev == NIL ){ end NIL }
-	for( local.i = 1; local.i <= $limbdev.size; local.i++ ){
-		local.e = $limbdev[local.i]
-		if( local.e == NULL || local.e == NIL ){ continue }
-		local.d = vector_length( local.e.origin - local.p.origin )
-		if( local.d < local.bd ){ local.bd = local.d; local.best = local.e }
-	}
+	local.best = level.coop_limbDevLast
+	if( local.best == NIL || local.best == NULL ){ end NIL }
 }end local.best
+
+dev_clear:{
+	if( level.coop_limbDevAll == NIL ){ end }
+	for( local.i = 1; local.i <= level.coop_limbDevAll; local.i++ ){
+		local.e = level.coop_limbDevList[local.i]
+		if( local.e != NIL && local.e != NULL ){ local.e remove }
+	}
+	level.coop_limbDevAll = 0
+	level.coop_limbDevLast = NIL
+}end
 
 // word local.n (0-based) of a space-separated string
 dev_word local.s local.n:{
@@ -204,3 +323,14 @@ dev_rest local.s local.n:{
 	local.out = ""
 	for( local.i = local.n; local.i < local.s.size; local.i++ ){ local.out = local.out + local.s[local.i] }
 }end local.out
+
+dev_removeLater local.t:{
+	wait local.t
+	if( self != NULL ){ self remove }
+}end
+
+// the player's real eye (his model's "eyes bone"): a fixed +82 aimed low whenever he was not standing tall
+dev_eye local.p:{
+	local.e = local.p gettagposition "eyes bone"
+	if( local.e == NIL ){ local.e = local.p.origin + ( 0 0 82 ) }
+}end local.e
