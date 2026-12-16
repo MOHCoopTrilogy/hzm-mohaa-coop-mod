@@ -25,35 +25,49 @@ tik("plough","earth thrown up by the sliding wreck",[smoke(46,3.2,.55,.45,"0.17 
  ["spawnrate 90","model bh_dirt_piece.spr","color 0.2 0.17 0.14","alpha 1","life 1.5 0.4","scalemin 0.25","scalemax 0.9","offset crandom 70 crandom 70 range 0 10","randvel crandom 420 crandom 420 range 260 620","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"],
  ["spawnrate 70","model cfx_ember.spr","color 1 0.78 0.42","alpha 1","life 0.5 0.3","scalemin 0.04","scalemax 0.1","offset crandom 60 crandom 60 range 4 30","randvel crandom 420 crandom 420 range 60 480","accel 0 0 -900","fade"]])
 def ember(rate,box,up): return ["spawnrate %d"%rate,"model cfx_ember.spr","color 1 0.72 0.36","alpha 1","life 2.6 1.2","scalemin 0.04","scalemax 0.11","offset crandom %d crandom %d range 0 60"%(box,box),"randvel crandom 70 crandom 70 range %d %d"%up,"accel 12 6 10","fadein 0.1","fadedelay 1.2","fade"]
-tik("blaze","the wreck and the broken corner burn: tall flames, embers, light on the house and the field",[flame(26,.95,3.2,6.4,(70,70,20),(40,170)),flame(30,.60,1.8,3.6,(95,95,14),(20,90)),ember(22,90,(110,330)),smoke(5,6.0,2.6,.5,"0.10 0.092 0.085",.62,(50,50,30),(110,190)),["firelight 1.0 0.50 0.17 1500 0.35","offset 0 0 70"]])
-tik("burn","burning oil in the furrow: low flames",[flame(20,.65,1.0,2.4,(60,34,6),(10,70)),ember(5,50,(60,200)),["firelight 1.0 0.48 0.16 520 0.35","offset 0 0 24"]])
+tik("blaze","the wreck and the broken corner burn: tall flames, embers, light on the house and the field",[flame(26,.95,3.2,6.4,(70,70,20),(40,170)),flame(30,.60,1.8,3.6,(95,95,14),(20,90)),ember(22,90,(110,330)),smoke(5,6.0,2.6,.5,"0.10 0.092 0.085",.62,(50,50,30),(110,190))])
+tik("burn","burning oil in the furrow: low flames",[flame(20,.65,1.0,2.4,(60,34,6),(10,70)),ember(5,50,(60,200))])
+# [user 2026-12-15 "the explosions should do the illumination, same with the fires"] one flickering light per cluster of fires,
+# not one per fire: the engine draws 32 dlights a frame and the drop zone's crashes use 8 of them
+tik("glow","the light of the burning fuselage and the furrow behind it (one light for the whole cluster)",[["firelight 1.0 0.50 0.17 1050 0.28","offset 0 0 60"]])
 tik("leaves","a treetop cut by the wing",[["","model bh_foliage_leaf.tik" if 0 else "model models/fx/bh_foliage_leaf.tik","count 34","life 2.6 0.8","scalemin 1.2","scalemax 2.6","offset crandom 110 crandom 110 crandom 110","randvel crandom 300 crandom 300 range -40 360","accel 0 0 -330","angles crandom 180 crandom 180 crandom 180","avelocity crandom 400 crandom 400 crandom 400"],
  ["","model models/fx/bh_wood_piece.tik","count 18","life 1.8 0.5","scalemin 1.6","scalemax 4.0","offset crandom 90 crandom 90 crandom 90","randvel crandom 380 crandom 380 range 0 380","accel 0 0 -800","angles crandom 180 crandom 180 crandom 180","avelocity crandom 600 crandom 600 crandom 600"],
  ["","model "+PU,"count 5","color 0.13 0.14 0.10","alpha 0.5","life 2.4 0.5","scalemin 0.6","scalemax 1.1","scalerate 0.3","offset crandom 80 crandom 80 crandom 80","randvel crandom 60 crandom 60 crandom 40","angles 0 0 crandom 180","fadein 0.05","fadedelay 0.7","fade","spritegridlighting"]],False)
 def dust(cnt,s,life,v,up,col="0.205 0.19 0.175",a=.80,off=90): return ["","model "+PU,"count %d"%cnt,"color "+col,"alpha %.2f"%a,"life %.1f %.1f"%(life,life*.35),"scalemin %.2f"%(s*.7),"scalemax %.2f"%(s*1.3),"scalerate 0.42","offset crandom %d crandom %d crandom %d"%(off,off,off*.7),"randvel crandom %d crandom %d range %d %d"%(v,v,*up),"friction 1.2","angles 0 0 crandom 180","avelocity 0 0 crandom 18","fadein 0.06","fadedelay %.1f"%(life*.35),"fade"]
 def stones(cnt,v,up,mn,mx): return ["","model models/fx/chunkcrete.tik" if 0 else "model models/fx/crates/crate-jib-chunk.tik","count %d"%cnt,"life 2.6 0.6","scalemin %.1f"%mn,"scalemax %.1f"%mx,"offset crandom 60 crandom 60 crandom 60","randvel crandom %d crandom %d range %d %d"%(v,v,*up),"accel 0 0 -900","angles crandom 180 crandom 180 crandom 180","avelocity crandom 500 crandom 500 crandom 500","collision","bouncefactor 0.3"]
 def planks(cnt,v,up,mn,mx): x=stones(cnt,v,up,mn,mx); x[1]="model models/fx/crates/crate-jib-plank.tik"; return x
-tik("wallblow","the corner of the house bursts",[dust(16,1.5,5.5,330,(20,300)),dust(7,2.4,9.0,140,(40,170),a=.6),stones(16,520,(120,700),1.2,3.2),planks(14,480,(100,720),1.4,3.4)],False)
+tik("wallblow","the corner of the house bursts",[dust(16,1.5,3.6,330,(20,300),col="0.56 0.45 0.36",a=.50),dust(7,2.4,5.0,140,(40,170),col="0.50 0.41 0.33",a=.34),stones(16,520,(120,700),1.2,3.2),planks(14,480,(100,720),1.4,3.4)],False)
 tik("dust","masonry lands: a low roll of dust",[dust(9,1.2,5.0,230,(10,90)),stones(5,260,(80,300),1.0,2.4)],False)
 tik("dirtburst","the belly hits the field",[dust(14,1.2,3.6,380,(160,620),"0.15 0.125 0.10",.9,60),["","model bh_dirt_piece.spr","count 70","color 0.2 0.17 0.14","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
 # ---- sounds
-A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 15000"),("coop_hc_dive","sound/vehicle/coop_c47_dive.wav","2.2 0.0 1.0 0.0 3000 16000"),
+A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 15000"),("coop_hc_roar","sound/vehicle/c47_loop.wav","1.8 0.0 1.12 0.0 3000 18000"),("coop_hc_dive","sound/vehicle/coop_c47_dive.wav","2.2 0.0 1.0 0.0 3000 16000"),
 ("coop_hc_tree","sound/mechanics/tree_explode1.wav","2.2 0.0 0.85 0.0 1800 9000"),("coop_hc_tear","sound/vehicle/truck_crash_start2.wav","2.4 0.0 0.72 0.0 2200 12000"),
 ("coop_hc_belly","sound/weapons/explo/explo_stonelarge2.wav","2.6 0.0 0.70 0.0 2600 14000"),("coop_hc_groan1","sound/characters/fs_metalcreak_01.wav","3.0 0.0 0.34 0.0 2000 9000"),
 ("coop_hc_groan2","sound/characters/fs_metalcreak_03.wav","3.0 0.0 0.30 0.0 2000 9000"),("coop_hc_wall","sound/weapons/explo/explo_stonelarge1.wav","3.0 0.0 0.82 0.0 2800 15000"),
-("coop_hc_wood","sound/weapons/explo/explo_woodlarge1.wav","3.0 0.0 0.78 0.0 2600 14000"),("coop_hc_wood2","sound/weapons/explo/explo_woodlarge2.wav","2.2 0.0 0.66 0.0 2000 11000"),
-("coop_hc_fuel","sound/weapons/explo/explo_gastank1.wav","3.2 0.0 0.62 0.0 3200 16000"),("coop_hc_fuel2","sound/weapons/explo/explo_metalmed3.wav","2.0 0.0 0.75 0.0 2200 12000"),
+("coop_hc_wood","sound/weapons/explo/explo_woodlarge1.wav","3.0 0.0 0.78 0.0 2600 14000"),("coop_hc_splinter","sound/weapons/explo/explo_woodlarge2.wav","2.2 0.0 0.66 0.0 2000 11000"),
+("coop_hc_fuel","sound/weapons/explo/explo_gastank1.wav","3.2 0.0 0.62 0.0 3200 16000"),("coop_hc_pop","sound/weapons/explo/explo_metalmed3.wav","2.0 0.0 0.75 0.0 2200 12000"),
 ("coop_hc_glass","sound/mechanics/obj_breakglass_03.wav","2.6 0.0 0.8 0.0 1800 7000"),("coop_hc_patter","sound/weapons/explo/explo_stonelarge2.wav","1.6 0.1 1.15 0.1 1800 8000"),
 ("coop_hc_fire","sound/amb/amb_fireloop_01.wav","1.6 0.0 0.85 0.0 900 4800"),("coop_hc_men","sound/dialogue/Generic/A/death/dfr_death_01a.wav","1.4 0.0 1.0 0.0 900 5000"),
 ("coop_hc_shout","sound/dialogue/Multiplayer/British/dfr_mpsc_BS6040tc3.mp3","1.4 0.0 1.0 0.0 500 3500")]
 A+=[("coop_house_crackle","sound/amb/amb_fireloop_01.wav","1.1 0.0 1.0 0.0 900 5200"),("coop_house_roar","sound/amb/amb_fireloop_01.wav","1.7 0.0 0.56 0.0 1500 9500"),("coop_house_pane","sound/mechanics/obj_breakglass_03.wav","1.5 0.2 0.85 0.15 1200 6500"),
-("coop_house_fall","sound/weapons/explo/explo_woodlarge1.wav","2.4 0.0 0.52 0.05 2600 14000"),("coop_house_fall2","sound/weapons/explo/explo_stonelarge2.wav","1.8 0.0 0.55 0.05 2400 12000")]
+("coop_house_fall","sound/weapons/explo/explo_woodlarge1.wav","2.4 0.0 0.52 0.05 2600 14000"),("coop_house_masonry","sound/weapons/explo/explo_stonelarge2.wav","1.8 0.0 0.55 0.05 2400 12000")]
+# [hc 2026-12-15] an alias name that another one starts with draws its sound at random from both (engine Alias_ListFindRandomRange
+# matches the prefix): coop_hc_wood played coop_hc_wood2 half the time, and so on. The second ones are renamed (splinter, pop,
+# masonry). Numbered variants (pane1-3, debris1-6, creak1-3) use that on purpose.
+# [user 2026-12-15 "realistic sound effects, use online resources"] real recordings, cut by mksfx.py (credits: CREDITS.txt)
+T="sound/coop/t1l1crash/%s.wav"
+A+=[("coop_hc_scrape",T%"scrape","1.9 0.0 1.0 0.0 1600 9000"),("coop_hc_fence1",T%"fence1","2.0 0.1 1.0 0.08 1400 8000"),("coop_hc_fence2",T%"fence2","2.0 0.1 1.0 0.08 1400 8000")]
+A+=[("coop_house_pane%d"%i,T%("pane%d"%i),"1.5 0.2 0.95 0.12 1200 6500") for i in (1,2,3)]
+A+=[("coop_hc_debris%d"%i,T%("debris%d"%i),"1.5 0.15 1.0 0.1 1000 6500") for i in range(1,7)]
+A+=[("coop_house_blaze",T%"blaze","2.0 0.0 1.0 0.0 1600 11000"),("coop_house_snap1",T%"snap1","1.0 0.2 1.0 0.1 700 4000"),("coop_house_timber",T%"timber","2.6 0.0 1.0 0.0 2800 15000")]
+A+=[("coop_house_creak%d"%i,T%("creak%d"%i),"1.3 0.15 0.95 0.08 1200 7000") for i in (1,2,3)]
 # the people in the house: the distance is in the files; the level and pitch differ a little each time. A slot without a file is silent
 VOX=[("coop_house_%s_%s"%(w,k),"sound/coop/housefire/%s_%s.wav"%(w,k),"0.85 0.15 0.97 0.06 1500 9000") for w,ks in (("woman","abcd"),("baby","ab"),("french","abcd")) for k in ks]
 SUB=dict(french_a="Il y a un b\xe9b\xe9 !",french_b="Il y a un b\xe9b\xe9 !",french_c="Non ! Non ! Non !",french_d="Aidez-nous !")
 o=["// HZM coop [house crash 2026-12-14] t1l1: the C-47 that comes down on the farmhouse (gags/coop_t1l1_housecrash.scr). Retail and shipped-mod","// sound files only. Same rules as coop_t1l1drop.scr: every line has both always and a maps list."]
 o+=["aliascache %-16s %-62s soundparms %s %s loaded always maps \"t1l1\""%(n,f,p,"dialog" if "shout" in n else "auto") for n,f,p in A]
-for n,f,p in VOX: o.append("aliascache %-20s %-42s soundparms %s auto loaded always%s maps \"t1l1\""%(n,f,p,' subtitle "%s"'%SUB[n[11:]] if n[11:] in SUB else ''))
+# a multi-word subtitle needs alias, not aliascache: cgame's CacheAlias does not re-quote it ("Unknown parameter", hc bug log)
+for n,f,p in VOX: o.append(("alias     " if n[11:] in SUB and ' ' in SUB[n[11:]] else "aliascache")+" %-20s %-42s soundparms %s auto loaded always%s maps \"t1l1\""%(n,f,p,' subtitle "%s"'%SUB[n[11:]] if n[11:] in SUB else ''))
 open(W+r"\ubersound\coop_t1l1crash.scr","w",newline="\n",encoding="latin-1").write("\n".join(o)+"\n")
 # ---- the path
 def v(x): return "( %.1f %.1f %.1f )"%tuple(x)
@@ -67,6 +81,10 @@ for k,(n,a,b,f) in enumerate(TR,1):
         p,q=f(max(i*.05,a)); s.append("\tlevel.hcP[%d][%d] = %s"%(k,i,v(p)))
         if not n.startswith('fire') and n!='belly': s.append("\tlevel.hcA[%d][%d] = %s"%(k,i,v(q)))
 Ch=pickle.load(open('chunks.pkl','rb')); s.append("\t// pieces of the house: place, fall after the blow, speed, spin")
+# [user 2026-12-15 "make sure it's believable": nothing comes off once it is at rest] the two pieces mkchunks.py lets hang
+# on (falls at >50 = after the rest) fall with the rest of the corner, the last ones out: 0.45 s and 0.70 s after the blow
+HANGFALL={55:0.45,59:0.70}
+Ch=[(nm,c,(HANGFALL[int(d)] if d>50 else d),vv,sp,G) for (nm,c,d,vv,sp,G) in Ch]
 for i,(nm,c,d,vv,sp,G) in enumerate(Ch,1): s+=["\tlevel.hcCP[%d] = %s"%(i,v(c)),"\tlevel.hcCT[%d] = %.2f"%(i,d),"\tlevel.hcCV[%d] = %s"%(i,v(vv)),"\tlevel.hcCS[%d] = %s"%(i,v(sp))]
 s.append("\tlevel.hcCN = %d"%len(Ch))
 for i,(c,t,*_) in enumerate(pickle.load(open('furrow.pkl','rb')),1): s+=["\tlevel.hcFP[%d] = %s"%(i,v(c)),"\tlevel.hcFT[%d] = %.2f"%(i,t)]
@@ -79,5 +97,39 @@ b=paks.read('models/fx/coop_blast_xl.tik').decode().replace('\r\n','\n')
 def mul(k,f,t): return re.sub(r'(?m)^(\s*%s )(.*)$'%k,lambda m:m.group(1)+' '.join(('%g'%(float(x)*f) if re.match(r'^-?[\d.]+$',x) else x) for x in m.group(2).split()),t)
 b=mul('scale',2.0,b); b=mul('offset',1.8,b); b=mul('randvel',1.5,b); b=re.sub(r'blockdlight (\d+)',lambda m:'blockdlight %d'%(int(m.group(1))*1.5),b); b=re.sub(r'decalradius \d+','decalradius 400',b)
 b=b.replace('\tscale 2\n','\tscale 1.0\n',1)
+# [user 2026-12-15] the flash: big, bright orange-white, ~600-900 u, gone in 1-1.5 s
+_bl=iter(['blockdlight 1300 0.16','blockdlight 900 1.40']); b=re.sub(r'blockdlight \d+ [\d.]+',lambda m:next(_bl),b)
+b=b.replace('colorvelocity -0.7 -0.45 -0.2','colorvelocity -1.4 -0.9 -0.4',1); b=b.replace('scalerate -0.5\n','scalerate -1.0\n',1)
+# [hb2 QA 2026-12-15] the smoke: at night it takes the lightgrid's colour, so the xl blast's 11 s pall stood as a black wall over
+# the corner it hides - and over the collapse. Thinner, and gone in ~4 s; the house's own smoke takes over from there
+def _blk(b,spr,rep):
+    i=b.index('model %s'%spr); j=b.index(')',i); blk=b[i:j]
+    for k,v in rep: assert re.search(r'(?m)^(\s*)%s .*$'%k,blk),(spr,k); blk=re.sub(r'(?m)^(\s*)%s .*$'%k,lambda m:m.group(1)+'%s %s'%(k,v),blk,1)
+    return b[:i]+blk+b[j:]
+b=_blk(b,'cfx_smoke_tk.spr',[('alpha','0.40'),('life','4.6'),('scale','5.4'),('fadedelay','1.6'),('color','0.52 0.38 0.27')])
+# [hb8 QA] still a black sheet over the corner 3-4 s after the hit: the night lightgrid darkens it - it sits over the fireball, so it is lit by it
+_i=b.index('model cfx_smoke_tk.spr'); _j=b.index(')',_i); b=b[:_i]+re.sub(r'(?m)^\s*spritegridlighting\s*\n','',b[_i:_j])+b[_j:]
+b=_blk(b,'cfx_puff.spr',[('alpha','0.32'),('life','5 1.5'),('fadedelay','1.4'),('color','0.72 0.66 0.60')])
+_i=b.index('model cfx_puff.spr'); _j=b.index(')',_i); b=b[:_i]+re.sub(r'(?m)^\s*spritegridlighting\s*\n','',b[_i:_j])+b[_j:]   # [hb15 QA] lit by the fireball, not the night grid
+b=_blk(b,'cfx_puff.spr',[('color','0.55 0.42 0.32')])
 b=b.replace('TIKI\n','TIKI\n// HZM coop [house crash 2026-12-14] t1l1: the fuel goes up. GENERATED by docs/tools/t1l1_housecrash/mkfx.py from coop_blast_xl.tik\n',1)
 open(W+r"\models\fx\coop_hc_fuel.tik","w",newline="\n").write(b)
+
+# ---- the mod's fires without their own light, for fires inside a lit cluster (user 2026-12-15: one light per cluster)
+for _n in ('coop_fire_l','coop_fire_m','coop_wreck'):
+    _t=paks.read('models/emitters/%s.tik'%_n).decode().replace('\r\n','\n')
+    _t2=re.sub(r'originemitter lt\n\t*\(\n[^)]*firelight[^)]*\)\n','',_t); _t2=re.sub(r'\n\t*enter emitteron lt(?=\n)','',_t2)
+    assert _t2!=_t and 'firelight' not in _t2 and 'emitteron lt' not in _t2,_n
+    # [hb5/hb7 QA 2026-12-15] their smoke stood as a near-black mass beside the burning house at night (dark colour x the night
+    # lightgrid): smoke right over a fuel fire is lit by it - warm, brighter, and not darkened by the grid
+    _tint={'sm':'0.46 0.27 0.14','smk':'0.24 0.15 0.09','col':'0.38 0.23 0.13'}
+    def _lit(m):
+        b=m.group(0); nm=m.group(1)
+        if nm not in _tint: return b
+        b=re.sub(r'(?m)^(\s*)color .*$',lambda q:q.group(1)+'color '+_tint[nm],b,1)
+        # [hb8 QA] convfx colorend took them to black anyway (0-0.11): end warm grey-brown, lit from below
+        b=re.sub(r'(?m)^(\s*)convfx colorend .*$',lambda q:q.group(1)+'convfx colorend 0.20 0.14 0.10 0.26 0.18 0.12',b,1)
+        return re.sub(r'(?m)^\s*spritegridlighting\s*\n','',b)
+    _t2=re.sub(r'originemitter (\w+)\n\t*\((?:[^()]|\([^()]*\))*\)',_lit,_t2)
+    _t2=_t2.replace('TIKI\n','TIKI\n// HZM coop [house crash 2026-12-15] t1l1: %s with no light of its own (a cluster light lights it). GENERATED by docs/tools/t1l1_housecrash/mkfx.py\n'%_n,1)
+    open(W+r"\models\fx\coop_hc_nl_%s.tik"%_n[5:],"w",newline="\n").write(_t2)

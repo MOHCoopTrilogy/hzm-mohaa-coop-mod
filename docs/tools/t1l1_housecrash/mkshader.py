@@ -12,7 +12,7 @@ for n,(t,c,srt,fl) in M.items():
     if fl=='ent': sh(n,["cull none","{","\t"+m,"\trgbGen lightingSpherical","}","{","\t"+m,"\tblendFunc add","\trgbGen const 0.11 0.10 0.095","}"]); continue
     if fl=='prop': sh(n,["cull none","{","\t"+m.replace("map ","clampmap "),"\ttcmod rotate 5000","\tblendFunc blend","}"]); continue
     if fl=='bake':
-        sh(n,["cull none","sort %.3f"%srt,"{","\t"+m,"\tnoDepthTest","\trgbGen identity","}","{","\tmap "+t+"_g.tga","\tnoDepthTest","\tblendFunc add","\trgbGen wave noise %.2f 0.16 0 6"%(.55 if 'ceil' in n else .62),"}"]); continue
+        sh(n,["cull none","sort %.3f"%srt,"{","\t"+m,"\tnoDepthTest","\trgbGen identity","}","{","\tmap "+t+"_g.tga","\tnoDepthTest","\tblendFunc add","\trgbGen wave noise %.2f 0.22 0 6"%(.85 if 'ceil' in n else 1.0),"}","{","\t"+m,"\tnoDepthTest","\tblendFunc add","\trgbGen const 0.95 0.52 0.22","}"]); continue
     if srt:
         b=([] if fl=='conv' else ["cull none"])+["sort %.3f"%srt,"{","\t"+m,"\tnoDepthTest","\t"+col,"}"]
         if n[:2] in('s0','s1','s2') and n not in('s2_slope','s2_chim') or n in('s_beams','rim_wall'):
