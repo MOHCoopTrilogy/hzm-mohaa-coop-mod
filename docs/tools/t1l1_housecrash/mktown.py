@@ -8,6 +8,7 @@ Run: python mktown.py  ->  models/fx/coop_sky2_tw*.tik"""
 W = r"H:\hzm_work\wt_t1l1crash"
 K = 0.0018045
 FL, FX, SM = "coop_skyfx_flame.spr", "coop_skyfx_flash.spr", "tehaoSmoke_dark.spr"
+BD, RF = "coop_twband.spr", "coop_twroofs.spr"
 
 def k(v): return "%.6g" % (v * K)
 def em(model, rate=None, count=None, col="1 1 1", a=1.0, life=1.0, s=(1, 1), grow=0.0, off=(0, 0, 0, 0), vel=(0, 0, 0, 0),
@@ -43,8 +44,9 @@ def tik(name, desc, ems, loop=True):
 
 # a block of burning houses: flames over ~600 u, a hot ember bed under them
 tik("twfire", "the burning town: a block of houses on fire", [
-    em(FL, rate=16, col="1 .6 .28", a=0.95, life=1.6, s=(2.2, 4.2), grow=-0.9, off=(330, 330, 0, 60), vel=(10, 10, 40, 110)),
-    em(FX, rate=1.5, col="1 .45 .16", a=0.40, life=2.5, s=(9, 13), off=(250, 250, 0, 30), fadein=0.6)])
+    em(FL, rate=22, col="1 .6 .28", a=0.95, life=1.6, s=(3.0, 5.5), grow=-1.2, off=(420, 420, 0, 60), vel=(10, 10, 40, 130)),
+    em(FL, rate=12, col="1 .78 .45", a=1.0, life=0.5, s=(1.4, 2.4), off=(600, 600, 0, 40), vel=(0, 0, 10, 40)),
+    em(BD, rate=1.2, col="1 .5 .2", a=0.35, life=2.5, s=(2.2, 3.0), off=(150, 150, 120, 180), fadein=0.8)])
 
 # a smoke column: the low part lit orange from the fires under it, the high part moonlit grey (dark smoke was lost in the
 # night sky, ta2), climbing ~10 k and leaning east
@@ -54,19 +56,86 @@ tik("twsmoke", "the burning town: a smoke column", [
     em(SM, rate=2.2, col=".31 .30 .31", a=0.6, life=52, s=(10, 15), grow=2.2, off=(250, 250, 400, 700), vel=(40, 40, 560, 680),
        accel=(9, -4, 0), fric=0.03, spin=6, fadein=3, fadedelay=26)])
 
-# [ta3/ta4] the big glow alone read as a round disc, smaller ones alone were too faint over the trees: both, plus a
-# wide dim layer that breaks the edge
-# the glow: a warm pool over the town and a broad glow in the sky above it that lights the underside of the smoke
-tik("twglow", "the burning town: its glow on the ground and in the sky over it", [
-    em(FX, rate=2, col="1 .45 .15", a=0.34, life=4, s=(75, 105), off=(900, 900, 0, 100), fadein=1.5),
-    em(FX, rate=1.2, col="1 .38 .12", a=0.20, life=6, s=(230, 320), off=(1600, 1600, 2500, 6000), fadein=2),
-    em(FX, rate=2.4, col="1 .40 .13", a=0.10, life=6, s=(110, 170), off=(2800, 1600, 0, 4500), fadein=2)])
+# [QA 2026-12-16] the flak sprite (coop_skyfx_flash) is a round fire disc, and at glow sizes it poked out of the
+# 240-unit sky room (clipped straight). The glow is now the town's own soft band (textures/coop/t1l1town/twband.tga):
+# wide and low, brightest just over the fire line, fading up and sideways to nothing, every edge feathered; three of
+# them overlap along the horizon and a taller dim one lifts it over the tree line. Sized to stay inside the room.
+tik("twglow", "the burning town: the wide soft glow along the horizon over it", [
+    em(BD, rate=1.0, col="1 .42 .14", a=0.30, life=4, s=(34, 38), off=(300, 300, 1900, 2100), fadein=1.5, fadedelay=1.5),
+    em(BD, rate=0.6, col="1 .36 .12", a=0.16, life=6, s=(52, 58), off=(400, 400, 3100, 3400), fadein=2.5, fadedelay=2)])
+tik("twglow2", "the burning town: a side glow along the horizon", [
+    em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(24, 28), off=(300, 300, 1300, 1500), fadein=1.5, fadedelay=1.5)])
+# the roofs and the church of the town, black against its own glow, just in front of the fires
+tik("twroofs", "the burning town: roofs and the church against the glow", [
+    em(RF, rate=1.0, col=".05 .04 .04", a=0.75, life=2.4, s=(2.6, 2.6), off=(0, 0, 150, 150), fadein=0.7, fadedelay=1.0)])
 
-# a flare-up: something goes up in the town - a flash, a fireball climbing, a burst of dark smoke after it
+# a flare-up: something goes up in the town - a flash along the horizon, a fireball climbing, a burst of dark smoke
 tik("twflare", "the burning town: a flare-up", [
-    em(FX, count=1, col="1 .72 .4", a=0.95, life=0.7, s=(60, 75)),
-    em(FX, count=2, col="1 .5 .18", a=0.45, life=2.2, s=(110, 150), off=(0, 0, 300, 900)),
-    em(FL, count=14, col="1 .62 .3", a=0.95, life=1.8, s=(4, 7), grow=-1.2, off=(150, 150, 0, 100), vel=(120, 120, 300, 700)),
+    em(BD, count=1, col="1 .72 .4", a=0.85, life=0.9, s=(16, 16), off=(0, 0, 900, 900)),
+    em(BD, count=1, col="1 .5 .18", a=0.40, life=2.6, s=(26, 26), off=(0, 0, 1500, 1500), fadein=0.3),
+    em(FL, count=18, col="1 .62 .3", a=0.95, life=1.8, s=(5, 9), grow=-1.5, off=(150, 150, 0, 100), vel=(120, 120, 300, 700)),
     em(SM, count=4, col=".2 .18 .17", a=0.7, life=14, s=(10, 14), grow=2.0, off=(150, 150, 300, 600), vel=(40, 40, 250, 380),
        fric=0.06, spin=8, fadein=1, fadedelay=5)], loop=False)
+
+# ---- the town's textures and shader (own-made, generated here)
+import numpy as np
+from PIL import Image, ImageDraw
+TD = W + r"\textures\coop\t1l1town"
+import os; os.makedirs(TD, exist_ok=True)
+def tga(a, name):
+    a = np.clip(a, 0, 1); h, w = a.shape
+    rgba = np.zeros((h, w, 4), np.uint8); rgba[..., :3] = 255; rgba[..., 3] = (a * 255 + 0.5).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(TD + "\\" + name)
+# the band: 512 x 128, gaussian across, exponential up from the bottom, feathered to zero on every edge
+x = np.linspace(-1, 1, 512)[None, :]; y = np.linspace(0, 1, 128)[:, None]   # y 0 top .. 1 bottom
+fx = np.exp(-(x / 0.42) ** 2) * np.cos(np.clip(np.abs(x), 0, 1) * np.pi / 2) ** 0.5
+up = 1 - y
+fy = np.exp(-up / 0.30) * np.cos(np.clip(up, 0, 1) * np.pi / 2) ** 0.5
+fy = fy * np.clip(up / 0.12, 0, 1) ** 1.5             # bottom feather (it sits under the horizon line)
+tga(fx * fy / (fx * fy).max(), "twband.tga")
+# the roofs: 1024 x 128, gabled houses of mixed height along the bottom and the church with its tower near the middle
+S = 4; im = Image.new("L", (1024 * S, 128 * S), 0); d = ImageDraw.Draw(im)
+rng = np.random.default_rng(1944); xx = 0
+while xx < 1024:
+    w = int(rng.integers(34, 70)); h = int(rng.integers(22, 42)); r = int(rng.integers(12, 24))
+    if 470 < xx < 530:
+        d.rectangle([480 * S, (128 - 50) * S, 540 * S, 128 * S], fill=255)            # the nave
+        d.polygon([(476 * S, (128 - 50) * S), (544 * S, (128 - 50) * S), (510 * S, (128 - 70) * S)], fill=255)
+        d.rectangle([545 * S, (128 - 88) * S, 565 * S, 128 * S], fill=255)            # the tower
+        d.polygon([(543 * S, (128 - 88) * S), (567 * S, (128 - 88) * S), (555 * S, (128 - 124) * S)], fill=255)
+        xx = 575; continue
+    taper = min(1.0, (xx + w / 2) / 150, (1024 - xx - w / 2) / 150)                  # lower at the ends
+    h = int(h * (0.45 + 0.55 * taper)); r = int(r * (0.5 + 0.5 * taper))
+    d.rectangle([xx * S, (128 - h) * S, (xx + w) * S, 128 * S], fill=255)
+    d.polygon([(xx * S - S, (128 - h) * S), ((xx + w) * S + S, (128 - h) * S), ((xx + w / 2) * S, (128 - h - r) * S)], fill=255)
+    if rng.random() < 0.4: d.rectangle([(xx + w * 0.7) * S, (128 - h - r * 0.8) * S, (xx + w * 0.7 + 4) * S, (128 - h) * S], fill=255)
+    xx += w + int(rng.integers(-6, 10))
+m = np.asarray(im.resize((1024, 128), Image.LANCZOS), np.float32) / 255
+m[:, :40] *= np.linspace(0, 1, 40)[None, :]; m[:, -40:] *= np.linspace(1, 0, 40)[None, :]
+tga(m, "twroofs.tga")
+open(W + r"\scripts\zz_coop_t1l1_town.shader", "w", newline="\n").write("""// HZM coop [t1l1 ground 2026-12-16] the burning town's own sprites. GENERATED by docs/tools/t1l1_housecrash/mktown.py
+coop_twband
+{
+	cull none
+	spriteGen parallel_upright
+	{
+		clampmap textures/coop/t1l1town/twband.tga
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen vertex
+		alphaGen vertex
+		nofog
+	}
+}
+coop_twroofs
+{
+	cull none
+	spriteGen parallel_upright
+	{
+		clampmap textures/coop/t1l1town/twroofs.tga
+		blendFunc blend
+		rgbGen vertex
+		alphaGen vertex
+	}
+}
+""")
 print("ok")
