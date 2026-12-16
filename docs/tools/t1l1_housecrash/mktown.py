@@ -51,7 +51,7 @@ tik("twfire", "the burning town: a block of houses on fire", [
 # a smoke column: the low part lit orange from the fires under it, the high part moonlit grey (dark smoke was lost in the
 # night sky, ta2), climbing ~10 k and leaning east
 tik("twsmoke", "the burning town: a smoke column", [
-    em(SM, rate=2.4, col=".62 .36 .18", a=0.7, life=10, s=(8, 12), grow=2.0, off=(250, 250, 0, 150), vel=(30, 30, 300, 420),
+    em(SM, rate=2.4, col=".78 .44 .2", a=0.7, life=16, s=(8, 12), grow=2.0, off=(250, 250, 0, 150), vel=(30, 30, 300, 420),
        fric=0.05, spin=10, fadein=1.2, fadedelay=4),
     em(SM, rate=2.2, col=".31 .30 .31", a=0.6, life=52, s=(10, 15), grow=2.2, off=(250, 250, 400, 700), vel=(40, 40, 560, 680),
        accel=(9, -4, 0), fric=0.03, spin=6, fadein=3, fadedelay=26)])
@@ -59,20 +59,20 @@ tik("twsmoke", "the burning town: a smoke column", [
 # [QA 2026-12-16] the flak sprite (coop_skyfx_flash) is a round fire disc, and at glow sizes it poked out of the
 # 240-unit sky room (clipped straight). The glow is now the town's own soft band (textures/coop/t1l1town/twband.tga):
 # wide and low, brightest just over the fire line, fading up and sideways to nothing, every edge feathered; three of
-# them overlap along the horizon and a taller dim one lifts it over the tree line. Sized to stay inside the room.
+# them overlap along the horizon (~30 deg wide from the island, tc1 calibration: width ~238 x s world) and a taller dim one lifts it over the tree line. Sized to stay inside the room.
 tik("twglow", "the burning town: the wide soft glow along the horizon over it", [
-    em(BD, rate=1.0, col="1 .42 .14", a=0.30, life=4, s=(34, 38), off=(300, 300, 1900, 2100), fadein=1.5, fadedelay=1.5),
-    em(BD, rate=0.6, col="1 .36 .12", a=0.16, life=6, s=(52, 58), off=(400, 400, 3100, 3400), fadein=2.5, fadedelay=2)])
+    em(BD, rate=1.0, col="1 .42 .14", a=0.30, life=4, s=(70, 76), off=(400, 400, 1900, 2100), fadein=1.5, fadedelay=1.5),
+    em(BD, rate=0.6, col="1 .36 .12", a=0.16, life=6, s=(108, 114), off=(500, 500, 3100, 3400), fadein=2.5, fadedelay=2)])
 tik("twglow2", "the burning town: a side glow along the horizon", [
-    em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(24, 28), off=(300, 300, 1300, 1500), fadein=1.5, fadedelay=1.5)])
+    em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(48, 52), off=(300, 300, 1300, 1500), fadein=1.5, fadedelay=1.5)])
 # the roofs and the church of the town, black against its own glow, just in front of the fires
 tik("twroofs", "the burning town: roofs and the church against the glow", [
     em(RF, rate=1.0, col=".05 .04 .04", a=0.75, life=2.4, s=(2.6, 2.6), off=(0, 0, 150, 150), fadein=0.7, fadedelay=1.0)])
 
 # a flare-up: something goes up in the town - a flash along the horizon, a fireball climbing, a burst of dark smoke
 tik("twflare", "the burning town: a flare-up", [
-    em(BD, count=1, col="1 .72 .4", a=0.85, life=0.9, s=(16, 16), off=(0, 0, 900, 900)),
-    em(BD, count=1, col="1 .5 .18", a=0.40, life=2.6, s=(26, 26), off=(0, 0, 1500, 1500), fadein=0.3),
+    em(BD, count=1, col="1 .72 .4", a=0.85, life=0.9, s=(30, 30), off=(0, 0, 900, 900)),
+    em(BD, count=1, col="1 .5 .18", a=0.40, life=2.6, s=(44, 44), off=(0, 0, 1300, 1300), fadein=0.3),
     em(FL, count=18, col="1 .62 .3", a=0.95, life=1.8, s=(5, 9), grow=-1.5, off=(150, 150, 0, 100), vel=(120, 120, 300, 700)),
     em(SM, count=4, col=".2 .18 .17", a=0.7, life=14, s=(10, 14), grow=2.0, off=(150, 150, 300, 600), vel=(40, 40, 250, 380),
        fric=0.06, spin=8, fadein=1, fadedelay=5)], loop=False)
