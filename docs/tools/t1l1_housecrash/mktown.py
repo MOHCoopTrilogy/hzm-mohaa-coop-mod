@@ -62,7 +62,7 @@ tik("twsmoke", "the burning town: a smoke column", [
 # them overlap along the horizon (~30 deg wide from the island, tc1 calibration: width ~238 x s world) and a taller dim one lifts it over the tree line. Sized to stay inside the room.
 tik("twglow", "the burning town: the wide soft glow along the horizon over it", [
     em(BD, rate=1.0, col="1 .42 .14", a=0.30, life=4, s=(70, 76), off=(400, 400, 1900, 2100), fadein=1.5, fadedelay=1.5),
-    em(BD, rate=0.6, col="1 .36 .12", a=0.16, life=6, s=(108, 114), off=(500, 500, 3100, 3400), fadein=2.5, fadedelay=2)])
+    em(BD, rate=0.6, col="1 .36 .12", a=0.24, life=6, s=(108, 114), off=(500, 500, 2600, 2900), fadein=2.5, fadedelay=2)])
 tik("twglow2", "the burning town: a side glow along the horizon", [
     em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(48, 52), off=(300, 300, 1300, 1500), fadein=1.5, fadedelay=1.5)])
 # the roofs and the church of the town, black against its own glow, just in front of the fires
@@ -90,9 +90,11 @@ def tga(a, name):
 x = np.linspace(-1, 1, 512)[None, :]; y = np.linspace(0, 1, 128)[:, None]   # y 0 top .. 1 bottom
 def sst(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 # [tc3] sqrt(cos) tapers have an infinite slope at the border = a visible dome rim; gaussians that are ~0 by the edge, smoothstep only as a last guard
-fx = np.exp(-(x / 0.30) ** 2) * sst((1 - np.abs(x)) / 0.35)
+# [tc4] the night grade crushes the sky to a hard 0, so a gaussian tail meets the floor steeply and draws a rim.
+# long tails (lorentzian across, slow exponential up) reach the floor with almost no slope = no contour
+fx = 1 / (1 + (x / 0.16) ** 2) * sst((1 - np.abs(x)) / 0.45)
 up = 1 - y
-fy = np.exp(-(up / 0.42) ** 2 * 2.2) * sst((1 - up) / 0.4)
+fy = 1 / (1 + up / 0.10) ** 2 * sst((1 - up) / 0.45)
 fy = fy * sst(up / 0.14)             # bottom feather (it sits under the horizon line)
 b = fx * fy / (fx * fy).max()
 b = b + (np.random.default_rng(7).random(b.shape) - 0.5) / 255 * (b > 0.002)   # dither: no 8-bit contour rings
