@@ -61,18 +61,18 @@ tik("twsmoke", "the burning town: a smoke column", [
 # wide and low, brightest just over the fire line, fading up and sideways to nothing, every edge feathered; three of
 # them overlap along the horizon (~30 deg wide from the island, tc1 calibration: width ~238 x s world) and a taller dim one lifts it over the tree line. Sized to stay inside the room.
 tik("twglow", "the burning town: the wide soft glow along the horizon over it", [
-    em(BD, rate=1.0, col="1 .42 .14", a=0.30, life=4, s=(70, 76), off=(400, 400, 1900, 2100), fadein=1.5, fadedelay=1.5),
-    em(BD, rate=0.6, col="1 .36 .12", a=0.24, life=6, s=(108, 114), off=(500, 500, 2600, 2900), fadein=2.5, fadedelay=2)])
+    em(BD, rate=1.0, col="1 .42 .14", a=0.30, life=4, s=(70, 76), off=(400, 400, 200, 300), fadein=1.5, fadedelay=1.5),
+    em(BD, rate=0.6, col="1 .36 .12", a=0.24, life=6, s=(108, 114), off=(500, 500, 200, 300), fadein=2.5, fadedelay=2)])
 tik("twglow2", "the burning town: a side glow along the horizon", [
-    em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(48, 52), off=(300, 300, 1300, 1500), fadein=1.5, fadedelay=1.5)])
+    em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(48, 52), off=(300, 300, 200, 300), fadein=1.5, fadedelay=1.5)])
 # the roofs and the church of the town, black against its own glow, just in front of the fires
 tik("twroofs", "the burning town: roofs and the church against the glow", [
     em(RF, rate=1.0, col=".05 .04 .04", a=0.85, life=2.4, s=(8, 8), off=(0, 0, 450, 450), fadein=0.7, fadedelay=1.0)])
 
 # a flare-up: something goes up in the town - a flash along the horizon, a fireball climbing, a burst of dark smoke
 tik("twflare", "the burning town: a flare-up", [
-    em(BD, count=1, col="1 .72 .4", a=0.85, life=0.9, s=(30, 30), off=(0, 0, 900, 900)),
-    em(BD, count=1, col="1 .5 .18", a=0.40, life=2.6, s=(44, 44), off=(0, 0, 1300, 1300), fadein=0.3),
+    em(BD, count=1, col="1 .72 .4", a=0.85, life=0.9, s=(30, 30), off=(0, 0, 200, 200)),
+    em(BD, count=1, col="1 .5 .18", a=0.40, life=2.6, s=(44, 44), off=(0, 0, 200, 200), fadein=0.3),
     em(FL, count=18, col="1 .62 .3", a=0.95, life=1.8, s=(5, 9), grow=-1.5, off=(150, 150, 0, 100), vel=(120, 120, 300, 700)),
     em(SM, count=4, col=".2 .18 .17", a=0.7, life=14, s=(10, 14), grow=2.0, off=(150, 150, 300, 600), vel=(40, 40, 250, 380),
        fric=0.06, spin=8, fadein=1, fadedelay=5)], loop=False)
@@ -98,6 +98,10 @@ fy = 1 / (1 + up / 0.10) ** 2 * sst((1 - up) / 0.45)
 fy = fy * sst(up / 0.14)             # bottom feather (it sits under the horizon line)
 b = fx * fy / (fx * fy).max()
 b = b + (np.random.default_rng(7).random(b.shape) - 0.5) / 255 * (b > 0.002)   # dither: no 8-bit contour rings
+# [tc5 QA] a parallel_upright sprite is centred on its origin, so half the band hung below the town's ground and showed
+# as orange stripes between the sky-room land in front of it. The glow now sits in the upper half of a 512x256 texture,
+# the lower half empty: the origin is the bottom of the glow, placed on the fire line.
+b = np.vstack([b, np.zeros_like(b)])
 tga(b, "twband.tga")
 # the roofs: 1024 x 128, gabled houses of mixed height along the bottom and the church with its tower near the middle
 S = 4; im = Image.new("L", (1024 * S, 128 * S), 0); d = ImageDraw.Draw(im)
