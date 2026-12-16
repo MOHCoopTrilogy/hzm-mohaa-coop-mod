@@ -44,13 +44,23 @@ A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 1500
 ("coop_hc_tree","sound/mechanics/tree_explode1.wav","2.2 0.0 0.85 0.0 1800 9000"),("coop_hc_tear","sound/vehicle/truck_crash_start2.wav","2.4 0.0 0.72 0.0 2200 12000"),
 ("coop_hc_belly","sound/weapons/explo/explo_stonelarge2.wav","2.6 0.0 0.70 0.0 2600 14000"),("coop_hc_groan1","sound/characters/fs_metalcreak_01.wav","3.0 0.0 0.34 0.0 2000 9000"),
 ("coop_hc_groan2","sound/characters/fs_metalcreak_03.wav","3.0 0.0 0.30 0.0 2000 9000"),("coop_hc_wall","sound/weapons/explo/explo_stonelarge1.wav","3.0 0.0 0.82 0.0 2800 15000"),
-("coop_hc_wood","sound/weapons/explo/explo_woodlarge1.wav","3.0 0.0 0.78 0.0 2600 14000"),("coop_hc_wood2","sound/weapons/explo/explo_woodlarge2.wav","2.2 0.0 0.66 0.0 2000 11000"),
-("coop_hc_fuel","sound/weapons/explo/explo_gastank1.wav","3.2 0.0 0.62 0.0 3200 16000"),("coop_hc_fuel2","sound/weapons/explo/explo_metalmed3.wav","2.0 0.0 0.75 0.0 2200 12000"),
+("coop_hc_wood","sound/weapons/explo/explo_woodlarge1.wav","3.0 0.0 0.78 0.0 2600 14000"),("coop_hc_splinter","sound/weapons/explo/explo_woodlarge2.wav","2.2 0.0 0.66 0.0 2000 11000"),
+("coop_hc_fuel","sound/weapons/explo/explo_gastank1.wav","3.2 0.0 0.62 0.0 3200 16000"),("coop_hc_pop","sound/weapons/explo/explo_metalmed3.wav","2.0 0.0 0.75 0.0 2200 12000"),
 ("coop_hc_glass","sound/mechanics/obj_breakglass_03.wav","2.6 0.0 0.8 0.0 1800 7000"),("coop_hc_patter","sound/weapons/explo/explo_stonelarge2.wav","1.6 0.1 1.15 0.1 1800 8000"),
 ("coop_hc_fire","sound/amb/amb_fireloop_01.wav","1.6 0.0 0.85 0.0 900 4800"),("coop_hc_men","sound/dialogue/Generic/A/death/dfr_death_01a.wav","1.4 0.0 1.0 0.0 900 5000"),
 ("coop_hc_shout","sound/dialogue/Multiplayer/British/dfr_mpsc_BS6040tc3.mp3","1.4 0.0 1.0 0.0 500 3500")]
 A+=[("coop_house_crackle","sound/amb/amb_fireloop_01.wav","1.1 0.0 1.0 0.0 900 5200"),("coop_house_roar","sound/amb/amb_fireloop_01.wav","1.7 0.0 0.56 0.0 1500 9500"),("coop_house_pane","sound/mechanics/obj_breakglass_03.wav","1.5 0.2 0.85 0.15 1200 6500"),
-("coop_house_fall","sound/weapons/explo/explo_woodlarge1.wav","2.4 0.0 0.52 0.05 2600 14000"),("coop_house_fall2","sound/weapons/explo/explo_stonelarge2.wav","1.8 0.0 0.55 0.05 2400 12000")]
+("coop_house_fall","sound/weapons/explo/explo_woodlarge1.wav","2.4 0.0 0.52 0.05 2600 14000"),("coop_house_masonry","sound/weapons/explo/explo_stonelarge2.wav","1.8 0.0 0.55 0.05 2400 12000")]
+# [hc 2026-12-15] an alias name that another one starts with draws its sound at random from both (engine Alias_ListFindRandomRange
+# matches the prefix): coop_hc_wood played coop_hc_wood2 half the time, and so on. The second ones are renamed (splinter, pop,
+# masonry). Numbered variants (pane1-3, debris1-6, creak1-3) use that on purpose.
+# [user 2026-12-15 "realistic sound effects, use online resources"] real recordings, cut by mksfx.py (credits: CREDITS.txt)
+T="sound/coop/t1l1crash/%s.wav"
+A+=[("coop_hc_scrape",T%"scrape","1.9 0.0 1.0 0.0 1600 9000"),("coop_hc_fence1",T%"fence1","2.0 0.1 1.0 0.08 1400 8000"),("coop_hc_fence2",T%"fence2","2.0 0.1 1.0 0.08 1400 8000")]
+A+=[("coop_house_pane%d"%i,T%("pane%d"%i),"1.5 0.2 0.95 0.12 1200 6500") for i in (1,2,3)]
+A+=[("coop_hc_debris%d"%i,T%("debris%d"%i),"1.5 0.15 1.0 0.1 1000 6500") for i in range(1,7)]
+A+=[("coop_house_blaze",T%"blaze","2.0 0.0 1.0 0.0 1600 11000"),("coop_house_snap1",T%"snap1","1.0 0.2 1.0 0.1 700 4000"),("coop_house_timber",T%"timber","2.6 0.0 1.0 0.0 2800 15000")]
+A+=[("coop_house_creak%d"%i,T%("creak%d"%i),"1.3 0.15 0.95 0.08 1200 7000") for i in (1,2,3)]
 # the people in the house: the distance is in the files; the level and pitch differ a little each time. A slot without a file is silent
 VOX=[("coop_house_%s_%s"%(w,k),"sound/coop/housefire/%s_%s.wav"%(w,k),"0.85 0.15 0.97 0.06 1500 9000") for w,ks in (("woman","abcd"),("baby","ab"),("french","abcd")) for k in ks]
 SUB=dict(french_a="Il y a un b\xe9b\xe9 !",french_b="Il y a un b\xe9b\xe9 !",french_c="Non ! Non ! Non !",french_d="Aidez-nous !")

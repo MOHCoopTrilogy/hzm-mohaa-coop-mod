@@ -165,7 +165,12 @@ for g in (1,2,3,4):
         add(tt+2.5+.8*i,'stay','win' if fi%3!=2 else 'winfar',p,yaw); fi+=1   # every window pours flame, room after room
 add(2,'sound','coop_house_crackle'); add(0.3,'light','light1',(-6040,-1830,-6470)); add(30,'light','light2',(-6120,-2380,-6380))
 add(40,'stay','eaves',(-6150,-2600,-6250),0); add(28,'stay','eaves',(-6205,-2290,-6190),0)
-add(50,'sound','coop_house_roar')
+add(50,'sound','coop_house_roar'); add(88,'sound','coop_house_blaze')   # the roar grows with the fire: crackle, roar, the whole house
+# the house works in the heat: beams cracking, snaps (variants drawn at random by the alias), more as more of it burns
+_r=np.random.default_rng(77); _t=6.0
+while _t<300:
+    _t+=_r.uniform(2.5,7.0) if _t<120 else _r.uniform(5,12)
+    _p=np.array((-6200.,-2250.,-6300.))+_r.uniform((-120,-380,-60),(120,300,120)); add(round(_t,1),'snd','coop_house_creak' if _r.random()<.55 else 'coop_house_snap1',_p)
 TA=115;TB=150
 # the roof catches well before it goes in
 add(6,'stay','column',(-6150,-1900,-6000),0); add(40,'stay','roof',(-6400,-2000,-5990),0); add(62,'stay','roof',RA+np.array((-14,0,-6)),0); add(64,'light','light3',(-6260,-2250,-6020)); add(84,'stay','roof',RB+np.array((-14,0,-6)),0)
