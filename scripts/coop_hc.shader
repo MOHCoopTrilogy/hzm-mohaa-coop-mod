@@ -15,7 +15,13 @@ coop_hc_s2_back
 		map textures/coop_fx/housecrash/s2_back_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s2_back.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -32,7 +38,13 @@ coop_hc_s2_side
 		map textures/coop_fx/housecrash/s2_side_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s2_side.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -49,7 +61,13 @@ coop_hc_s2_gab
 		map textures/coop_fx/housecrash/s2_gab_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s2_gab.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -83,7 +101,13 @@ coop_hc_s1_back
 		map textures/coop_fx/housecrash/s1_back_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s1_back.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -100,7 +124,13 @@ coop_hc_s1_side
 		map textures/coop_fx/housecrash/s1_side_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s1_side.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -117,7 +147,13 @@ coop_hc_s1_gab
 		map textures/coop_fx/housecrash/s1_gab_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s1_gab.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -134,7 +170,13 @@ coop_hc_s1_ceil
 		map textures/coop_fx/housecrash/s1_ceil_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.55 0.16 0 6
+		rgbGen wave noise 0.85 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s1_ceil.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -184,7 +226,13 @@ coop_hc_s0_back
 		map textures/coop_fx/housecrash/s0_back_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s0_back.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -201,7 +249,13 @@ coop_hc_s0_side
 		map textures/coop_fx/housecrash/s0_side_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s0_side.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -218,7 +272,13 @@ coop_hc_s0_gab
 		map textures/coop_fx/housecrash/s0_gab_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.62 0.16 0 6
+		rgbGen wave noise 1.00 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s0_gab.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -235,7 +295,13 @@ coop_hc_s0_ceil
 		map textures/coop_fx/housecrash/s0_ceil_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.55 0.16 0 6
+		rgbGen wave noise 0.85 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s0_ceil.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
@@ -405,7 +471,13 @@ coop_hc_s2_ceil
 		map textures/coop_fx/housecrash/s2_ceil_g.tga
 		noDepthTest
 		blendFunc add
-		rgbGen wave noise 0.55 0.16 0 6
+		rgbGen wave noise 0.85 0.22 0 6
+	}
+	{
+		map textures/coop_fx/housecrash/s2_ceil.tga
+		noDepthTest
+		blendFunc add
+		rgbGen const 0.95 0.52 0.22
 	}
 }
 
