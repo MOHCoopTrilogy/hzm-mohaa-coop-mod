@@ -41,11 +41,13 @@ tik("dust","masonry lands: a low roll of dust",[dust(9,1.2,5.0,230,(10,90)),ston
 tik("dirtburst","the belly hits the field",[dust(14,1.2,3.6,380,(160,620),"0.15 0.125 0.10",.9,60),["","model bh_dirt_piece.spr","count 70","color 0.2 0.17 0.14","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
 # [user 2026-12-15 gliders: "the dust lit by the moon"] the gliders come down far from any fire: their dust is the moonlit
 # grey-blue of the night ground haze (the house crash's warm brown dust reads black out there), paler and longer-lived
-tik("gl_dust","a glider's dust, moonlit",[dust(14,1.6,6.5,260,(20,140),"0.40 0.42 0.47",.55,110),stones(4,240,(80,280),1.0,2.0)],False)
-tik("gl_dirt","a glider's belly or nose hits the field: earth and moonlit dust",[dust(16,1.4,4.6,400,(160,600),"0.36 0.37 0.41",.60,70),["","model bh_dirt_piece.spr","count 70","color 0.26 0.23 0.20","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
+# [sh4 QA 2026-12-16] the gliders sat in seconds of dense dark grey "smoke" after the stop - a glider has no fuel: a short,
+# thin burst of pale moonlit dust that settles in 2-3 s, so the break-up stays visible (gl_dust, gl_dirt, gl_plough)
+tik("gl_dust","a glider's dust, moonlit",[dust(8,1.3,2.6,240,(20,120),"0.66 0.68 0.74",.30,100),stones(4,240,(80,280),1.0,2.0)],False)
+tik("gl_dirt","a glider's belly or nose hits the field: earth and moonlit dust",[dust(9,1.2,2.2,380,(140,520),"0.62 0.64 0.70",.32,70),["","model bh_dirt_piece.spr","count 70","color 0.26 0.23 0.20","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
 # [gn2 QA 2026-12-16] the gliders' slide: the house crash's plough is dark soil lit by the night grid (it stood as a black wall
 # over the Waco under gl1) and throws embers (a wooden glider on soil does not spark) - moonlit dust and clods only
-tik("gl_plough","earth and moonlit dust thrown up by a sliding glider",[[x for x in smoke(30,2.8,.55,.40,"0.36 0.37 0.41",.42,(60,60,14),(70,260),170) if x!="spritegridlighting"],
+tik("gl_plough","earth and moonlit dust thrown up by a sliding glider",[[x for x in smoke(16,1.5,.50,.35,"0.64 0.66 0.72",.24,(60,60,14),(70,240),160) if x!="spritegridlighting"],
  ["spawnrate 70","model bh_dirt_piece.spr","color 0.26 0.23 0.20","alpha 1","life 1.5 0.4","scalemin 0.25","scalemax 0.9","offset crandom 70 crandom 70 range 0 10","randvel crandom 380 crandom 380 range 220 560","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]])
 # ---- sounds
 A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 15000"),("coop_hc_roar","sound/vehicle/c47_loop.wav","1.8 0.0 1.12 0.0 3000 18000"),("coop_hc_dive","sound/vehicle/coop_c47_dive.wav","2.2 0.0 1.0 0.0 3000 16000"),
