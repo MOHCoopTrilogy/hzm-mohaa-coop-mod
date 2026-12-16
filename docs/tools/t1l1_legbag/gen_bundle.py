@@ -38,7 +38,7 @@ def noise(w, h, scale, seed):
 
 def canvas(W=512, H=1024):
     """u round, v along. US olive drab duck, quilted padding seams every ~8 u along, a lacing seam down one side"""
-    base = np.array([124, 116, 80], float)   # [drape QA] faded OD duck (was 84 80 56: a black tube at night)
+    base = np.array([142, 133, 92], float)   # [drape QA] faded OD duck (was 84 80 56: a black tube at night)
     y, x = np.mgrid[0:H, 0:W]
     a = base + ((np.sin(x * 1.7) * np.sin(y * 1.7)) * 4 + rng.normal(0, 3, (H, W)) + (noise(W, H, 40, 1) - 0.5) * 20)[..., None]
     q = np.abs(((y / H) * 9.5) % 1.0 - 0.5)                      # padding quilt lines round the roll
@@ -54,7 +54,7 @@ def canvas(W=512, H=1024):
 
 def webbing(W=256, H=64):
     y, x = np.mgrid[0:H, 0:W]
-    a = np.array([168, 156, 112], float) + ((np.sin(y * 1.6) * 7) + rng.normal(0, 4, (H, W)))[..., None]   # [drape QA] khaki web, reads against the OD
+    a = np.array([182, 170, 124], float) + ((np.sin(y * 1.6) * 7) + rng.normal(0, 4, (H, W)))[..., None]   # [drape QA] khaki web, reads against the OD
     a[(y < 4) | (y > H - 5)] -= 22
     return Image.fromarray(np.uint8(np.clip(a, 0, 255)))
 
