@@ -8,8 +8,11 @@
 // Players can finish him; a medic cannot save him; he does not fight back.
 
 // local.leg = the kind of wound: 0 arm, 1 leg, 2 hand only, 3 foot only (game.dll CoopLimbCut)
-dying local.a local.attacker local.leg local.bleed local.mod:{
+// local.side = which side lost it: 0 right, 1 left (game.dll, dismember-33)
+dying local.a local.attacker local.leg local.bleed local.mod local.side:{
 	if( local.a == NULL || local.a == NIL ){ end }
+	if( local.side == NIL ){ local.side = 0 }
+	local.tcut = level.time
 	waitframe	// the cutting hit may also have been his death: then he is a body, and the body path owns him
 	if( local.a == NULL || local.a == NIL || !( isAlive local.a ) ){ end }
 	if( local.a.flags["coop_limbDying"] == 1 ){ end }
@@ -43,9 +46,16 @@ dying local.a local.attacker local.leg local.bleed local.mod:{
 	// it; a lost hand (2) keeps him kneeling much longer, gripping the wrist, before the slow bleed puts him down
 	local.a.blendtime = 0.2
 	if( local.leg == 1 || local.leg == 3 ){
-		// straight from the flinch to the ground: standtoknees STARTS upright, so it stood him back up on the stump
-		// for a second before folding (coordinator QA, dismember-32)
-		waitthread dying_play local.a unarmed_pain_kneestofloor
+		// [user 2026-12-16] "you'd go down instantly if you lost a leg": the support is gone, so he falls on the cut
+		// frame itself, toward the missing side - no flinch, no kneel. death_right / death_left fall from standing; at
+		// 2.2x (engine coop_animrate) the body is down in ~0.35 s. Then the writhe takes over on the floor (dismember-33)
+		local.a.blendtime = 0.05
+		if( getcvar "coop_goreDebug" == "1" ){ local.a thread dying_fallclock local.tcut }
+		local.a coop_animrate 2.7
+		if( local.side == 1 ){ waitthread dying_play local.a death_left }
+		else{ waitthread dying_play local.a death_right }
+		if( local.a != NULL ){ local.a coop_animrate 1 }
+		local.a.blendtime = 0.35
 	}
 	else{
 		waitthread dying_play local.a unarmed_pain_standtoknees
@@ -75,6 +85,20 @@ dying local.a local.attacker local.leg local.bleed local.mod:{
 	waitthread dying_play local.a unarmed_pain_floortodeath
 	if( local.a == NULL || !( isAlive local.a ) ){ end }
 	waitthread dying_kill local.a local.attacker local.mod
+}end
+
+// QA (coop_goreDebug 1): the time from the cut to the body on the ground - the head under 24 u above his feet
+dying_fallclock local.t0:{
+	local.h = self gettagposition "Bip01 Head"
+	while( self != NULL && isAlive self && level.time - local.t0 < 3 ){
+		local.h = self gettagposition "Bip01 Head"
+		if( local.h[2] - self.origin[2] < 24 ){
+			println ( "^~^~^ LIMBFALL ent " + self.entnum + " down " + ( level.time - local.t0 ) + " s after the cut" )
+			end
+		}
+		waitframe
+	}
+	println ( "^~^~^ LIMBFALL ent " + self.entnum + " not down after 3 s" )
 }end
 
 // DEATH through the real path
@@ -205,6 +229,35 @@ dev_poll:{
 			println ( "^~^~^ LIMBDEV viewgib " + local.g.entnum + " of " + $coop_limbgib.size )
 			continue
 		}
+		if( local.w == "wallspot" ){	// wallspot <gap>: turn to the nearest wall around this lane; "spawn 130" then puts
+			// him <gap> u in front of it (the close-up set's grenade-by-a-wall / shell-by-a-building rows)
+			local.gap = 40
+			if( local.arg != "" ){ local.gap = float local.arg }
+			local.st = local.p.origin + ( 0 0 40 )
+			local.best = 999999
+			local.bd = NIL
+			for( local.y = 0; local.y < 360; local.y = local.y + 10 ){
+				local.f = angles_toforward ( 0 local.y 0 )
+				local.e = trace local.st ( local.st + ( vector_scale local.f 900 ) ) 1
+				local.d = vector_length ( local.e - local.st )
+				// a WALL: the same distance at knee and at head height (a rubble bank's slope is nearer low down)
+				local.e2 = trace ( local.st + ( 0 0 60 ) ) ( local.st + ( 0 0 60 ) + ( vector_scale local.f 900 ) ) 1
+				local.d2 = vector_length ( local.e2 - ( local.st + ( 0 0 60 ) ) )
+				if( local.d < 880 && local.d > 60 && local.d < local.best && local.d2 - local.d < 10 && local.d - local.d2 < 10 ){ local.best = local.d; local.bd = local.f; local.by = local.y }
+			}
+			if( local.bd == NIL ){ println "^~^~^ LIMBDEV no wall"; continue }
+			local.hit = local.st + ( vector_scale local.bd local.best )
+			local.p.origin = local.hit - ( vector_scale local.bd ( local.gap + 130 ) ) - ( 0 0 40 )
+			local.p.viewangles = ( 0 local.by 0 )
+			level.coop_limbDevWallDir = local.bd
+			println ( "^~^~^ LIMBDEV wallspot dist " + local.best + " yaw " + local.by )
+			continue
+		}
+		if( local.w == "slow" ){	// slow <timescale>: the close-up set's slow motion at the cut (1 = back to normal)
+			setcvar "timescale" local.arg
+			println ( "^~^~^ LIMBDEV slow " + local.arg )
+			continue
+		}
 		if( local.w == "spawn" ){
 			local.fwd = angles_toforward ( 0 local.p.viewangles[1] 0 )
 			local.a = spawn models/human/german_wehrmact_soldier.tik
@@ -247,7 +300,7 @@ dev_poll:{
 				local.va = vector_toangles local.v
 				local.v = angles_toforward ( 0 ( local.va[1] + ( float local.yo ) ) 0 )
 			}
-			local.p.origin = local.t.origin + ( vector_scale local.v local.dd ) + ( 0 0 8 )
+			local.p.origin = waitthread dev_camspot local.t.origin local.v local.dd ( local.t gettagposition "Bip01 Pelvis" )
 			local.pos = local.t gettagposition "Bip01 Pelvis"
 			waitframe
 			local.pos = local.t gettagposition "Bip01 Pelvis"
@@ -255,6 +308,69 @@ dev_poll:{
 			local.ang = vector_toangles ( local.pos - local.eye )
 			local.p.viewangles = ( local.ang[0] local.ang[1] 0 )
 			println ( "^~^~^ LIMBDEV view " + local.dd + " ent " + local.t.entnum )
+		}
+		else if( local.w == "viewbone" || local.w == "viewpool" ){
+			// viewbone <dist> <yawoffset> <bone...>: a close-up on one bone (the stump) from <dist>, 3/4 off the current
+			// line. viewpool <dist> <yawoffset>: the ground under him (the pool), from higher up
+			local.dd = float local.arg
+			local.yo = float ( waitthread dev_word local.c 2 )
+			if( local.w == "viewbone" ){	// the bone name (may hold spaces) starts after the third word
+				local.w1 = waitthread dev_word local.c 1
+				local.w2 = waitthread dev_word local.c 2
+				local.bone = waitthread dev_rest local.c ( local.w.size + local.w1.size + local.w2.size + 3 )
+			}
+			else{ local.bone = "Bip01 Pelvis" }
+			local.pos = local.t gettagposition local.bone
+			local.v = local.p.origin - local.pos
+			local.va = vector_toangles ( local.v[0] local.v[1] 0 )
+			local.v = angles_toforward ( 0 ( local.va[1] + local.yo ) 0 )
+			local.p.origin = waitthread dev_camspot ( local.pos[0] local.pos[1] local.t.origin[2] ) local.v local.dd local.pos
+			waitframe
+			local.pos = local.t gettagposition local.bone
+			if( local.w == "viewpool" ){ local.pos = ( local.pos[0] local.pos[1] ( local.t.origin[2] + 2 ) ) }
+			local.eye = waitthread dev_eye local.p
+			local.ang = vector_toangles ( local.pos - local.eye )
+			local.p.viewangles = ( local.ang[0] local.ang[1] 0 )
+			println ( "^~^~^ LIMBDEV " + local.w + " " + local.dd + " " + local.bone + " ent " + local.t.entnum + " cam " + local.p.origin + " him " + local.t.origin )
+		}
+		else if( local.w == "viewpiece" ){	// viewpiece <dist> <k>: the k-th piece nearest HIM (1 = nearest), from <dist>
+			local.dd = float local.arg
+			local.k = int ( waitthread dev_word local.c 2 )
+			local.n = 0
+			if( $coop_limbgib != NULL ){ local.n = $coop_limbgib.size }
+			local.used = NIL
+			local.used[0] = 0
+			local.g = NIL
+			for( local.r = 1; local.r <= local.k; local.r++ ){
+				local.g = NIL
+				local.best = 999999
+				for( local.j = 1; local.j <= local.n; local.j++ ){
+					if( local.used[local.j] == 1 ){ continue }
+					local.d = vector_length ( $coop_limbgib[local.j].pivot - local.t.origin )
+					if( local.d < local.best && local.d < 900 ){ local.best = local.d; local.g = local.j }
+				}
+				if( local.g == NIL ){ break }
+				local.used[local.g] = 1
+			}
+			if( local.g == NIL ){ println ( "^~^~^ LIMBDEV no piece " + local.k ); continue }
+			local.e = $coop_limbgib[local.g]
+			local.o = local.e.pivot
+			// the camera stands BEYOND the piece, looking back past it at him (the piece in front, the body behind); kept
+			// out of walls (a trace out from the piece) and on the ground there
+			local.v = local.o - local.t.origin
+			local.v = ( local.v[0] local.v[1] 0 )
+			if( vector_length local.v < 4 ){ local.v = local.o - local.p.origin; local.v = ( 0 0 0 ) - ( local.v[0] local.v[1] 0 ) }
+			local.v = vector_normalize local.v
+			local.gnd = waitthread dev_camspot local.o local.v local.dd ( local.o + ( 0 0 2 ) )
+			local.p.origin = local.gnd	// the camera stands on the ground there
+			waitframe
+			local.eye = waitthread dev_eye local.p
+			local.ang = vector_toangles ( local.o - local.eye )
+			local.p.viewangles = ( local.ang[0] local.ang[1] 0 )
+			println ( "^~^~^ LIMBDEV viewpiece " + local.k + " ent " + local.e.entnum + " at " + local.o + " of " + local.n )
+			local.top = trace ( local.o + ( 0 0 400 ) ) local.o 1
+			local.bot = trace ( local.o + ( 0 0 2 ) ) ( local.o - ( 0 0 400 ) ) 1
+			println ( "^~^~^ LIMBDEV probe piece " + local.e.entnum + " surface-above " + local.top + " floor-below " + local.bot + " victim " + local.t.origin )
 		}
 		else if( local.w == "fire" ){	// fire <projectile tik> <body|near|sky>: ONE real projectile (script_aimedstrafinggunfire)
 			local.mode = waitthread dev_word local.c 2
@@ -267,6 +383,12 @@ dev_poll:{
 			else if( local.mode == "sky" ){	// artillery / mortar: down out of the sky, 48u from his feet
 				local.aim.origin = local.t.origin + ( vector_scale local.fwd 48 )
 				local.from = local.aim.origin + ( 60 0 700 )
+			}
+			else if( local.mode == "wall" && level.coop_limbDevWallDir != NIL ){	// wall: 56u short of him on the open side,
+				// fired along the line from the open side into the wall (the camera can stand off to the side)
+				local.wd = level.coop_limbDevWallDir
+				local.aim.origin = local.t.origin - ( vector_scale local.wd 56 )
+				local.from = local.t.origin - ( vector_scale local.wd 170 ) + ( 0 0 70 )
 			}
 			else{	// near: a ground strike 56u short of him, from the player's side
 				local.aim.origin = local.t.origin - ( vector_scale local.fwd 56 )
@@ -304,14 +426,18 @@ dev_poll:{
 			println ( "^~^~^ LIMBDEV kill ent " + local.t.entnum )
 		}
 		else if( local.w == "nade" ){
-			local.at = local.t.origin + ( 0 0 4 )
+			local.at = local.t.origin + ( 0 0 32 )	// +4 / +16 sat in the ground on a slope: radiusdamage never reached him
+			local.h0 = local.t.health
 			local.x = spawn script_model model "models/fx/grenexp_base.tik"	// a bare tik spawn is refused (bug-3476)
 			local.x.origin = local.at
 			local.x notsolid
 			local.x anim start
 			local.x playsound explo_close
 			radiusdamage local.at 300 260
-			println ( "^~^~^ LIMBDEV nade ent " + local.t.entnum )
+			waitframe
+			local.h1 = NIL
+			if( local.t != NULL ){ local.h1 = local.t.health }
+			println ( "^~^~^ LIMBDEV nade ent " + local.t.entnum + " health " + local.h0 + " -> " + local.h1 )
 		}
 		else if( local.w == "boom" ){	// boom <dist>: global/exploder.scr's own blast (explosion_tank + radiusdamage <dmg>
 			local.dd = 90		// 512, exploder.scr:320) and t1l1's truck kill (radiusdamage 300 500): the map-script path
@@ -337,6 +463,13 @@ dev_nearest local.p:{
 }end local.best
 
 dev_clear:{
+	// the flying pieces of the last row too: a close-up of "the nearest piece" must never find an old one
+	local.cap = 0
+	while( $coop_limbgib != NULL && $coop_limbgib.size > 0 && local.cap < 40 ){
+		$coop_limbgib[1] remove
+		local.cap++
+		waitframe
+	}
 	if( level.coop_limbDevAll == NIL ){ end }
 	for( local.i = 1; local.i <= level.coop_limbDevAll; local.i++ ){
 		local.e = level.coop_limbDevList[local.i]
@@ -379,3 +512,39 @@ dev_eye local.p:{
 	local.e = local.p gettagposition "eyes bone"
 	if( local.e == NIL ){ local.e = local.p.origin + ( 0 0 82 ) }
 }end local.e
+
+//-------------------------------------------------------------------------
+// dev_camspot <from> <dir> <dist>: a camera spot <dist> out along <dir> from <from>, never inside a wall or the
+// ground: traced out at chest height with a 16 u box, then dropped onto the floor. A bare origin step put the
+// camera inside a rubble bank by a wall (cu9 tank shell) and the clip showed the underside of the terrain.
+//-------------------------------------------------------------------------
+dev_camspot local.o local.v local.dd local.tgt:{
+	// the first of a fan of yaws (and shorter steps) whose spot: is on his level (within 40 u: a spot down a drop
+	// looked UP at him and showed sky, cu10), fits the player box (a spot in a bank put the eye in solid: the void
+	// colour, cu9/cu10) and sees <tgt> from a standing eye (a rubble crest or a stone block hid it, cu7/cu10)
+	local.a = local.o + ( 0 0 40 )
+	local.va = vector_toangles local.v
+	local.best = NIL
+	local.fit = NIL
+	for( local.q = 0; local.q < 9 && local.best == NIL; local.q++ ){
+		local.yy = local.va[1] + ( ( ( local.q + 1 ) / 2 ) * 35 ) * ( 1 - 2 * ( local.q % 2 ) )
+		local.vv = angles_toforward ( 0 local.yy 0 )
+		for( local.f = 1.0; local.f > 0.3 && local.best == NIL; local.f -= 0.25 ){
+			local.cam = trace local.a ( local.a + ( vector_scale local.vv ( local.dd * local.f ) ) ) 1 ( -16 -16 0 ) ( 16 16 16 )
+			local.gnd = trace local.cam ( local.cam - ( 0 0 240 ) ) 1
+			local.dz = local.gnd[2] - local.o[2]
+			if( local.dz > 40 || local.dz < -40 || vector_length ( local.gnd - local.o ) < ( local.dd * 0.3 ) ){ continue }
+			if( !( sighttrace ( local.gnd + ( 0 0 2 ) ) ( local.gnd + ( 0 0 3 ) ) 1 ( -16 -16 0 ) ( 16 16 70 ) ) ){ continue }
+			if( local.fit == NIL ){ local.fit = local.gnd }
+			if( sighttrace ( local.gnd + ( 0 0 80 ) ) local.tgt 1 ){ local.best = local.gnd }
+		}
+	}
+	if( local.best == NIL ){ local.best = local.fit }
+	// never under him: a floor below his feet is the hidden hull under a terrain gap (the camera saw the map from
+	// underneath, cu13 hand); the camera player is in noclip, so it can hold his level
+	if( local.best != NIL && local.best[2] < local.o[2] - 8 ){ local.best = ( local.best[0] local.best[1] ( local.o[2] - 8 ) ) }
+	if( local.best == NIL ){
+		local.cam = trace local.a ( local.a + ( vector_scale local.v local.dd ) ) 1 ( -16 -16 0 ) ( 16 16 16 )
+		local.best = trace local.cam ( local.cam - ( 0 0 240 ) ) 1
+	}
+}end local.best
