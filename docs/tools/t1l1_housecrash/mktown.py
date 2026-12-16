@@ -54,11 +54,13 @@ tik("twsmoke", "the burning town: a smoke column", [
     em(SM, rate=2.2, col=".31 .30 .31", a=0.6, life=52, s=(10, 15), grow=2.2, off=(250, 250, 400, 700), vel=(40, 40, 560, 680),
        accel=(9, -4, 0), fric=0.03, spin=6, fadein=3, fadedelay=26)])
 
-# [ta3] one big glow read as a round disc: many smaller ones spread wide make an uneven glow
+# [ta3/ta4] the big glow alone read as a round disc, smaller ones alone were too faint over the trees: both, plus a
+# wide dim layer that breaks the edge
 # the glow: a warm pool over the town and a broad glow in the sky above it that lights the underside of the smoke
 tik("twglow", "the burning town: its glow on the ground and in the sky over it", [
-    em(FX, rate=4, col="1 .45 .15", a=0.30, life=4, s=(40, 70), off=(1900, 900, 0, 300), fadein=1.5),
-    em(FX, rate=2.4, col="1 .38 .12", a=0.15, life=6, s=(120, 200), off=(2600, 1400, 1500, 6500), fadein=2)])
+    em(FX, rate=2, col="1 .45 .15", a=0.34, life=4, s=(75, 105), off=(900, 900, 0, 100), fadein=1.5),
+    em(FX, rate=1.2, col="1 .38 .12", a=0.20, life=6, s=(230, 320), off=(1600, 1600, 2500, 6000), fadein=2),
+    em(FX, rate=2.4, col="1 .40 .13", a=0.10, life=6, s=(110, 170), off=(2800, 1600, 0, 4500), fadein=2)])
 
 # a flare-up: something goes up in the town - a flash, a fireball climbing, a burst of dark smoke after it
 tik("twflare", "the burning town: a flare-up", [
