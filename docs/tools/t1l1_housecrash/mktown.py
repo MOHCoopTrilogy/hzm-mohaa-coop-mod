@@ -67,7 +67,7 @@ tik("twglow2", "the burning town: a side glow along the horizon", [
     em(BD, rate=1.0, col="1 .40 .13", a=0.22, life=4, s=(48, 52), off=(300, 300, 1300, 1500), fadein=1.5, fadedelay=1.5)])
 # the roofs and the church of the town, black against its own glow, just in front of the fires
 tik("twroofs", "the burning town: roofs and the church against the glow", [
-    em(RF, rate=1.0, col=".05 .04 .04", a=0.75, life=2.4, s=(2.6, 2.6), off=(0, 0, 150, 150), fadein=0.7, fadedelay=1.0)])
+    em(RF, rate=1.0, col=".05 .04 .04", a=0.85, life=2.4, s=(8, 8), off=(0, 0, 450, 450), fadein=0.7, fadedelay=1.0)])
 
 # a flare-up: something goes up in the town - a flash along the horizon, a fireball climbing, a burst of dark smoke
 tik("twflare", "the burning town: a flare-up", [
@@ -88,11 +88,15 @@ def tga(a, name):
     Image.fromarray(rgba, "RGBA").save(TD + "\\" + name)
 # the band: 512 x 128, gaussian across, exponential up from the bottom, feathered to zero on every edge
 x = np.linspace(-1, 1, 512)[None, :]; y = np.linspace(0, 1, 128)[:, None]   # y 0 top .. 1 bottom
-fx = np.exp(-(x / 0.42) ** 2) * np.cos(np.clip(np.abs(x), 0, 1) * np.pi / 2) ** 0.5
+def sst(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+# [tc3] sqrt(cos) tapers have an infinite slope at the border = a visible dome rim; gaussians that are ~0 by the edge, smoothstep only as a last guard
+fx = np.exp(-(x / 0.30) ** 2) * sst((1 - np.abs(x)) / 0.35)
 up = 1 - y
-fy = np.exp(-up / 0.30) * np.cos(np.clip(up, 0, 1) * np.pi / 2) ** 0.5
-fy = fy * np.clip(up / 0.12, 0, 1) ** 1.5             # bottom feather (it sits under the horizon line)
-tga(fx * fy / (fx * fy).max(), "twband.tga")
+fy = np.exp(-(up / 0.42) ** 2 * 2.2) * sst((1 - up) / 0.4)
+fy = fy * sst(up / 0.14)             # bottom feather (it sits under the horizon line)
+b = fx * fy / (fx * fy).max()
+b = b + (np.random.default_rng(7).random(b.shape) - 0.5) / 255 * (b > 0.002)   # dither: no 8-bit contour rings
+tga(b, "twband.tga")
 # the roofs: 1024 x 128, gabled houses of mixed height along the bottom and the church with its tower near the middle
 S = 4; im = Image.new("L", (1024 * S, 128 * S), 0); d = ImageDraw.Draw(im)
 rng = np.random.default_rng(1944); xx = 0
