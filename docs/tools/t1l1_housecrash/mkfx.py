@@ -39,6 +39,10 @@ def planks(cnt,v,up,mn,mx): x=stones(cnt,v,up,mn,mx); x[1]="model models/fx/crat
 tik("wallblow","the corner of the house bursts",[dust(16,1.5,3.6,330,(20,300),col="0.56 0.45 0.36",a=.50),dust(7,2.4,5.0,140,(40,170),col="0.50 0.41 0.33",a=.34),stones(16,520,(120,700),1.2,3.2),planks(14,480,(100,720),1.4,3.4)],False)
 tik("dust","masonry lands: a low roll of dust",[dust(9,1.2,5.0,230,(10,90)),stones(5,260,(80,300),1.0,2.4)],False)
 tik("dirtburst","the belly hits the field",[dust(14,1.2,3.6,380,(160,620),"0.15 0.125 0.10",.9,60),["","model bh_dirt_piece.spr","count 70","color 0.2 0.17 0.14","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
+# [user 2026-12-15 gliders: "the dust lit by the moon"] the gliders come down far from any fire: their dust is the moonlit
+# grey-blue of the night ground haze (the house crash's warm brown dust reads black out there), paler and longer-lived
+tik("gl_dust","a glider's dust, moonlit",[dust(14,1.6,6.5,260,(20,140),"0.40 0.42 0.47",.55,110),stones(4,240,(80,280),1.0,2.0)],False)
+tik("gl_dirt","a glider's belly or nose hits the field: earth and moonlit dust",[dust(16,1.4,4.6,400,(160,600),"0.36 0.37 0.41",.60,70),["","model bh_dirt_piece.spr","count 70","color 0.26 0.23 0.20","alpha 1","life 1.8 0.5","scalemin 0.3","scalemax 1.2","offset crandom 80 crandom 80 range 0 20","randvel crandom 620 crandom 620 range 260 1000","accel 0 0 -900","angles 0 0 crandom 180","avelocity 0 0 crandom 300"]],False)
 # ---- sounds
 A=[("coop_hc_lead","sound/vehicle/coop_c47_dive.wav","1.1 0.0 0.86 0.0 2600 15000"),("coop_hc_roar","sound/vehicle/c47_loop.wav","1.8 0.0 1.12 0.0 3000 18000"),("coop_hc_dive","sound/vehicle/coop_c47_dive.wav","2.2 0.0 1.0 0.0 3000 16000"),
 ("coop_hc_tree","sound/mechanics/tree_explode1.wav","2.2 0.0 0.85 0.0 1800 9000"),("coop_hc_tear","sound/vehicle/truck_crash_start2.wav","2.4 0.0 0.72 0.0 2200 12000"),
