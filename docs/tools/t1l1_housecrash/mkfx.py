@@ -29,7 +29,7 @@ tik("blaze","the wreck and the broken corner burn: tall flames, embers, light on
 tik("burn","burning oil in the furrow: low flames",[flame(20,.65,1.0,2.4,(60,34,6),(10,70)),ember(5,50,(60,200))])
 # [user 2026-12-15 "the explosions should do the illumination, same with the fires"] one flickering light per cluster of fires,
 # not one per fire: the engine draws 32 dlights a frame and the drop zone's crashes use 8 of them
-tik("glow","the light of the burning fuselage and the furrow behind it (one light for the whole cluster)",[["firelight 1.0 0.50 0.17 1050 0.28","offset 0 0 60"]])
+tik("glow","the light of the burning fuselage and the furrow behind it (one light for the whole cluster)",[["firelight 0.85 0.43 0.15 1000 0.28","offset 0 0 60"]])
 tik("leaves","a treetop cut by the wing",[["","model bh_foliage_leaf.tik" if 0 else "model models/fx/bh_foliage_leaf.tik","count 34","life 2.6 0.8","scalemin 1.2","scalemax 2.6","offset crandom 110 crandom 110 crandom 110","randvel crandom 300 crandom 300 range -40 360","accel 0 0 -330","angles crandom 180 crandom 180 crandom 180","avelocity crandom 400 crandom 400 crandom 400"],
  ["","model models/fx/bh_wood_piece.tik","count 18","life 1.8 0.5","scalemin 1.6","scalemax 4.0","offset crandom 90 crandom 90 crandom 90","randvel crandom 380 crandom 380 range 0 380","accel 0 0 -800","angles crandom 180 crandom 180 crandom 180","avelocity crandom 600 crandom 600 crandom 600"],
  ["","model "+PU,"count 5","color 0.13 0.14 0.10","alpha 0.5","life 2.4 0.5","scalemin 0.6","scalemax 1.1","scalerate 0.3","offset crandom 80 crandom 80 crandom 80","randvel crandom 60 crandom 60 crandom 40","angles 0 0 crandom 180","fadein 0.05","fadedelay 0.7","fade","spritegridlighting"]],False)
