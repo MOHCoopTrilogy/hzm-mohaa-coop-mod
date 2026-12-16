@@ -64,13 +64,17 @@ def grp(L):
 WN=[w for w in win.windows() if max(w['N'][0],w['N'][1])>.985 and (w['hi']-w['lo']).max()>70 and np.sort(w['hi']-w['lo'])[1]>60 and w['c'][0]>(-6300 if w['N'][0]>.9 else -6700) and not (w['N'][1]>.9 and w['c'][1]<-1860) and F(w['c'])[0]>.12]
 H0=np.array((-6230.,-1950.,-6330.)); WN.sort(key=lambda w:np.linalg.norm((w['c']-H0)*np.array((.6,1,1)))); print(len(WN),'windows'); G=[[] for _ in range(4)]
 for i,w in enumerate(WN): w['g']=min(3,i*4//len(WN)); w['t']=1+i%2; G[w['g']].append(w); print(i,w['g'],w['k'],w['c'].round(),(w['hi']-w['lo']).round(),w['N'].round(1))
-MAT={}
+MAT={}; HOLE=set()
 def facing(w,d): return [([q[0]+w['N']*d for q in p],w['N'],[((q[1][0]-win.R[w['k']][0])/(win.R[w['k']][1]-win.R[w['k']][0]),(q[1][1]-win.R[w['k']][2])/(win.R[w['k']][3]-win.R[w['k']][2])) for q in p]) for p in w['p']]
 for g,L in enumerate(G,1):
     for pre,d in (('win',.7),('out',1.0)):
         S={}
         for w in L: S.setdefault('hf_%s_%s%d'%(pre,KEY[w['k']],w['t']),[]).extend(facing(w,d))
         write('hc_%s%d'%({'win':'glow','out':'open'}[pre],g),{m:grp(x) for m,x in S.items()},'the farmhouse burns: windows, group %d'%g); MAT.update({m:0 for m in S})
+    S={}
+    for w in L:
+        if w['N'][0]>.9: S.setdefault('hf_hole_%s%d'%(KEY[w['k']],w['t']),[]).extend(facing(w,1.0))
+    if S: write('hc_hole%d'%g,{m:grp(x) for m,x in S.items()},'the farmhouse: windows blown out by the crash, group %d'%g); MAT.update({m:0 for m in S}); HOLE.add(g)
     S=[]
     for w in L:
         n=w['N']; e=np.array((n[1],-n[0],0.)); e=np.array((0,1.,0)) if n[0]>.9 else np.array((-1.,0,0)); hw=max((w['hi']-w['lo'])[:2])/2; zt=w['hi'][2]-10; top=zt+(w['hi'][2]-w['lo'][2])*1.25; c=w['c'].copy()
@@ -107,6 +111,7 @@ def sh(n,b): o.extend(["coop_hc_"+n,"{"]+["\t"+x for x in b]+["}",""])
 ph=0
 for m in sorted(MAT):
     ph+=.23; t=m[3:]
+    if t.startswith('hole'): sh(m,["polygonOffset","{","\tmap %sout_%s.jpg"%(B,t[5:]),"\trgbGen identity","}"]); continue
     if t.startswith('win'): sh(m,["polygonOffset","{","\tmap %s%s.tga"%(B,t),"\tblendFunc GL_SRC_ALPHA GL_ONE","\trgbGen wave noise 0.72 0.24 %.2f 5"%(ph%1),"\talphaGen entity","}"])
     else: sh(m,["polygonOffset","{","\tmap %s%s.tga"%(B,t),"\trgbGen identity","}","{","\tmap %s%s_g.tga"%(B,t),"\tblendFunc add","\trgbGen wave noise 0.80 0.20 %.2f 6"%(ph%1),"}"])
 for n,t in (('plume','plume'),('char','sootwall')): sh('hf_'+n,["polygonOffset","{","\t%s %s%s.tga"%("clampmap" if n=='plume' else "map",B,t),"\tblendFunc blend","\trgbGen identity","\talphaGen entity","}"])
@@ -131,34 +136,44 @@ tik('winfar','flames out of a window, the small one',[fl(10,1.2,.9,1.8,"range 0 
 tik('roof','flames through the roof, as high as a storey',[fl(14,1.45,1.9,3.8,"crandom 46 crandom 74 range -6 40","crandom 14 crandom 18 range 78 90"),fl(8,1.75,2.4,4.6,"crandom 34 crandom 58 range 44 50","crandom 16 crandom 20 range 92 96",1,.46),sm(2.4,7.5,1.5,2.5,.42,"crandom 40 crandom 60 range 150 50","crandom 18 crandom 18 range 72 46",.62),em(13,"crandom 60 crandom 80 range 20 60",(110,210)),glow(7,11,"0 0 90")])
 tik('eaves','smoke pressed out under the eaves',[sm(3.4,3.8,.45,.8,.55,"range 0 10 crandom 150 range -6 8","range 12 22 crandom 12 range 18 24",.42,"0.11 0.10 0.10")])
 tik('column','the smoke over the burning house, lit from below',[sm(1.5,15,3.2,5.0,.40,"crandom 70 crandom 190 range 0 60","crandom 14 crandom 16 range 62 34",.66,"0.085 0.074 0.070","7 4 2"),sm(2.0,5.0,2.6,4.2,.35,"crandom 70 crandom 190 range -40 60","crandom 12 crandom 12 range 70 30",.55,"0.62 0.27 0.08","5 3 2"),em(16,"crandom 90 crandom 210 range -20 80",(100,230),4.6)])
-tik('light1','the light of the fire: the broken corner and the fuel round it',[["firelight 1.55 0.80 0.26 1600 0.30","offset 0 0 0"]]); tik('light2','the light of the fire: the front of the house',[["firelight 1.50 0.78 0.25 1700 0.28","offset 0 0 0"]]); tik('light3','the light of the fire: through the roof, on the trees and the smoke',[["firelight 1.45 0.74 0.22 2100 0.26","offset 0 0 0"]])
+tik('light1','the light of the fire: the broken corner and the fuel round it',[["firelight 1.30 0.66 0.21 1600 0.30","offset 0 0 0"]]); tik('light2','the light of the fire: the front of the house',[["firelight 1.50 0.78 0.25 1700 0.28","offset 0 0 0"]]); tik('light3','the light of the fire: through the roof, on the trees and the smoke',[["firelight 1.45 0.74 0.22 2100 0.26","offset 0 0 0"]])
 burst=["model cfx_ember.spr","color 1 0.70 0.34","alpha 1","life 2.8 1.2","scalemin 0.05","scalemax 0.16","offset crandom 70 crandom 100 range 0 40","randvel crandom 190 crandom 220 range 150 520","accel 14 8 -120","fadein 0.04","fadedelay 1.2","fade"]
 def wr(L): return ["count %d"%L[0]]+L[1]
 tik('fall','part of the roof goes in: sparks, dust, a ball of flame',[],[wr([110,burst]),wr([12,["model "+FS[0],"color 1 0.66 0.36","alpha 0.7","life 1.3 0.4","scalemin 3.0","scalemax 6.0","scalerate 0.3","offset crandom 80 crandom 100 range 0 40","randvel crandom 60 crandom 70 range 70 220","angles 0 0 crandom 60","fadein 0.06","fadedelay 0.5","fade"]]),wr([12,["model "+PS,"color 0.15 0.125 0.11","alpha 0.7","life 5.0 1.4","scalemin 1.6","scalemax 2.8","scalerate 0.5","offset crandom 90 crandom 110 range 0 40","randvel crandom 90 crandom 100 range 40 190","angles 0 0 crandom 180","fadein 0.1","fadedelay 1.6","fade"]])])
 tik('pane','a window bursts',[],[wr([16,["model cfx_ember.spr","color 1 0.75 0.4","alpha 1","life 1.0 0.4","scalemin 0.04","scalemax 0.1","offset crandom 20 crandom 20 crandom 26","randvelaxis range 60 220 crandom 110 range -20 150","accel 0 0 -500","fade"]]),wr([4,["model "+FS[0],"color 1 0.66 0.36","alpha 0.75","life 0.6 0.2","scalemin 1.0","scalemax 2.2","scalerate 0.8","offset crandom 14 crandom 14 crandom 16","randvelaxis range 40 90 crandom 30 range 10 70","angles 0 0 crandom 60","fadein 0.03","fadedelay 0.2","fade"]])])
+tik('blow','a window blown out by the blast: glass, splinters of the frame, dust and smoke out of it',[],[
+ wr([30,["model glass_small.spr","color 1 1 1","alpha 1","life 1.6 0.5","scalemin 0.08","scalemax 0.40","offset crandom 18 crandom 22 crandom 30","randvelaxis range 260 620 crandom 170 range 40 260","accel 0 0 -700","collision","bouncefactor 0.3","randomroll","fadedelay 1.1","fade"]]),
+ wr([6,["model models/fx/crates/crate-jib-splinter.tik","life 2.6 0.6","offset crandom 18 crandom 24 crandom 30","randvelaxis range 200 460 crandom 140 range 60 240","accel 0 0 -800","collision","bouncefactor 0.3","avelocity crandom 500 crandom 500 crandom 500","scalemin 0.5","scalemax 0.9","fadedelay 2.0","fade"]]),
+ wr([3,["model "+PS,"color 0.36 0.31 0.27","alpha 0.55","life 2.6 0.6","scalemin 0.8","scalemax 1.4","scalerate 0.9","offset crandom 10 crandom 16 crandom 20","randvelaxis range 120 220 crandom 50 range 20 70","angles 0 0 crandom 180","fadein 0.05","fadedelay 0.6","fade"]])])
 # ---- the time table (seconds after the house is hit)
 E=[]; add=lambda t,*a:E.append((t,)+a)
 v=lambda p:"( %.0f %.0f %.0f )"%tuple(p)
 # [user 2026-12-15 "to be clear the crash caused it, shouldn't it be more on fire?"] hundreds of gallons of fuel into a timber house:
 # the impact side goes at once, the rest is engulfed within ~45 s
-ST={1:(1,4),2:(8,16),3:(16,26),4:(25,36)}   # group: glow from, panes out at
+ST={1:(1,4),2:(14,30),3:(34,56),4:(58,82)}   # group: glow from, panes out at (east windows: already blown out at the hit)
+BLOW=sorted([w for w in WN if w['N'][0]>.9],key=lambda w:np.linalg.norm((w['c']-H0)*np.array((.6,1,1))))
+for k,w in enumerate(BLOW):   # the shock wave runs along the wall, nearest the corner first, over 0.35 s
+    tb=.05+.35*k/max(1,len(BLOW)-1); add(tb,'fx','blow',w['c']+w['N']*6,0,4); add(tb,'snd','coop_house_pane',w['c'])
+for g in sorted(HOLE): add(.05,'model','hole%d'%g,0)
 FLAME={}; fi=0
 for g in (1,2,3,4):
-    a,b=ST[g]; add(a,'model','glow%d'%g,16); add(b,'model','open%d'%g,0); add(b+.3,'drop','glow%d'%g); add(b+8,'model','soot%d'%g,20)
+    a,b=ST[g]; add(a,'model','glow%d'%g,16); add(b,'model','open%d'%g,0); add(b+.3,'drop','glow%d'%g); add(b+12,'model','soot%d'%g,30)
+    if g in HOLE: add(b+.3,'drop','hole%d'%g)
     for i,w in enumerate(G[g-1]):
-        p=w['c'].copy(); p[2]=w['lo'][2]+6; p+=w['N']*4; yaw=0 if w['N'][0]>.9 else 90; tt=b+i*.55; add(tt,'fx','pane',w['c']+w['N']*5,yaw,4); add(tt,'snd','coop_house_pane',w['c'])
-        add(tt+1.2+.4*i,'stay','win' if fi%3!=2 else 'winfar',p,yaw); fi+=1   # every window pours flame
-add(2,'sound','coop_house_crackle'); add(0.3,'light','light1',(-6040,-1830,-6470)); add(14,'light','light2',(-6120,-2380,-6380))
-add(12,'stay','eaves',(-6150,-2600,-6250),0); add(20,'stay','eaves',(-6205,-2290,-6190),0)
-add(30,'sound','coop_house_roar')
-TA=75;TB=115
+        p=w['c'].copy(); p[2]=w['lo'][2]+6; p+=w['N']*4; yaw=0 if w['N'][0]>.9 else 90; tt=b+i*1.6
+        if w['N'][0]<=.9: add(tt,'fx','pane',w['c']+w['N']*5,yaw,4); add(tt,'snd','coop_house_pane',w['c'])
+        add(tt+2.5+.8*i,'stay','win' if fi%3!=2 else 'winfar',p,yaw); fi+=1   # every window pours flame, room after room
+add(2,'sound','coop_house_crackle'); add(0.3,'light','light1',(-6040,-1830,-6470)); add(30,'light','light2',(-6120,-2380,-6380))
+add(40,'stay','eaves',(-6150,-2600,-6250),0); add(28,'stay','eaves',(-6205,-2290,-6190),0)
+add(50,'sound','coop_house_roar')
+TA=115;TB=150
 # the roof catches well before it goes in
-add(6,'stay','column',(-6150,-1900,-6000),0); add(34,'stay','roof',RA+np.array((-14,0,-6)),0); add(38,'light','light3',(-6260,-2250,-6020)); add(42,'stay','roof',(-6400,-2000,-5990),0); add(48,'stay','roof',RB+np.array((-14,0,-6)),0)
-add(26,'stay','eaves',(RA+np.array((14,0,10))),0); add(TA,'fall',RA); add(TA+.35,'model','roofa',0); add(40,'stay','column',(-6380,-2260,-5880),0)
-add(55,'model','charred',90); add(TB,'fall',RB); add(TB+.35,'model','roofb',0)
-for t,p in ((170,(-6330,-2480,-6100)),(240,(-6380,-2020,-6060)),(330,(-6330,-2640,-6120))): add(t,'fall',p)
+add(6,'stay','column',(-6150,-1900,-6000),0); add(40,'stay','roof',(-6400,-2000,-5990),0); add(62,'stay','roof',RA+np.array((-14,0,-6)),0); add(64,'light','light3',(-6260,-2250,-6020)); add(84,'stay','roof',RB+np.array((-14,0,-6)),0)
+add(54,'stay','eaves',(RA+np.array((14,0,10))),0); add(TA,'fall',RA); add(TA+.35,'model','roofa',0); add(70,'stay','column',(-6380,-2260,-5880),0)
+add(95,'model','charred',90); add(TB,'fall',RB); add(TB+.35,'model','roofb',0)
+for t,p in ((200,(-6330,-2480,-6100)),(270,(-6380,-2020,-6060)),(360,(-6330,-2640,-6120))): add(t,'fall',p)
 from voxtab import TAB
-for i,(t,w) in enumerate(TAB): add(3+t*.35,'snd','coop_house_'+w,(-6190,-2690 if i%3 else -2610,-6290))   # the fire is fast now: the voices end by ~55 s
+for i,(t,w) in enumerate(TAB): add(3+t*.55,'snd','coop_house_'+w,(-6190,-2690 if i%3 else -2610,-6290))   # the fire is fast now: the voices end by ~80 s
 add(95,'furrow','')
 E.sort(key=lambda e:e[0]); s=["//-------------------------------------------------------------------","// HZM coop [house fire 2026-12-14] what happens when, seconds after the C-47 hits the farmhouse. GENERATED by","// docs/tools/t1l1_housecrash/mkburn.py; played by coop_t1l1_housefire.scr","//   k kind, n name, o place, a yaw or fade time (s), l life","//-------------------------------------------------------------------","main:"]
 for i,e in enumerate(E,1):
