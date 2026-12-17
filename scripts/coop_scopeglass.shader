@@ -11,13 +11,13 @@ coop_scope_glass_blue
 	nopicmip
 	{
 		map $whiteimage
-		rgbGen const ( 0.010 0.026 0.055 )
+		rgbGen const 0.010 0.026 0.055
 	}
 	{
 		map textures/coop_skins/env_lens.tga
 		blendFunc add
 		tcGen environment
-		rgbGen const ( 0.50 0.58 0.75 )
+		rgbGen const 0.50 0.58 0.75
 	}
 }
 
@@ -26,13 +26,13 @@ coop_scope_glass_green
 	nopicmip
 	{
 		map $whiteimage
-		rgbGen const ( 0.010 0.040 0.028 )
+		rgbGen const 0.010 0.040 0.028
 	}
 	{
 		map textures/coop_skins/env_lens.tga
 		blendFunc add
 		tcGen environment
-		rgbGen const ( 0.46 0.66 0.52 )
+		rgbGen const 0.46 0.66 0.52
 	}
 }
 
@@ -41,12 +41,12 @@ coop_scope_glass_amber
 	nopicmip
 	{
 		map $whiteimage
-		rgbGen const ( 0.060 0.032 0.006 )
+		rgbGen const 0.060 0.032 0.006
 	}
 	{
 		map textures/coop_skins/env_lens.tga
 		blendFunc add
 		tcGen environment
-		rgbGen const ( 0.72 0.55 0.28 )
+		rgbGen const 0.72 0.55 0.28
 	}
 }
