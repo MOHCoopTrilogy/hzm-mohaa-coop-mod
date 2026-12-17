@@ -15,6 +15,12 @@ coop_limbcap
 		blendFunc GL_ONE GL_ONE
 		rgbGen lightingSpherical
 	}
+	{	// [look pass 4] crater depth: a MULTIPLY by the vertex grey (1 at the lip, dark at the floor, the near wall darker).
+		// Every stump vertex is white, so stumps are unchanged.
+		map $whiteimage
+		blendFunc filter
+		rgbGen vertex
+	}
 }
 
 // coop_limbblood: blood soaked into the cloth around the cut - the body's own triangles near the rim drawn again
