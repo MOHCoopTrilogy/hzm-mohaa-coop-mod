@@ -16,6 +16,10 @@ ROWS = {
  "air_pt_pants": ("textures/models/human/usa_paratrooper/air_pt_pants", 2048),
  "uk_air_pt_coat": ("textures/models/human/uk_paratrooper/uk_air_pt_coat", 2048),
  "uk_air_pt_pants": ("textures/models/human/uk_paratrooper/uk_air_pt_pants", 2048),
+ # the discstock air_helm.dds is 1536x1536, the one non-power-of-two .dds in that pak: gl1 cannot resample a compressed
+ # NPOT upload and draws rainbow noise on every US airborne helmet; the same art resampled to 2048 here (out/air_helm.png
+ # = the discstock image decoded)
+ "air_helm": ("textures/models/human/usmaps/airborne/air_helm", 2048),
 }
 for c, p in (("air_coat", "textures/models/human/usmaps/airborne/air_coat"), ("air_pt_coat", "textures/models/human/usa_paratrooper/air_pt_coat"),
              ("uk_air_pt_coat", "textures/models/human/uk_paratrooper/uk_air_pt_coat")):

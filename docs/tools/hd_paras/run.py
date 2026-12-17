@@ -41,16 +41,12 @@ with B.Client(map="t1l1", folder=CL, w=1152, h=648, renderer=rend, sets=sets, na
         if c.wait(r"PARAS wait", 6, st): break
     m = c.wait(r"PARAS done", 700)
     print("done", bool(m), flush=True)
-    # imagelist over rcon (a stufftext'd imagelist never reaches the log): collect every reply packet
-    import socket
-    so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); so.settimeout(2.0)
-    so.sendto(B.MAGIC + b"\x02rcon " + c.pw.encode() + b" imagelist", ("127.0.0.1", c.port))
-    chunks = []
-    try:
-        while True: chunks.append(so.recvfrom(65536)[0][4:].decode("latin-1"))
-    except socket.timeout:
-        pass
-    so.close()
+    # imagelist through an exec'd cfg (rcon only redirects prints made during the rcon call itself)
+    st0 = len(c.text())
+    try: c.step(["imagelist"], 60)
+    except RuntimeError as e: print("imagelist step:", e)
+    time.sleep(1)
+    chunks = [c.text()[st0:]]
     open(os.path.join(OUT, "imagelist.txt"), "w", encoding="latin-1").write("".join(chunks))
     time.sleep(2)
     txt = c.text()
