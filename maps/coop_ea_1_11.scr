@@ -1074,9 +1074,14 @@ ea_dd local.i:{
 
 //[0.7.52, AUDIT gap 9] the original's WeatherExteriorTriggers (level.ea_wx_*): entering a box that names a weather
 //system turns it on for that player, crossing a box with none turns it off (1_11: STN_weather01 over the cemetery, four
-//off boxes round it). The original runs it per player round his camera; here one system stands at the ON box's centre
-//and runs while ANY player's state is on (coop deviation, FIDELITY C53). Off: the emitters stop and their particles
-//live out (13 s), longer than the record's 1 s transition. coop_eaWeatherZones 0 = never
+//off boxes round it). [eawx 2026-12-18] PER PLAYER, as the original: each player gets his own copy of the system, sent
+//to him alone (svflags +singleclient, the collectible.scr / duststorm.scr pattern), switched by HIS state only. It was
+//one shared system on while ANY player was on, so a player inside the church saw the cemetery's flakes (its emit box,
+//+-2400u, covers the church) whenever a team-mate stood outside. Guards the original does not need, because its state
+//is sampled every frame: off while he has no open sky overhead (officer.scr::coop_hasOpenSky - the 100u off strip in
+//the church can be crossed between two 0.5 s samples), off while dead or spectating, and his state forgotten on death
+//(a respawn starts off until he enters a box). Off: the emitter stops and its particles live out (13 s; the record's
+//transition is 1 s - FIDELITY C53, deviation listed). coop_eaWeatherZones 0 = never; coop_eaWxShared 1 = the old shared system
 ea_weather:{
 	if( level.ea_wx_n == NIL || getcvar "coop_eaWeatherZones" == "0" ){ end }
 	local.on = 0
@@ -1093,17 +1098,15 @@ ea_weather:{
 	local.tr = trace ( local.org + ( 0 0 64 ) ) ( local.org - ( 0 0 512 ) ) 1
 	local.org = local.tr
 	local.parts = level.ea_fxg[local.fx]
-	for( local.k = 1; local.k <= local.parts; local.k++ ){
-		local.m = level.ea_fxg_mdl[ ( local.fx + "_" + local.k ) ]
-		if( local.m == NIL ){ continue }
-		local.f = spawn ( "models/" + local.m )
-		if( local.f == NULL ){ continue }
-		local.f.origin = local.org
-		local.f svflags "+broadcast"
-		local.f anim stop
-		level.ea_wxEnt[local.k] = local.f
-	}
-	println( "^~^~^ EAWX ready " + local.fx + " at " + local.org + " parts " + local.parts )
+	local.shared = 0
+	if( getcvar "coop_eaWxShared" == "1" ){ local.shared = 1 }
+	level.ea_wxOrg = local.org
+	level.ea_wxFx = local.fx
+	level.ea_wxParts = local.parts
+	level.ea_wxOwn["init"] = 1
+	level.ea_wxLit["init"] = 1
+	level.ea_wxPE["init"] = 1
+	println( "^~^~^ EAWX ready " + local.fx + " at " + local.org + " parts " + local.parts + " shared " + local.shared )
 	local.lit = 0
 	while( 1 ){
 		wait 0.5
@@ -1111,21 +1114,68 @@ ea_weather:{
 		for( local.k = 1; local.k <= $player.size; local.k++ ){
 			local.p = $player[local.k]
 			if( local.p == NULL ){ continue }
-			for( local.i = 1; local.i <= level.ea_wx_n; local.i++ ){
-				local.o = level.ea_wx_pos[local.i]
-				local.h = level.ea_wx_half[local.i]
-				local.dx = local.p.origin[0] - local.o[0]
-				local.dy = local.p.origin[1] - local.o[1]
-				local.dz = local.p.origin[2] - local.o[2]
-				if( local.dx < 0 ){ local.dx = 0 - local.dx }
-				if( local.dy < 0 ){ local.dy = 0 - local.dy }
-				if( local.dz < 0 ){ local.dz = 0 - local.dz }
-				if( local.dx <= local.h[0] && local.dy <= local.h[1] && local.dz <= local.h[2] ){
-					if( level.ea_wx_fx[local.i] != "" ){ local.p.flags["coop_eaWx"] = 1 }
-					else{ local.p.flags["coop_eaWx"] = 0 }
+			local.alive = 1
+			if( local.p.health <= 0 ){ local.alive = 0 }
+			if( level.gametype != 0 ){
+				if( local.p.dmteam == "spectator" ){ local.alive = 0 }
+			}
+			if( local.alive == 0 ){ local.p.flags["coop_eaWx"] = 0 }
+			else{
+				for( local.i = 1; local.i <= level.ea_wx_n; local.i++ ){
+					local.o = level.ea_wx_pos[local.i]
+					local.h = level.ea_wx_half[local.i]
+					local.dx = local.p.origin[0] - local.o[0]
+					local.dy = local.p.origin[1] - local.o[1]
+					local.dz = local.p.origin[2] - local.o[2]
+					if( local.dx < 0 ){ local.dx = 0 - local.dx }
+					if( local.dy < 0 ){ local.dy = 0 - local.dy }
+					if( local.dz < 0 ){ local.dz = 0 - local.dz }
+					if( local.dx <= local.h[0] && local.dy <= local.h[1] && local.dz <= local.h[2] ){
+						if( level.ea_wx_fx[local.i] != "" ){ local.p.flags["coop_eaWx"] = 1 }
+						else{ local.p.flags["coop_eaWx"] = 0 }
+					}
 				}
 			}
-			if( local.p.flags["coop_eaWx"] == 1 ){ local.any = 1 }
+			if( local.shared == 1 ){
+				if( local.p.flags["coop_eaWx"] == 1 ){ local.any = 1 }
+				continue
+			}
+			//his own copy: on = his state, alive, open sky (covered: off at once; open: on after two samples)
+			local.want = 0
+			if( local.p.flags["coop_eaWx"] == 1 ){
+				local.sky = waitthread coop_mod/officer.scr::coop_hasOpenSky ( local.p.origin + ( 0 0 40 ) )
+				if( local.sky == 1 ){
+					if( local.p.flags["coop_eaWxOpen"] == NIL ){ local.p.flags["coop_eaWxOpen"] = 0 }
+					local.p.flags["coop_eaWxOpen"] = local.p.flags["coop_eaWxOpen"] + 1
+					if( local.p.flags["coop_eaWxOpen"] >= 2 ){ local.want = 1 }
+				} else{ local.p.flags["coop_eaWxOpen"] = 0 }
+			} else{ local.p.flags["coop_eaWxOpen"] = 0 }
+			waitthread ea_weather_player local.p local.want
+		}
+		//copies whose player left
+		if( local.shared == 0 ){
+			for( local.e = 0; local.e < 64; local.e++ ){
+				if( level.ea_wxOwn[local.e] == NIL || level.ea_wxOwn[local.e] == NULL ){ continue }
+				local.q = level.ea_wxOwn[local.e]
+				local.gone = 1
+				for( local.k = 1; local.k <= $player.size; local.k++ ){
+					if( $player[local.k] == local.q ){ local.gone = 0 }
+				}
+				if( local.gone == 1 ){ waitthread ea_weather_drop local.e }
+			}
+		}
+		if( local.shared == 0 ){ continue }
+		if( level.ea_wxEnt == NIL ){
+			for( local.k = 1; local.k <= local.parts; local.k++ ){
+				local.m = level.ea_fxg_mdl[ ( local.fx + "_" + local.k ) ]
+				if( local.m == NIL ){ continue }
+				local.f = spawn ( "models/" + local.m )
+				if( local.f == NULL ){ continue }
+				local.f.origin = local.org
+				local.f svflags "+broadcast"
+				local.f anim stop
+				level.ea_wxEnt[local.k] = local.f
+			}
 		}
 		if( local.any == local.lit ){ continue }
 		local.lit = local.any
@@ -1137,6 +1187,52 @@ ea_weather:{
 		}
 		println( "^~^~^ EAWX " + local.fx + " " + local.lit )
 	}
+}end
+
+//one player's own copy of the weather system: made on first need, sent to him alone, started / stopped on a change
+ea_weather_player local.p local.want:{
+	local.e = local.p.entnum
+	if( level.ea_wxLit[local.e] == NIL ){ level.ea_wxLit[local.e] = 0 }
+	if( level.ea_wxOwn[local.e] != local.p && level.ea_wxOwn[local.e] != NIL ){
+		//the slot changed hands (a player left and another took his client number)
+		waitthread ea_weather_drop local.e
+		level.ea_wxLit[local.e] = 0
+	}
+	if( local.want == level.ea_wxLit[local.e] ){ end }
+	if( level.ea_wxOwn[local.e] == NIL || level.ea_wxOwn[local.e] == NULL ){
+		if( local.want == 0 ){ end }
+		for( local.k = 1; local.k <= level.ea_wxParts; local.k++ ){
+			local.m = level.ea_fxg_mdl[ ( level.ea_wxFx + "_" + local.k ) ]
+			if( local.m == NIL ){ continue }
+			local.f = spawn ( "models/" + local.m )
+			if( local.f == NULL ){ continue }
+			local.f.origin = level.ea_wxOrg
+			local.f svflags "+broadcast"
+			local.f svflags "+singleclient" local.p
+			local.f anim stop
+			level.ea_wxPE[ ( local.e + "_" + local.k ) ] = local.f
+		}
+		level.ea_wxOwn[local.e] = local.p
+	}
+	for( local.k = 1; local.k <= level.ea_wxParts; local.k++ ){
+		local.f = level.ea_wxPE[ ( local.e + "_" + local.k ) ]
+		if( local.f == NIL || local.f == NULL ){ continue }
+		if( local.want == 1 ){ local.f anim start }
+		else{ local.f anim stop }
+	}
+	level.ea_wxLit[local.e] = local.want
+	println( "^~^~^ EAWX " + level.ea_wxFx + " ent " + local.e + " " + local.want )
+}end
+
+ea_weather_drop local.e:{
+	for( local.k = 1; local.k <= level.ea_wxParts; local.k++ ){
+		local.f = level.ea_wxPE[ ( local.e + "_" + local.k ) ]
+		if( local.f != NIL && local.f != NULL ){ local.f delete }
+		level.ea_wxPE[ ( local.e + "_" + local.k ) ] = NIL
+	}
+	level.ea_wxOwn[local.e] = NIL
+	level.ea_wxLit[local.e] = 0
+	println( "^~^~^ EAWX " + level.ea_wxFx + " ent " + local.e + " dropped" )
 }end
 
 ea_dd_in local.i local.q:{
