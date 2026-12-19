@@ -1,7 +1,7 @@
 import sys,os,numpy as np
 sys.path.insert(0,"H:/hzm_work/sh_drop/root/docs/proposals/c96_model_2026-10-18/tools")
 import skx
-OUT=r"H:\hzm_work\wt_t1l1crash"
+OUT=os.environ.get("HZM_T1L1_OUT",r"H:\hzm_work\wt_t1l1crash")
 def write(name,groups,desc):
     """groups {material:[ (P(n,3),N(n,3),UV(n,2),tris) ]} in model space (units, +x forward) -> models/static/coop_hc/<name>.skd/.skc + models/static/coop_<name>.tik"""
     md=OUT+r"\models\static\coop_hc"; os.makedirs(md,exist_ok=True); S=[];A=[]
