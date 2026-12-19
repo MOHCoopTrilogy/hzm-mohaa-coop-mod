@@ -126,6 +126,7 @@ main:{
 	thread ea_damagevols
 	thread ea_directdamage
 	thread ea_weather
+	if( getcvar "coop_eaC321" != "0" ){ thread ea_c321 }	//[eawire 108, C321] squads keep their goals clear of a Panzer (coop_eaC321 0 = off)
 	if( getcvar "coop_dev" == "1" ){ thread ea_wxpin }	//[eawx test] developer-only: coop_eaWxPinX/Y/Z hold every player but "eap" there
 	thread ea_nemesis
 	thread ea_dynlights
@@ -9715,4 +9716,87 @@ ea_disc_chr:{
 	}
 	if( level.coop_discChrN == NIL ){ end }
 	println( "^~^~^ EACHRPOOL infantry " + level.coop_discChr["infantry"][1] + " officer " + level.coop_discChr["officer"][1] )
+}end
+
+//[eawire 108, EA FIDELITY C321] the disc's squad think (DEFAULT.XBE 0x26f00) every 1 s (0.5 s for a squad in combat,
+//vfunc +0x2c [PROV]) checks each live one-man squad of kind 3 (0x25540: the Panzers [PROV]) and moves a member's
+//objective point (0x265f0, caller 0x26a50) out of the tank's zone: r = 6 m + 6 m x (1 + cos(tank facing, tank->point)) / 2
+//(table 0x37281c: 6..12 m, wider in front of the gun); acts when his goal is inside its r, or he is inside his r and his goal
+//lies in another direction (dot <= 0.8); new goal = tank + (A + 0.3 (A_side - A)) x (r_him + 8 m), A = unit tank->him,
+//A_side = A less its along-gun part; ignored under 1 m of change; snapped (disc: navmesh 10 m; here a standable spot
+//within 64u, else unchanged). Metres x 48. Distances in 3D as the disc. coop_eaC321 0 = off, coop_eaC321Log 1 = EAC321 lines
+ea_c321:{
+	local.M = 48.0
+	while( 1 ){
+		wait 0.5
+		if( level.ea_tk_n == NIL || level.ea_actN == NIL ){ continue }
+		for( local.i = 1; local.i <= level.ea_tk_n; local.i++ ){
+			local.t = level.ea_tk[local.i]
+			if( local.t == NIL || local.t == NULL ){ continue }
+			if( level.ea_tkDead != NIL ){ if( level.ea_tkDead[local.i] == 1 ){ continue } }
+			if( local.t.health <= 0 ){ continue }
+			local.T = local.t.origin
+			local.F = angles_toforward local.t.angles
+			for( local.n = 1; local.n <= level.ea_actN; local.n++ ){
+				local.e = level.ea_actE[local.n]
+				if( local.e == NIL || local.e == NULL ){ continue }
+				if( !( isalive local.e ) ){ continue }
+				local.P = local.e.flags["ea_goQ"]
+				if( local.P == NIL ){ continue }
+				if( local.e.flags["ea_icsLock"] == 1 ){ continue }
+				//his squad's period: 1 s, 0.5 s in combat (the loop runs every 0.5 s)
+				if( local.e.enemy == NULL || local.e.enemy == NIL ){
+					if( local.e.flags["ea_c321T"] != NIL && level.time - local.e.flags["ea_c321T"] < 0.95 ){ continue }
+				}
+				local.e.flags["ea_c321T"] = level.time
+				local.Q = local.e.origin
+				local.vq = local.Q - local.T
+				local.vp = local.P - local.T
+				local.dq = vector_length local.vq
+				local.dp = vector_length local.vp
+				if( local.dq > 12.0 * local.M && local.dp > 12.0 * local.M ){ continue }
+				if( local.dq < 1 || local.dp < 1 ){ continue }
+				local.A = local.vq * ( 1.0 / local.dq )
+				local.B = local.vp * ( 1.0 / local.dp )
+				local.rq = ( 6.0 + 6.0 * ( 1.0 + ( vector_dot local.F local.A ) ) * 0.5 ) * local.M
+				local.rp = ( 6.0 + 6.0 * ( 1.0 + ( vector_dot local.F local.B ) ) * 0.5 ) * local.M
+				local.go = 0
+				if( local.dp <= local.rp ){ local.go = 1 }
+				else if( local.dq < local.rq ){
+					if( ( vector_dot local.A local.B ) <= 0.8 ){ local.go = 1 }
+				}
+				if( local.go == 0 ){ continue }
+				local.S = local.A - ( local.F * ( vector_dot local.F local.A ) )
+				local.D = local.A + ( ( local.S - local.A ) * 0.3 )
+				local.np = local.T + ( local.D * ( local.rq + 8.0 * local.M ) )
+				local.dd = local.np - local.P
+				local.dd[2] = 0
+				if( ( vector_length local.dd ) < local.M ){ continue }
+				local.sp = waitthread ea_c321_spot local.np
+				if( local.e == NULL ){ continue }
+				if( local.sp == NIL ){
+					if( getcvar "coop_eaC321Log" == "1" ){ println( "^~^~^ EAC321 " + local.e.entnum + " tank " + local.i + " no standable spot near " + local.np ) }
+					continue
+				}
+				local.e.flags["ea_goQ"] = local.sp
+				if( local.e.coverhome != NIL ){ local.e.coverhome = local.sp }
+				local.e runto local.sp
+				if( getcvar "coop_eaC321Log" == "1" ){ println( "^~^~^ EAC321 " + local.e.entnum + " tank " + local.i + " goal " + local.P + " -> " + local.sp + " t " + level.time ) }
+			}
+		}
+	}
+}end
+
+//a standable spot at or within 64u of p (on the ground, a man-sized box fits): the C321 snap; NIL = none
+ea_c321_spot local.p:{
+	for( local.k = 0; local.k <= 8; local.k++ ){
+		local.q = local.p
+		if( local.k > 0 ){ local.q = local.p + ( ( angles_toforward ( 0 ( local.k * 45 ) 0 ) ) * 64 ) }
+		local.g = trace ( local.q + ( 0 0 96 ) ) ( local.q - ( 0 0 256 ) ) 1
+		if( ( local.q[2] + 96 ) - local.g[2] < 4 ){ continue }
+		if( local.g[2] <= ( local.q[2] - 255 ) ){ continue }
+		if( !( sighttrace ( local.g + ( 0 0 24 ) ) ( local.g + ( 0 0 40 ) ) 1 ( -16 -16 0 ) ( 16 16 48 ) ) ){ continue }
+		end ( local.g + ( 0 0 1 ) )
+	}
+	end NIL
 }end
