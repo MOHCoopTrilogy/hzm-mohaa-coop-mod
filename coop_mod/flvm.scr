@@ -1,0 +1,1912 @@
+//=========================================================================
+// HZM coop - flvm: the runtime of the auto-translated Frontline mission logic  [nij31 2026-12-05, first pass]
+//
+// docs/tools/frontline/flmission.py compiles a converted level's mission classes (objective manager, conversations,
+// spawners, trigger objects, destructibles, pickups, set-piece controllers) from the disc's behaviour-script bytecode
+// into maps/coop_fl_<level>_logic.scr, generated on the player's PC (never shipped). This file is OUR code and
+// carries nothing of Frontline: the objects, their states, events, messages and timers, the trigger volumes and the
+// natives the translated code calls (b_<NAME>). A native not listed in flmission.IMPL goes to nat (logged, 0).
+//
+// Model (docs/tools/ea/FRONTLINE_REFERENCE.md section 6, cbs_decode FORMAT.md sections 4-6):
+//   object  one per placement record (its start class, word 16) + one per CREATECHILD; members level.flm_m[o][b*1000+n],
+//           state per behaviour level.flm_ost[o][b], record level.flm_orec[o], parent level.flm_opar[o]
+//   event   to one object (SENDEVENT*, timers, damage 43, init 44): every behaviour, the nearest state that answers
+//   message SENDMESSAGE / trigger slots: every object whose class watches it and whose filter accepts the sender
+//   trigger a record with a radius sends its slot lists: 0 a player enters, 1 leaves, 4 a player uses it
+// Handles: objects 1.., structs 500000.. (level.flm_sf[s][field]), players 900000 + entnum.
+// Markers: ^~^~^ FLM ... (start, obj, text, end, native, attr, child, trig).
+//=========================================================================
+
+//the map calls this after spawn, once its logic script's init has run
+start:{
+	if( level.flm_rn == NIL ){
+		println( "^~^~^ FLM no logic tables: nothing to run" )
+		end
+	}
+	level.flm_on = 1
+	level.flm_n = 0
+	level.flm_sn = 500000
+	level.flm_snd = 0
+	level.flm_objN = 0
+	level.flm_ticks = 0
+	level.flm_dmgN = 0
+	waitthread omhideall		//[nij31 pass 3] the records' own meshes wait for their child (CREATECHILD)
+	thread musgraph		//[nij31 pass 3] the level's music map (converter music graph), walked by the PathFinder level
+	//one object per record: its start class runs, a record without one is still a sender (a trigger)
+	for( local.r = 1; local.r <= level.flm_rn; local.r++ ){
+		local.o = waitthread newobj level.flm_rcls[local.r] local.r 0
+		level.flm_robj[local.r] = local.o
+	}
+	println( "^~^~^ FLM start records=" + level.flm_rn + " objects=" + level.flm_n )
+	//state 0 entry of every behaviour, then the init event (44): the order the disc's loader creates them in
+	for( local.o = 1; local.o <= level.flm_rn; local.o++ ){
+		waitthread boot local.o
+		if( local.o % 40 == 0 ){ waitframe }
+	}
+	println( "^~^~^ FLM booted objects=" + level.flm_n + " at " + level.time )
+	//destructibles (record or child objects, see newobj): one damage trigger each
+	println( "^~^~^ FLM damage triggers " + level.flm_dmgN )
+	thread triggers
+}end
+
+newobj local.cls local.r local.par:{
+	level.flm_n++
+	local.o = level.flm_n
+	level.flm_ocls[local.o] = local.cls
+	level.flm_orec[local.o] = local.r
+	level.flm_opar[local.o] = local.par
+	level.flm_olive[local.o] = 1
+	level.flm_opos[local.o] = level.flm_rpos[local.r]
+	local.nb = 0
+	if( local.cls != "" && level.flm_known[local.cls] == 1 ){ local.nb = level.flm_nbeh[local.cls] }
+	level.flm_onb[local.o] = local.nb
+	for( local.b = 0; local.b < local.nb; local.b++ ){ level.flm_ost[local.o][local.b] = 0 }
+	//a destructible (flmission.py lists the classes that answer the damage event 43): a damage trigger round it
+	if( local.cls != "" && level.flm_dmg != NIL && level.flm_dmg[local.cls] == 1 ){
+		thread dmgproxy local.o 40 96
+		level.flm_dmgN++
+	}
+}end local.o
+
+//the generated logic's flm_entry: a string thread target only names a label of the CALLING script (2026-12-05 boot:
+//'file::label' in a string is looked up as a label of flvm.scr), so each converted level is listed here
+le local.i local.bi local.st:{
+	local.h = 0
+	if( level.flm_level == "1_1" ){ local.h = waitthread maps/coop_fl_1_1_logic.scr::flm_entry local.i local.bi local.st }
+	if( level.flm_level == "1_3" ){ local.h = waitthread maps/coop_fl_1_3_logic.scr::flm_entry local.i local.bi local.st }
+	if( level.flm_level == "3_1" ){ local.h = waitthread maps/coop_fl_3_1_logic.scr::flm_entry local.i local.bi local.st }
+}end local.h
+
+//the generated logic's flm_event: a string thread target only names a label of the CALLING script (2026-12-05 boot:
+//'file::label' in a string is looked up as a label of flvm.scr), so each converted level is listed here
+lv local.i local.bi local.st local.ev local.p local.snd:{
+	local.h = 0
+	if( level.flm_level == "1_1" ){ local.h = waitthread maps/coop_fl_1_1_logic.scr::flm_event local.i local.bi local.st local.ev local.p local.snd }
+	if( level.flm_level == "1_3" ){ local.h = waitthread maps/coop_fl_1_3_logic.scr::flm_event local.i local.bi local.st local.ev local.p local.snd }
+	if( level.flm_level == "3_1" ){ local.h = waitthread maps/coop_fl_3_1_logic.scr::flm_event local.i local.bi local.st local.ev local.p local.snd }
+}end local.h
+
+//the generated logic's flm_msg: a string thread target only names a label of the CALLING script (2026-12-05 boot:
+//'file::label' in a string is looked up as a label of flvm.scr), so each converted level is listed here
+lm local.i local.bi local.st local.msg local.p local.snd local.act:{
+	local.h = 0
+	level.flm_lastSnd[local.i] = local.snd		//[nij31 pass 3] GETOBJINFO 64..69 fallback (see b_GETOBJINFO)
+	if( level.flm_level == "1_1" ){ local.h = waitthread maps/coop_fl_1_1_logic.scr::flm_msg local.i local.bi local.st local.msg local.p local.snd local.act }
+	if( level.flm_level == "1_3" ){ local.h = waitthread maps/coop_fl_1_3_logic.scr::flm_msg local.i local.bi local.st local.msg local.p local.snd local.act }
+	if( level.flm_level == "3_1" ){ local.h = waitthread maps/coop_fl_3_1_logic.scr::flm_msg local.i local.bi local.st local.msg local.p local.snd local.act }
+}end local.h
+
+boot local.o:{
+	local.nb = level.flm_onb[local.o]
+	if( local.nb == 0 ){ end }
+	for( local.b = 0; local.b < local.nb; local.b++ ){
+		waitthread le local.o local.b 0
+	}
+	waitthread post local.o 44 0 local.o
+}end
+
+//=========================================================================
+// states, events, messages
+//=========================================================================
+setstate local.o local.b local.st:{
+	if( level.flm_olive[local.o] != 1 ){ end }
+	level.flm_ost[local.o][local.b] = local.st
+	if( level.flm_trace == 1 ){ println( "^~^~^ FLM state o" + local.o + " " + level.flm_ocls[local.o] + " b" + local.b + " -> " + local.st ) }
+	waitthread le local.o local.b local.st
+}end
+
+//an event to every behaviour of one object
+post local.o local.ev local.p local.snd:{
+	if( local.o == NIL || local.o < 1 || local.o > level.flm_n ){ end }
+	if( level.flm_olive[local.o] != 1 ){ end }
+	local.nb = level.flm_onb[local.o]
+	for( local.b = 0; local.b < local.nb; local.b++ ){
+		waitthread lv local.o local.b level.flm_ost[local.o][local.b] local.ev local.p local.snd
+	}
+}end
+
+send local.msg local.p local.snd local.act:{
+	if( level.flm_trace == 1 || level.flm_trace == 2 ){ println( "^~^~^ FLM msg " + local.msg + " p=" + local.p + " from o" + local.snd + " act=" + local.act ) }
+	local.hits = 0
+	if( local.msg == 416 ){ thread convsay local.p local.snd }
+	if( level.flm_level == "3_1" ){ thread maps/coop_fl_3_1.scr::fl31_vmmsg local.msg local.p }	//[nij31 pass 9] the bridge-top snipers' watchers		//[nij31 pass 3] a Conversation's line (engine-side in the original)
+	for( local.o = 1; local.o <= level.flm_n; local.o++ ){
+		if( level.flm_olive[local.o] != 1 ){ continue }
+		local.c = level.flm_ocls[local.o]
+		if( local.c == "" ){ continue }
+		if( level.flm_hl[local.c][local.msg] != 1 ){ continue }
+		local.nb = level.flm_onb[local.o]
+		for( local.b = 0; local.b < local.nb; local.b++ ){
+			local.h = waitthread lm local.o local.b level.flm_ost[local.o][local.b] local.msg local.p local.snd local.act
+			if( local.h == 1 ){ local.hits++ }
+		}
+	}
+}end local.hits
+
+//the record of an object (a child shares its spawner's record: its links, its place)
+recof local.o:{
+	local.r = 0
+	if( local.o != NIL && local.o >= 1 && local.o <= level.flm_n ){ local.r = level.flm_orec[local.o] }
+}end local.r
+
+//do two objects' records share a link of category local.cat (0 = any category)?
+sharelink local.a local.b local.cat:{
+	local.ra = waitthread recof local.a
+	local.rb = waitthread recof local.b
+	if( local.ra == 0 || local.rb == 0 ){ end 0 }
+	local.na = level.flm_rlkn[local.ra]
+	local.nb = level.flm_rlkn[local.rb]
+	if( local.na == NIL || local.nb == NIL ){ end 0 }
+	for( local.i = 1; local.i <= local.na; local.i++ ){
+		local.x = level.flm_rlk[local.ra][local.i]
+		if( local.cat != 0 && ( local.x / 65536 ) != local.cat ){ continue }
+		for( local.j = 1; local.j <= local.nb; local.j++ ){
+			if( level.flm_rlk[local.rb][local.j] == local.x ){ end 1 }
+		}
+	}
+}end 0
+
+//the watcher filters (FORMAT.md 5): 0 any; 1 me / my parent / my child sent it; 2 the sender links to me; 3 we share a
+//link of the category (0 = any sender: the objective manager's own rows); 4 it is addressed to me / my child
+accept local.o local.snd local.act local.f local.cat local.rel:{
+	if( local.f == 0 ){ end 1 }
+	if( local.f == 1 ){
+		if( local.rel == 1 && local.snd == local.o ){ end 1 }
+		if( local.rel == 2 && local.snd == level.flm_opar[local.o] ){ end 1 }
+		if( local.rel == 3 && local.snd != NIL && local.snd >= 1 && local.snd <= level.flm_n ){
+			if( level.flm_opar[local.snd] == local.o ){ end 1 }
+		}
+		end 0
+	}
+	if( local.f == 2 ){
+		local.y = waitthread sharelink local.o local.snd 0
+		end local.y
+	}
+	if( local.f == 3 ){
+		if( local.cat == 0 ){ end 1 }
+		local.y = waitthread sharelink local.o local.snd local.cat
+		end local.y
+	}
+	if( local.f == 4 ){
+		if( local.rel == 1 && local.act == local.o ){ end 1 }
+		if( local.rel == 3 && local.act != NIL && local.act >= 1 && local.act <= level.flm_n ){
+			if( level.flm_opar[local.act] == local.o ){ end 1 }
+		}
+		end 0
+	}
+}end 0
+
+//=========================================================================
+// values: structs, handles, the record's parameter block
+//=========================================================================
+newstruct local.f0 local.f1 local.f2:{
+	level.flm_sn++
+	local.s = level.flm_sn
+	level.flm_sf[local.s][0] = local.f0
+	level.flm_sf[local.s][1] = local.f1
+	level.flm_sf[local.s][2] = local.f2
+}end local.s
+
+isstruct local.v:{
+	if( local.v == NIL ){ end 0 }
+	if( local.v >= 500000 && local.v < 900000 ){ end 1 }
+}end 0
+
+getf local.v local.k:{
+	if( ( waitthread isstruct local.v ) == 1 ){
+		local.x = level.flm_sf[local.v][local.k]
+		if( local.x == NIL ){ local.x = 0 }
+		end local.x
+	}
+	//a bare handle: fields 1 / 2 are the object id (DESTROYOBJECT(m0.f2))
+	if( local.k == 1 || local.k == 2 ){ end local.v }
+}end 0
+
+setf local.v local.k local.x:{
+	if( ( waitthread isstruct local.v ) == 1 ){
+		level.flm_sf[local.v][local.k] = local.x
+		end
+	}
+	println( "^~^~^ FLM setf on a non-struct " + local.v + " field " + local.k )
+}end
+
+//object id of a handle (an object, its handle struct, or a player)
+oid local.v:{
+	if( local.v == NIL ){ end 0 }
+	if( ( waitthread isstruct local.v ) == 1 ){
+		local.q = level.flm_sf[local.v][2]
+		end local.q
+	}
+}end local.v
+
+posof local.v:{
+	local.v = waitthread oid local.v
+	if( local.v >= 900000 ){
+		local.en = local.v - 900000
+		local.p = getentbyentnum local.en
+		if( local.p != NULL ){
+			local.q = local.p.origin
+			end local.q
+		}
+		end ( 0 0 0 )
+	}
+	if( local.v >= 1 && local.v <= level.flm_n ){
+		if( level.flm_oent[local.v] != NIL && level.flm_oent[local.v] != NULL ){
+			local.q = level.flm_oent[local.v].origin
+			end local.q
+		}
+		local.q = level.flm_opos[local.v]
+		end local.q
+	}
+}end ( 0 0 0 )
+
+attr local.o local.t local.k:{
+	local.r = waitthread recof local.o
+	local.v = NIL
+	if( local.r != 0 && local.t == 0 ){ local.v = level.flm_ra[local.r][local.k] }
+	if( local.v == NIL ){
+		local.key = level.flm_ocls[local.o] + "_" + local.t + "_" + local.k
+		if( level.flm_attrLog[local.key] != 1 ){
+			level.flm_attrLog[local.key] = 1
+			println( "^~^~^ FLM attr unknown " + level.flm_ocls[local.o] + " table " + local.t + " index " + local.k + " (0)" )
+		}
+		local.v = 0
+	}
+}end local.v
+
+//=========================================================================
+// the trigger volumes: a record with a radius sends slot 0 when a living player comes inside it, slot 1 when the
+// last one leaves, slot 4 when a player uses it (the use key in range). Slots 2 / 3 (another object) are not run yet.
+//=========================================================================
+triggers:{
+	level.flm_tn = 0
+	level.flm_un = 0
+	//the disc's trigger sweep (0x335e9, getter [vtbl+0x38]) tests the player's tracked position (0x8131fdb0) - 1.2 m (gdb,
+	//two spots on 3_1). That tracked position stands 1.59 m above the floor (snip4 walking the arch top: 51.461 / 51.474 over
+	//the disc floor 49.873), so the test point is the feet + 0.39 m = 19 units - pass 9g
+	if( level.flm_ptz == NIL ){ level.flm_ptz = 19 }
+	for( local.r = 1; local.r <= level.flm_rn; local.r++ ){
+		if( level.flm_rrad[local.r] <= 0 ){ continue }
+		if( level.flm_rsln[local.r][0] != NIL || level.flm_rsln[local.r][1] != NIL ){
+			level.flm_tn++
+			level.flm_t[level.flm_tn] = local.r
+			level.flm_tin[local.r] = 0
+		}
+		if( level.flm_rsln[local.r][4] != NIL ){
+			level.flm_un++
+			level.flm_u[level.flm_un] = local.r
+		}
+	}
+	println( "^~^~^ FLM triggers " + level.flm_tn )
+	thread striggers
+	if( level.flm_un > 0 ){ thread usewatch }
+	local.mp = 0
+	if( getcvar "g_gametype" != "0" ){ local.mp = 1 }
+	while( level.flm_on == 1 ){
+		for( local.k = 1; local.k <= level.flm_tn; local.k++ ){
+			local.r = level.flm_t[local.k]
+			local.who = NULL
+			local.org = level.flm_rpos[local.r]
+			local.rad = level.flm_rrad[local.r]
+			//[nij31-scenes 2026-12-13] attr 4 (team) is not tested: Navpoint 351 (team 2) fires for the player, and the
+			//Kubelwagen driving through it starts nothing (both measured in the original; it was the other way round here)
+			for( local.i = 1; local.i <= $player.size; local.i++ ){
+				local.p = $player[local.i]
+				if( local.p == NULL ){ continue }
+				if( local.p.health <= 0 ){ continue }
+				if( local.p.isSpectator ){ continue }		//a spectator or a dead player waiting is not in the world
+				if( local.mp == 1 ){		//[flwire bug-10608 pattern] .dmteam is a Script Error in single player (the draw audit's client): ~1000/s filled its log
+					if( local.p.dmteam == "spectator" ){ continue }
+				}
+				if( ( waitthread volin local.r ( local.p.origin + ( 0 0 level.flm_ptz ) ) ) == 1 ){
+					local.who = local.p
+					break
+				}
+			}
+			if( local.who != NULL && level.flm_tin[local.r] == 0 ){
+				level.flm_tin[local.r] = 1
+				waitthread slot local.r 0 ( 900000 + local.who.entnum )
+			}
+			if( local.who == NULL && level.flm_tin[local.r] == 1 ){
+				level.flm_tin[local.r] = 0
+				waitthread slot local.r 1 0
+			}
+		}
+		wait 0.2
+	}
+}end
+
+//[nij31-scenes 2026-12-13] slot 2 / 3 of a trigger record: an OBJECT walks in / out. The XBE sweeps every soldier over
+//the same volumes as the player (0x33650: 0x335b0(obj, 1, 0) for the soldier list 0x1860ec; enter = record +0x60 = slot
+//2, leave = +0x64 = slot 3: 0x33080 / 0x33190); it tests no team, so the records' attr 4 does not matter. Each message
+//goes out from the record with the soldier as the one who set it off (act), as for a player. The per-level hook
+//(fl31_cue) takes the messages that only the man himself hears (his path's walk cues, SoldierA_Roamer b1 714).
+//The 15 FlakTrigger records (msg 76) hang in the air over the bridge: the burning P-38 sets them off as its motion
+//passes through them (the same XBE sweep walks the moving mechs; measured in the original). They are swept by mechsweep,
+//not here: no soldier gets there
+striggers:{
+	level.flm_stn = 0
+	level.flm_mtn = 0
+	for( local.r = 1; local.r <= level.flm_rn; local.r++ ){
+		if( level.flm_rrad[local.r] <= 0 ){ continue }
+		if( level.flm_rsln[local.r][2] == NIL && level.flm_rsln[local.r][3] == NIL ){ continue }
+		level.flm_mtn++
+		level.flm_mt[level.flm_mtn] = local.r
+		if( level.flm_rsln[local.r][2] != NIL && level.flm_rsl[local.r][2][1] == 76 ){ continue }
+		level.flm_stn++
+		level.flm_st[level.flm_stn] = local.r
+	}
+	println( "^~^~^ FLM soldier triggers " + level.flm_stn + " mech triggers " + level.flm_mtn )
+	if( level.flm_stn == 0 || getcvar "coop_flSoldTrig" == "0" ){ end }
+	while( level.flm_on == 1 ){
+		for( local.o = 1; local.o <= level.flm_n; local.o++ ){
+			if( level.flm_olive[local.o] != 1 ){ continue }
+			if( level.flm_soldier[level.flm_ocls[local.o]] != 1 ){ continue }
+			local.e = level.flm_oent[local.o]
+			if( local.e == NIL || local.e == NULL ){ continue }
+			if( !( isalive local.e ) ){ continue }
+			local.pt = local.e.origin + ( 0 0 level.flm_ptz )
+			for( local.k = 1; local.k <= level.flm_stn; local.k++ ){
+				local.r = level.flm_st[local.k]
+				local.in = waitthread volin local.r local.pt
+				if( local.in == 1 && level.flm_sin[local.r][local.o] != 1 ){
+					level.flm_sin[local.r][local.o] = 1
+					waitthread sslot local.r 2 local.o local.e
+				}else if( local.in == 0 && level.flm_sin[local.r][local.o] == 1 ){
+					level.flm_sin[local.r][local.o] = 0
+					waitthread sslot local.r 3 local.o local.e
+				}
+				if( local.e == NULL ){ break }
+			}
+		}
+		wait 0.2
+	}
+}end
+
+//[nij31-scenes 2026-12-13] a mech on its set-piece motion sweeps the same volumes (XBE 0x33650: the mech lists 0x185fc8 /
+//0x185fc0 after the soldiers), here from its last place to this one in steps of the original's 60 Hz tick: the burning
+//P-38 does 40 m/s and more through volumes of 3.9 m. The path movers too. coop_flSoldTrig 0 = off
+mechsweep local.o local.e local.pa local.pb local.dt:{
+	if( level.flm_mtn == NIL || level.flm_mtn == 0 || getcvar "coop_flSoldTrig" == "0" ){ end }
+	local.n = int( local.dt * 60 + 0.5 )
+	if( local.n < 1 ){ local.n = 1 }
+	if( local.n > 12 ){ local.n = 12 }
+	for( local.j = 1; local.j <= local.n; local.j++ ){
+		local.pt = local.pa + ( vector_scale ( local.pb - local.pa ) ( ( 1.0 * local.j ) / local.n ) )
+		for( local.k = 1; local.k <= level.flm_mtn; local.k++ ){
+			local.r = level.flm_mt[local.k]
+			if( level.flm_sin[local.r][local.o] != 1 && vector_length( local.pt - level.flm_rpos[local.r] ) > 1000 ){ continue }		//nowhere near
+			local.in = waitthread volin local.r local.pt
+			if( local.in == 1 && level.flm_sin[local.r][local.o] != 1 ){
+				level.flm_sin[local.r][local.o] = 1
+				thread sslot local.r 2 local.o local.e
+			}else if( local.in == 0 && level.flm_sin[local.r][local.o] == 1 ){
+				level.flm_sin[local.r][local.o] = 0
+				thread sslot local.r 3 local.o local.e
+			}
+		}
+	}
+}end
+
+sslot local.r local.s local.o local.e:{
+	local.n = level.flm_rsln[local.r][local.s]
+	if( local.n == NIL ){ end }
+	for( local.j = 1; local.j <= local.n; local.j++ ){
+		local.m = level.flm_rsl[local.r][local.s][local.j]
+		if( local.e == NULL ){ end }
+		if( level.flm_level == "3_1" ){
+			local.c = waitthread maps/coop_fl_3_1.scr::fl31_cue ( local.r - 1 ) local.m local.e
+			if( local.c == 1 ){ continue }
+		}
+		local.h = waitthread send local.m 0 level.flm_robj[local.r] local.o
+		println( "^~^~^ FLM trig rec " + ( local.r - 1 ) + " slot " + local.s + " msg " + local.m + " by o" + local.o + " " + level.flm_ocls[local.o] + " listeners " + local.h + " at " + level.time )
+	}
+}end
+
+//[nij31 9g] is pt inside record r's volume - the XBE's own test (default.xbe 0x32d90): shape flm_rvs 0 sphere
+//(0x32be0: |d| <= a), 1 cylinder (0x32c30: dx^2 + dy^2 <= a^2, b <= dz <= c), 2 box (0x32ca0: L = R d with R the record
+//quaternion's matrix rows flm_rm0..2, |L0| <= a/2, |L1| <= -b/2, -c/2 <= L2 <= -b/2). Bounds inclusive, as the XBE.
+//A record without a decoded volume (old data) keeps the old sphere of flm_rrad
+volin local.r local.pt:{
+	local.d = local.pt - level.flm_rpos[local.r]
+	local.sh = level.flm_rvs[local.r]
+	if( local.sh == NIL ){
+		if( vector_length local.d < level.flm_rrad[local.r] ){ end 1 }
+		end 0
+	}
+	local.a = level.flm_rva[local.r]
+	local.b = level.flm_rvb[local.r]
+	local.c = level.flm_rvc[local.r]
+	if( local.sh == 0 ){
+		if( ( vector_dot local.d local.d ) <= local.a * local.a ){ end 1 }
+		end 0
+	}
+	if( local.sh == 1 ){
+		if( local.d[0] * local.d[0] + local.d[1] * local.d[1] > local.a * local.a ){ end 0 }
+		if( local.d[2] > local.c || local.d[2] < local.b ){ end 0 }
+		end 1
+	}
+	local.l0 = vector_dot level.flm_rm0[local.r] local.d
+	local.l1 = vector_dot level.flm_rm1[local.r] local.d
+	local.l2 = vector_dot level.flm_rm2[local.r] local.d
+	local.ha = local.a * 0.5
+	local.hb = 0 - local.b * 0.5
+	local.hc = 0 - local.c * 0.5
+	if( local.l0 > local.ha || local.l0 < 0 - local.ha ){ end 0 }
+	if( local.l1 > local.hb || local.l1 < 0 - local.hb ){ end 0 }
+	if( local.l2 > local.hb || local.l2 < local.hc ){ end 0 }
+}end 1
+
+slot local.r local.s local.act:{
+	local.n = level.flm_rsln[local.r][local.s]
+	if( local.n == NIL ){ end }
+	local.o = level.flm_robj[local.r]
+	for( local.j = 1; local.j <= local.n; local.j++ ){
+		local.m = level.flm_rsl[local.r][local.s][local.j]
+		local.h = waitthread send local.m 0 local.o local.act
+		println( "^~^~^ FLM trig rec " + ( local.r - 1 ) + " slot " + local.s + " msg " + local.m + " listeners " + local.h + " at " + level.time )
+	}
+}end
+
+//[flwire 2026-12-17] slot 4 is "the player presses ACTION inside the record's volume" (flpack _fakedoors, gap 7): the
+//disc tests the volume itself, with no look-at. The old trigger_use (a 192u box, z -32..96, capped from the record
+//radius) plus the engine's look-at test (a 32u box 64u in front of the eye) was far stricter than the disc: charge 7
+//of 3_1 (volume cylinder r480, z -144..240) needed the right stand and facing, and a drive missed it (flwire-18).
+//One watcher for every slot-4 record: on a use press (useheld 0 -> 1), each such volume that holds the player fires
+usewatch:{
+	local.mp = 0
+	if( getcvar "g_gametype" != "0" ){ local.mp = 1 }
+	while( level.flm_on == 1 ){
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL ){ continue }
+			local.u = 0
+			if( local.p.health > 0 && local.p.isSpectator != 1 ){ local.u = local.p.useheld }
+			if( local.mp == 1 && local.u == 1 ){
+				if( local.p.dmteam == "spectator" ){ local.u = 0 }
+			}
+			local.was = level.flm_uheld[local.p.entnum]
+			level.flm_uheld[local.p.entnum] = local.u
+			if( local.u != 1 || local.was == 1 ){ continue }
+			local.pt = local.p.origin + ( 0 0 level.flm_ptz )
+			local.hit = ""
+			for( local.k = 1; local.k <= level.flm_un; local.k++ ){
+				local.r = level.flm_u[local.k]
+				if( ( waitthread volin local.r local.pt ) == 1 ){
+					local.hit = local.hit + " " + ( local.r - 1 )
+					waitthread slot local.r 4 ( 900000 + local.p.entnum )
+				}
+			}
+			if( getcvar "coop_dev" == "1" ){ println( "^~^~^ FLM use press by " + local.p.entnum + " at " + local.pt + " in [" + local.hit + " ] t " + level.time ) }
+		}
+		waitframe
+	}
+}end
+
+//=========================================================================
+// natives (b_<NAME>, one argument per stack cell the disc's native reads; a value is returned when it leaves one)
+//=========================================================================
+nat local.o local.idx local.ns local.a1 local.a2 local.a3 local.a4 local.a5 local.a6 local.a7 local.a8:{
+	if( level.flm_natLog[local.idx] != 1 ){
+		level.flm_natLog[local.idx] = 1
+		println( "^~^~^ FLM native " + local.idx + " not translated (" + level.flm_ocls[local.o] + ")" )
+	}
+}end 0
+
+cosm local.o local.name:{
+	if( level.flm_cosLog[local.name] != 1 ){
+		level.flm_cosLog[local.name] = 1
+		println( "^~^~^ FLM cosmetic " + local.name + " (" + level.flm_ocls[local.o] + "): logged, not drawn" )
+	}
+}end
+
+txt local.id:{
+	local.s = level.flm_txt[local.id]
+	if( local.s == NIL ){ local.s = "(text " + local.id + ")" }
+}end local.s
+
+b_ADDOBJECTIVE local.o local.n local.t:{
+	local.s = waitthread txt local.t
+	level.flm_objText[local.n] = local.s
+	if( local.n > level.flm_objN ){ level.flm_objN = local.n }
+	println( "^~^~^ FLM obj " + local.n + " add text " + local.t + " at " + level.time )
+	local.at = waitthread posof local.o
+	waitthread global/objectives.scr::add_objectives local.n 2 local.s local.at
+	waitthread curobj
+}end
+
+b_SETOBJECTIVE local.o local.n local.st:{
+	println( "^~^~^ FLM obj " + local.n + " state " + local.st + " at " + level.time )
+	if( local.st == 1 ){
+		local.was = level.flm_objDone[local.n]
+		level.flm_objDone[local.n] = 1
+		local.at = waitthread posof local.o
+		waitthread global/objectives.scr::add_objectives local.n 3 level.flm_objText[local.n] local.at
+		waitthread curobj
+		if( local.was != 1 && level.flm_ended != 1 ){ thread objrecheck }		//only on a NEW completion (p5: a completed objective 3 re-sent 68 to itself every 0.5 s)
+	}
+}end
+
+//[nij31 pass 3, user 2026-12-06 "you figure it out": PLAYER-FRIENDLY, FIDELITY NB34] an objective just completed: every
+//trigger record a player is still standing in whose slot 0 carries message 68 (the MObjective "all done?" check, 3_1's
+//escape trigger 310, radius 40 m around the AA site) sends it again, so finishing the last objective inside the area
+//ends the mission without walking out and back in. The disc's re-arm rule is not decoded (slot 0 = enter / slot 1 =
+//leave pairs read as edge-triggered; 3_1's own layout would then strand the player at the AA gun)
+objrecheck:{
+	wait 0.5
+	if( level.flm_tn == NIL || level.flm_ended == 1 ){ end }
+	local.left = 0
+	for( local.k = 1; local.k <= level.flm_objN; local.k++ ){
+		if( level.flm_objDone[local.k] != 1 ){ local.left++ }
+	}
+	if( local.left == 0 ){ end }		//everything is done: nothing left for a 68 check to complete (p6: objective 3 came twice)
+	for( local.k = 1; local.k <= level.flm_tn; local.k++ ){
+		local.r = level.flm_t[local.k]
+		if( level.flm_tin[local.r] != 1 ){ continue }
+		local.n = level.flm_rsln[local.r][0]
+		if( local.n == NIL ){ continue }
+		local.has = 0
+		for( local.j = 1; local.j <= local.n; local.j++ ){
+			if( level.flm_rsl[local.r][0][local.j] == 68 ){ local.has = 1 }
+		}
+		if( local.has == 0 ){ continue }
+		local.act = 900000
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL || local.p.health <= 0 ){ continue }
+			if( ( waitthread volin local.r ( local.p.origin + ( 0 0 level.flm_ptz ) ) ) == 1 ){
+				local.act = 900000 + local.p.entnum
+				break
+			}
+		}
+		println( "^~^~^ FLM objrecheck rec " + ( local.r - 1 ) + " (a player is inside) at " + level.time )
+		waitthread slot local.r 0 local.act
+	}
+}end
+
+curobj:{
+	for( local.k = 1; local.k <= level.flm_objN; local.k++ ){
+		if( level.flm_objDone[local.k] != 1 ){
+			waitthread global/objectives.scr::current_objectives local.k
+			end
+		}
+	}
+}end
+
+b_ENDLEVEL local.o local.x:{
+	println( "^~^~^ FLM end level " + local.x + " at " + level.time )
+	level.flm_ended = 1
+	waitthread coop_mod/feed.scr::feed_all 1 "flmend" "Mission complete"
+	if( level.flm_ended2 == 1 ){ end }
+	level.flm_ended2 = 1
+	//[nij31 pass 3] the level's mission end (a string thread target would name a flvm.scr label: per level, as le / lv)
+	if( level.flm_level == "3_1" ){ thread maps/coop_fl_3_1.scr::fl31_end }
+}end
+
+//a HUD line by text id (objective done lines, hints, warnings)
+b_bi_70 local.o local.t:{
+	if( local.t < 0 ){ end }		//[nij31] -1 clears the line (no text)
+	local.s = waitthread txt local.t
+	println( "^~^~^ FLM text " + local.t + " at " + level.time )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "flmt" + local.t ) local.s
+}end
+
+//the objective's briefing pages (objective, page, text id): kept for the briefing view, not drawn yet
+b_bi_75 local.o local.n local.pg local.t:{
+	level.flm_brief[local.n][local.pg] = local.t
+}end
+
+b_DISPLAYPROMPTINTEGER local.o local.v local.x:{
+	level.flm_promptInt = local.v
+}end
+
+b_DISPLAYPROMPTTEXT local.o local.t local.x:{
+	local.s = waitthread txt local.t
+	if( level.flm_promptInt != NIL ){ local.s = level.flm_promptInt + local.s }
+	level.flm_promptInt = NIL
+	println( "^~^~^ FLM prompt " + local.t + " at " + level.time )
+	waitthread coop_mod/feed.scr::feed_all 1 ( "flmp" + local.t ) local.s
+}end
+
+b_REGISTERTIMEREVENT local.o local.ticks local.ev local.p:{
+	thread timer local.o local.ticks local.ev local.p
+}end
+
+timer local.o local.ticks local.ev local.p:{
+	if( local.ticks > 0 ){ wait ( local.ticks / 60.0 ) }
+	else{ waitframe }
+	waitthread post local.o local.ev local.p local.o
+}end
+
+b_SENDMESSAGE local.o local.m local.p:{
+	waitthread send local.m local.p local.o 0
+}end
+
+b_SENDEVENT local.o local.to local.ev local.p:{
+	local.t = waitthread oid local.to
+	waitthread post local.t local.ev local.p local.o
+}end
+
+b_bi_5b local.o local.to local.ev local.p:{
+	local.t = waitthread oid local.to
+	waitthread post local.t local.ev local.p local.o
+}end
+
+b_SENDEVENTSELF local.o local.ev local.p:{
+	waitthread post local.o local.ev local.p local.o
+}end
+
+b_SENDEVENTPARENT local.o local.ev local.p:{
+	if( level.flm_opar[local.o] == 0 ){ end }
+	waitthread post level.flm_opar[local.o] local.ev local.p local.o
+}end
+
+//CREATECHILD: the record's behaviour class (word 19) as a child of this spawner. A mission class runs here; a
+//soldier class becomes a stock soldier at the record (the converted soldiers' own AI is the converter's job)
+b_CREATECHILD local.o local.x:{
+	local.r = level.flm_orec[local.o]
+	local.c = level.flm_rchild[local.r]
+	if( local.c == "" ){
+		println( "^~^~^ FLM child none for rec " + ( local.r - 1 ) )
+		end 0
+	}
+	local.k = waitthread newobj local.c local.r local.o
+	waitthread omshow local.k local.r		//[nij31 pass 3] the record's own mesh / set-piece mesh
+	println( "^~^~^ FLM child o" + local.k + " " + local.c + " rec " + ( local.r - 1 ) + " state " + level.flm_rss[local.r] + " at " + level.time )
+	if( level.flm_soldier[local.c] == 1 ){
+		thread soldier local.k local.r
+		end local.k
+	}
+	//[nij31] a scripted character class (3_1 Captain Tarver): the map puts his body in the world, his class runs here
+	if( level.flm_level == "3_1" ){ waitthread maps/coop_fl_3_1.scr::fl31_child local.k local.r }
+	waitthread boot local.k
+}end local.k
+
+soldier local.k local.r:{
+	//[nij31 2026-12-06] the map makes the converter's own soldier for this record (his character, gun, hit points,
+	//cover, moods, path: the level's fl_axis / fl_ally tables); the stock stand-in below only when it has none
+	local.e = NULL
+	if( level.flm_level == "3_1" ){ local.e = waitthread maps/coop_fl_3_1.scr::fl31_soldier local.k local.r }
+	if( local.e != NULL ){
+		level.flm_oent[local.k] = local.e
+		level.flm_soldN++
+		println( "^~^~^ FLM soldier o" + local.k + " " + level.flm_ocls[local.k] + " rec " + ( local.r - 1 ) + " own at " + local.e.origin )
+		if( isalive local.e ){ local.e waittill death }
+		println( "^~^~^ FLM soldier o" + local.k + " died at " + level.time )
+		level.flm_olive[local.k] = 0
+		waitthread send 27 0 local.k 0
+		end
+	}
+	local.m = "models/human/german_wehrmact_soldier.tik"
+	if( level.flm_rteam[local.r] == 1 ){ local.m = "models/human/allied_airborne_soldier.tik" }
+	local.e = spawn local.m
+	if( local.e == NULL ){ end }
+	local.e.origin = level.flm_rpos[local.r] + ( 0 0 16 )
+	local.e droptofloor
+	if( level.flm_rteam[local.r] == 1 ){
+		local.e american
+		local.e.team = "american"
+		local.e gun "thompson"
+	}else{
+		local.e german
+		local.e gun "mp40"
+	}
+	level.flm_oent[local.k] = local.e
+	level.flm_soldN++
+	println( "^~^~^ FLM soldier o" + local.k + " " + level.flm_ocls[local.k] + " team " + level.flm_rteam[local.r] + " at " + local.e.origin )
+	local.e waittill death
+	println( "^~^~^ FLM soldier o" + local.k + " died at " + level.time )
+	level.flm_olive[local.k] = 0
+	//the dead child tells its spawner (message 27, filter 1: from my child)
+	waitthread send 27 0 local.k 0
+}end
+
+b_DESTROYOBJECT local.o local.v:{
+	local.t = waitthread oid local.v
+	if( local.t < 1 || local.t > level.flm_n ){ end }
+	if( level.flm_olive[local.t] != 1 ){ end }
+	waitthread post local.t 45 0 local.o
+	level.flm_olive[local.t] = 0
+	if( level.flm_oent[local.t] != NIL && level.flm_oent[local.t] != NULL ){
+		if( !( isalive level.flm_oent[local.t] ) || level.flm_soldier[level.flm_ocls[local.t]] != 1 ){ level.flm_oent[local.t] remove }
+	}
+	if( level.flm_trace == 1 ){ println( "^~^~^ FLM destroy o" + local.t ) }
+}end
+
+//own handle: one struct per object (f1 / f2 = the object id; f0 is the class's own use, health in the destructibles)
+b_bi_61 local.o:{
+	if( level.flm_ohnd[local.o] == NIL ){ level.flm_ohnd[local.o] = waitthread newstruct 0 local.o local.o }
+	local.h = level.flm_ohnd[local.o]
+}end local.h
+
+b_bi_6f local.o:{
+}end 0
+
+//GETOBJINFO(what, object, x): 11 = distance from me in metres (the defuse range test, < 2); the rest are not decoded
+b_GETOBJINFO local.o local.k local.v local.x:{
+	//[nij31 pass 3] 64..69 = the given object's record attrs 2 / 4 / 18 / 19 / 20 / 21 (a Navpoint hands a mover its path:
+	//MovingMech_b0_0058 reads them from the sender exactly as MovingMech_b0_003a reads its own attrs 2 / 4 / 18 / 19 /
+	//20 / 21). The translated call passes a stack slot the function never wrote (local.s3, NIL): then the object is the
+	//sender of the last message this object took (level.flm_lastSnd, set by lm) [PROV]
+	if( local.k >= 64 && local.k <= 69 ){
+		local.t = local.v
+		if( local.t == NIL || local.t == 0 ){ local.t = level.flm_lastSnd[local.o] }
+		local.t = waitthread oid local.t
+		if( local.t == NIL || local.t < 1 || local.t > level.flm_n ){ end 0 }
+		local.ai = 2
+		if( local.k == 65 ){ local.ai = 4 }
+		if( local.k == 66 ){ local.ai = 18 }
+		if( local.k == 67 ){ local.ai = 19 }
+		if( local.k == 68 ){ local.ai = 20 }
+		if( local.k == 69 ){ local.ai = 21 }
+		local.y = waitthread attr local.t 0 local.ai
+		if( level.flm_trace == 1 ){ println( "^~^~^ FLM GETOBJINFO " + local.k + " of o" + local.t + " = " + local.y ) }
+		end local.y
+	}
+	if( local.k == 11 ){
+		local.a = waitthread posof local.o
+		local.b = waitthread posof local.v
+		local.d = vector_length ( local.a - local.b )
+		local.d = local.d / 48.0
+		end local.d
+	}
+	if( level.flm_goiLog[local.k] != 1 ){
+		level.flm_goiLog[local.k] = 1
+		println( "^~^~^ FLM GETOBJINFO " + local.k + " not decoded (" + level.flm_ocls[local.o] + "): 0" )
+	}
+}end 0
+
+b_GETRANDOMINTEGER local.o local.a local.b:{
+	if( local.b < local.a ){ end local.a }
+	local.n = local.b - local.a + 1
+	local.v = randomint local.n
+	local.v = local.v + local.a
+}end local.v
+
+//[nij31 2026-12-06] PLAYSOUND(id, x): the row of the object's sound set (its record's category-11 link) for that id,
+//its category-12 sub first, then the any-sub row 65535, then any row of the set (the converter's "vm_sounds" table
+//level.flm_sa, every row of <l>propSnd.som decoded from the player's bank). Played at the object (its entity, else a
+//script_origin at its place); a loop row loops until ENDSOUND. Returns the handle ENDSOUND takes
+b_PLAYSOUND local.o local.id local.x:{
+	level.flm_snd++
+	local.h = level.flm_snd
+	local.a = waitthread sndalias local.o local.id
+	if( level.flm_trace == 1 ){ println( "^~^~^ FLM sound " + local.id + " (" + level.flm_ocls[local.o] + ") -> " + local.a ) }
+	if( local.a == "" ){
+		local.key = level.flm_ocls[local.o] + "_" + local.id
+		if( level.flm_sndLog[local.key] != 1 ){
+			level.flm_sndLog[local.key] = 1
+			println( "^~^~^ FLM sound none " + local.id + " (" + level.flm_ocls[local.o] + ")" )
+		}
+		end local.h
+	}
+	local.e = NULL
+	if( level.flm_oent[local.o] != NIL && level.flm_oent[local.o] != NULL ){ local.e = level.flm_oent[local.o] }
+	local.own = 0
+	if( local.e == NULL ){
+		local.e = spawn script_origin origin ( waitthread posof local.o )
+		local.own = 1
+	}
+	if( level.flm_sloop[local.a] == 1 ){
+		local.e loopsound local.a
+		level.flm_sndEnt[local.h] = local.e
+		level.flm_sndOwn[local.h] = local.own
+		level.flm_sndLoop[local.h] = 1
+	}else{
+		local.e playsound local.a
+		if( local.own == 1 ){
+			local.t = 10
+			if( level.flm_slen[local.a] != NIL ){ local.t = level.flm_slen[local.a] + 1 }
+			local.e thread fxgone local.t
+		}
+	}
+	println( "^~^~^ FLM sound " + local.id + " o" + local.o + " " + level.flm_ocls[local.o] + " " + local.a + " at " + level.time )
+}end local.h
+
+sndalias local.o local.id:{
+	if( level.flm_sa == NIL ){ end "" }
+	local.r = waitthread recof local.o
+	if( local.r == 0 ){ end "" }
+	local.set = NIL
+	local.sub = NIL
+	local.n = level.flm_rlkn[local.r]
+	if( local.n == NIL ){ end "" }
+	for( local.k = 1; local.k <= local.n; local.k++ ){
+		local.v = level.flm_rlk[local.r][local.k]
+		local.c = int( local.v / 65536 )
+		if( local.c == 11 && local.set == NIL ){ local.set = local.v - 720896 }
+		if( local.c == 12 && local.sub == NIL ){ local.sub = local.v - 786432 }
+	}
+	if( local.set == NIL ){ end "" }
+	if( local.sub != NIL ){
+		local.a = level.flm_sa[ local.set + "_" + local.sub + "_" + local.id ]
+		if( local.a != NIL ){ end local.a }
+	}
+	local.a = level.flm_sa[ local.set + "_65535_" + local.id ]
+	if( local.a != NIL ){ end local.a }
+	if( level.flm_saAny == NIL ){ end "" }
+	local.a = level.flm_saAny[ local.set + "_" + local.id ]
+	if( local.a != NIL ){ end local.a }
+}end ""
+
+b_ENDSOUND local.o local.h:{
+	if( local.h == NIL ){ end }
+	local.e = level.flm_sndEnt[local.h]
+	if( local.e == NIL || local.e == NULL ){ end }
+	if( level.flm_sndLoop[local.h] == 1 ){ local.e stoploopsound }
+	if( level.flm_sndOwn[local.h] == 1 ){ local.e remove }
+	level.flm_sndEnt[local.h] = NIL
+}end
+
+b_bi_ba local.o local.a local.b:{
+}end
+
+b_SCRIPTERROR local.o local.c:{
+	println( "^~^~^ FLM scripterror " + local.c + " (" + level.flm_ocls[local.o] + ")" )
+}end
+
+//the motion track (part, first frame, last frame, completion event): the track itself is not played yet; the
+//completion event comes after level.flm_trackLen seconds (default 4) so the controller's flow goes on
+b_bi_e9 local.o local.part local.a local.b local.ev:{
+	println( "^~^~^ FLM track o" + local.o + " " + level.flm_ocls[local.o] + " event " + local.ev + " at " + level.time )
+	//[nij31 pass 3] the object's own motion (converter set_pieces bound to its record, level.fl_sp_rec): played on its
+	//mesh from the first key to the last at the motion's own rate, then the completion event
+	local.k = waitthread spof local.o
+	if( local.k > 0 ){
+		level.flm_spStop[local.o] = 0
+		thread spplay local.o local.k local.ev
+		end
+	}
+	local.t = 4
+	if( level.flm_trackLen != NIL ){ local.t = level.flm_trackLen }
+	thread trackdone local.o local.ev local.t
+}end
+
+trackdone local.o local.ev local.t:{
+	wait local.t
+	waitthread post local.o local.ev 0 local.o
+}end
+
+b_bi_ea local.o local.part:{
+	level.flm_spStop[local.o] = 1		//[nij31 pass 3] stops the object's motion where it is
+}end
+
+//[nij31 2026-12-06] CREATEEXPLOSION(radius m, stimulus, dx, dy, dz, damage) - CODE_FINDINGS_fl_1_1_audit.md 2b: centre =
+//the caller + (dx dy dz) m; every body / object in the radius with a clear line takes round(f x damage), f = 1 - d/R
+//clamped to >= 0.5 (players, the logic's soldiers, and the logic's objects that answer the damage event 43). The disc
+//draws and plays nothing here (its fire / smoke / bang are the caller's own particle and sound calls); the stock
+//fireball below stands in for those calls until the level's particle systems are converted (FIDELITY NB12;
+//coop_flmBoom 0 = none)
+b_CREATEEXPLOSION local.o local.a local.b local.c local.d local.e local.f:{
+	local.dx = local.c * 48.0
+	local.dy = local.d * 48.0
+	local.dz = local.e * 48.0
+	local.org = ( waitthread posof local.o ) + ( local.dx local.dy local.dz )
+	local.R = local.a * 48.0
+	println( "^~^~^ FLM explosion o" + local.o + " " + level.flm_ocls[local.o] + " r " + local.a + " m dmg " + local.f + " at " + local.org )
+	if( local.R <= 0 ){ end }
+	//[nij31 pass 3] a level with its by-type particle systems converted (fl_pt_n) draws the caller's own calls instead
+	if( getcvar "coop_flmBoom" != "0" && local.a >= 3 && ( level.fl_pt_n == NIL || level.fl_pt_n == 0 ) ){
+		local.fx = spawn script_model model "models/fx/fx_explosion.tik" origin ( local.org + ( 0 0 8 ) )
+		if( local.fx != NULL ){ local.fx thread fxgone 6 }
+	}
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.health <= 0 ){ continue }
+		waitthread boomhit local.p local.org local.R local.f 40
+	}
+	for( local.k = 1; local.k <= level.flm_n; local.k++ ){
+		if( level.flm_olive[local.k] != 1 ){ continue }
+		local.v = level.flm_oent[local.k]
+		//[nij31 pass 3] a soldier body takes the blast itself; an object whose body is its record mesh (barrels, crates,
+		//the AA gun) still takes the damage event below, as before it had a mesh
+		if( local.v != NIL && local.v != NULL && level.flm_soldier[level.flm_ocls[local.k]] == 1 ){
+			if( isalive local.v ){ waitthread boomhit local.v local.org local.R local.f 40 }
+			continue
+		}
+		if( local.k == local.o ){ continue }
+		if( level.flm_dmg == NIL ){ continue }
+		if( level.flm_dmg[level.flm_ocls[local.k]] != 1 ){ continue }
+		local.q = level.flm_opos[local.k] + ( 0 0 24 )
+		local.dd = vector_length ( local.q - local.org )
+		if( local.dd > local.R ){ continue }
+		if( ( sighttrace ( local.org + ( 0 0 8 ) ) local.q 1 ) != 1 ){ continue }
+		local.ff = 1.0 - ( local.dd / local.R )
+		if( local.ff < 0.5 ){ local.ff = 0.5 }
+		local.s = waitthread newstruct 0 ( int( local.ff * local.f + 0.5 ) ) 0
+		waitthread post local.k 43 local.s local.o
+	}
+}end
+
+boomhit local.e local.o local.R local.dmg local.zo:{
+	local.c = local.e.origin + ( 0 0 local.zo )
+	local.d = vector_length ( local.c - local.o )
+	if( local.d > local.R ){ end }
+	if( ( sighttrace ( local.o + ( 0 0 8 ) ) local.c 1 ) != 1 ){ end }
+	local.ff = 1.0 - ( local.d / local.R )
+	if( local.ff < 0.5 ){ local.ff = 0.5 }
+	local.n = int( local.ff * local.dmg + 0.5 )
+	if( local.n < 1 ){ end }
+	local.e damage $world local.n $world local.c ( 0 0 0 ) ( 0 0 1 ) 0 0 9 0
+}end
+
+fxgone local.t:{
+	wait local.t
+	if( self != NULL ){ self remove }
+}end
+
+b_bi_112 local.o local.a:{
+}end
+b_bi_106 local.o local.a local.b:{
+}end
+//[nij31 pass 3] CREATEPARTICLESYSTEMBYTYPE(type hash, dx, dy, dz): the level's own by-type system (converter flpfx
+//"_all_templates": level.fl_pt_tik["h<hash>"], the disc's sprite and numbers) at the object plus (dx, dy, dz) m along its
+//body's axes (record objects without a body: the world axes [PROV]). Returns a handle for DESTROYPARTICLESYSTEM, which
+//stops the emission and lets the live particles finish. No converted system = logged only, as before
+b_CREATEPARTICLESYSTEMBYTYPE local.o local.a local.b local.c local.d:{
+	if( level.fl_pt_tik == NIL || local.a == NIL ){
+		waitthread cosm local.o "CREATEPARTICLESYSTEMBYTYPE"
+		end 0
+	}
+	local.key = "h" + local.a
+	local.tik = level.fl_pt_tik[local.key]
+	if( local.tik == NIL && level.fl_pt_fn != NIL ){
+		//a hash written as the float its bits spell (flmission lit): matched numerically against the same literal
+		for( local.j = 1; local.j <= level.fl_pt_fn; local.j++ ){
+			if( level.fl_pt_f[local.j] == local.a ){
+				local.key = level.fl_pt_fk[local.j]
+				local.tik = level.fl_pt_tik[local.key]
+				break
+			}
+		}
+	}
+	if( local.tik == NIL ){
+		println( "^~^~^ FLM pfx o" + local.o + " type " + local.a + " not converted" )
+		end 0
+	}
+	//[flwire 2026-12-18, FIDELITY NB69] the original's particle manager (DEFAULT.XBE 0x1b4c40) holds 128 by-type systems:
+	//CREATEPARTICLESYSTEMBYTYPE (0x21f80 -> 0x494b0 -> 0x483f0) takes a slot from that pool's free list and returns 0 when
+	//it is empty; a slot is freed when the system dies = its emit duration + its particles' life (0x47b20, 0x482d0).
+	//cvar coop_flPfxCap: unset = 128 (the original), 0 = no cap (the old behaviour), n = n
+	local.cap = getcvar "coop_flPfxCap"
+	if( local.cap == "" ){ local.cap = 128 }
+	else{ local.cap = int( local.cap ) }
+	if( level.flm_pfxLive == NIL ){ level.flm_pfxLive = 0 }
+	if( local.cap > 0 && level.flm_pfxLive >= local.cap ){
+		if( level.flm_pfxRefused == NIL ){ level.flm_pfxRefused = 0 }
+		level.flm_pfxRefused++
+		if( level.flm_pfxRefused <= 20 || level.flm_pfxRefused % 100 == 0 ){
+			println( "^~^~^ FLM pfxcap refused o" + local.o + " " + level.flm_ocls[local.o] + " " + local.key + " live " + level.flm_pfxLive + " refused " + level.flm_pfxRefused + " t " + level.time )
+		}
+		end 0
+	}
+	if( local.b == NIL ){ local.b = 0 }
+	if( local.c == NIL ){ local.c = 0 }
+	if( local.d == NIL ){ local.d = 0 }
+	local.s = level.fl_pt_s
+	local.m = level.fl_pt_m
+	if( local.s == NIL ){ local.s = 48.0 }
+	if( local.m == NIL ){ local.m = 1.0 }
+	local.vx = local.b * local.s
+	local.vy = local.c * local.s * local.m
+	local.vz = local.d * local.s
+	local.dv = ( local.vx local.vy local.vz )
+	local.org = waitthread posof local.o
+	local.body = level.flm_oent[local.o]
+	if( local.body != NIL && local.body != NULL ){
+		local.ang = local.body.angles
+		local.dv = ( vector_scale ( angles_toforward local.ang ) local.dv[0] ) + ( vector_scale ( angles_toleft local.ang ) local.dv[1] ) + ( vector_scale ( angles_toup local.ang ) local.dv[2] )
+	}
+	local.e = spawn script_model model local.tik origin ( local.org + local.dv )
+	if( local.e == NULL ){ end 0 }
+	local.e notsolid
+	local.e anim start
+	if( level.flm_pfxN == NIL ){ level.flm_pfxN = 0 }
+	level.flm_pfxN++
+	local.h = level.flm_pfxN
+	level.flm_pfx[local.h] = local.e
+	local.e thread pfxstop level.fl_pt_dur[local.key] level.fl_pt_life[local.key]
+	level.flm_pfxLive++
+	if( level.flm_pfxPeak == NIL || level.flm_pfxLive > level.flm_pfxPeak ){
+		level.flm_pfxPeak = level.flm_pfxLive
+		if( level.flm_pfxPeak % 16 == 0 ){ println( "^~^~^ FLM pfxcap peak " + level.flm_pfxPeak + " t " + level.time ) }
+	}
+	level.flm_pfxLifeOf[local.h] = level.fl_pt_life[local.key]
+	thread pfxslot level.fl_pt_dur[local.key] level.fl_pt_life[local.key] local.h
+	if( level.flm_trace == 1 || level.flm_pfxLog == NIL || level.flm_pfxLog < 40 ){
+		if( level.flm_pfxLog == NIL ){ level.flm_pfxLog = 0 }
+		level.flm_pfxLog++
+		println( "^~^~^ FLM pfx o" + local.o + " " + level.flm_ocls[local.o] + " " + local.tik + " at " + local.e.origin )
+	}
+}end local.h
+
+b_DESTROYPARTICLESYSTEM local.o local.a:{
+	if( local.a == NIL || local.a == 0 || level.flm_pfx == NIL ){ end }
+	local.e = level.flm_pfx[local.a]
+	if( local.e == NIL || local.e == NULL ){ end }
+	level.flm_pfx[local.a] = NIL
+	local.e anim stop
+	local.e thread fxgone 6
+	local.lf = NIL
+	if( level.flm_pfxLifeOf != NIL ){ local.lf = level.flm_pfxLifeOf[local.a] }
+	thread pfxslot 0.001 local.lf local.a
+}end
+
+//[flwire 2026-12-18] the original frees a by-type system's slot when it dies: emit duration + particle life (a system
+//with no emit duration dies only after DESTROYPARTICLESYSTEM + its life). Once per handle
+pfxslot local.dur local.life local.h:{
+	if( local.dur == NIL || local.dur <= 0 ){ end }
+	if( local.life == NIL ){ local.life = 2 }
+	wait ( local.dur + local.life )
+	if( level.flm_pfxFreed != NIL ){
+		if( level.flm_pfxFreed[local.h] == 1 ){ end }
+	}
+	level.flm_pfxFreed[local.h] = 1
+	if( level.flm_pfxLive > 0 ){ level.flm_pfxLive-- }
+}end
+
+//a system with its own emit time (dur > 0) stops by itself; dur 0 runs until DESTROYPARTICLESYSTEM
+pfxstop local.dur local.life:{
+	if( local.dur == NIL || local.dur <= 0 ){ end }
+	wait ( local.dur + 0.05 )
+	if( self == NULL ){ end }
+	self anim stop
+	if( local.life == NIL ){ local.life = 2 }
+	wait ( local.life + 1 )
+	if( self != NULL ){ self remove }
+}end
+b_bi_be local.o local.a local.b:{
+	waitthread cosm local.o "shake"
+}end
+b_bi_bf local.o local.a:{
+}end
+//[nij31 9k] GETPLAYERAMMO (137, 1 arg) / ADDPLAYERAMMO (138, 4 args). Read from their only callers, the shared
+//pickup function every <Gun>Weapon / <Gun>Ammo record runs (ShotgunAmmo_b0_0006 / ShotgunWeapon_b0_0006 in the logic):
+//GET(id) = the player's rounds of ammo type id (0 when he has none; -1 makes a pickup refuse); GET(id + 512) = the
+//most he can carry; GET(id + 2048) = the rounds in the gun (reserve = GET(id) - GET(id + 2048)); GET(id + 1024) is
+//tested when he is full. ADD(id, n, k, m): n = the record's attr 22; k = 1 gives the weapon (every Weapon record, and
+//the grenade Ammo classes, which are weapons), 0 ammo only; m = the class's pickup id (SilencedPistolWeapon 359) or -1
+//when the record's attr 18 is set (3_1's start pistol: m -1, n 28 = the disc's HUD 7 + 21). Ids are the constants each class hands that function (3_1 / 1_1 / 1_3 logic): 6 Colt45,
+//8 SilencedPistol, 14 M1Garand, 15 Springfield03, 16 GewehrSniper, 21 MP40, 29 Shotgun, 33 Grenade, 34 StickGrenade.
+//3_1's start gun is this path: record 399 (StartPowerup at the player start) makes child SilencedPistolWeapon and forces
+//it on the player (event 113). Ours: a Weapon pickup gives each player who has not got that gun its MOHAA gun (the disc
+//copy with coop_flDiscGuns, as fl_spring13); the counts are not tracked (GET reports 0 until the gun is given,
+//then full), so an Ammo pickup only logs. DEVIATION: the disc has one player; here every player gets the forced gun
+flm_wtik local.id:{
+	switch( local.id ){
+		case 6: end "models/weapons/colt45.tik"
+		case 8: end "models/weapons/silencedpistol.tik"
+		case 14: end "models/weapons/m1_garand.tik"
+		case 15: end "models/weapons/springfield.tik"
+		case 16: end "models/weapons/kar98sniper.tik"
+		case 21: end "models/weapons/mp40.tik"
+		case 29: end "models/weapons/shotgun.tik"
+	}
+}end NIL
+b_GETPLAYERAMMO local.o local.a:{
+	local.f = 0
+	local.id = local.a
+	if( local.id >= 2048 ){
+		local.f = 2048
+		local.id = local.id - 2048
+	}
+	if( local.id >= 1024 ){
+		local.f = 1024
+		local.id = local.id - 1024
+	}
+	if( local.id >= 512 ){
+		local.f = 512
+		local.id = local.id - 512
+	}
+	//[fl-pass 2026-12-14] the pickup lies there as an item: it hands out its own rounds, so the logic's call is refused
+	//(-1), except the first one that gives the gun
+	if( level.flm_itemAmmo != NIL ){
+		if( level.flm_itemAmmo[local.o] == 1 && local.f == 0 ){
+			if( level.flm_ocls[local.o] == "GewehrSniperAmmo" || level.flm_gotGun[local.id] == 1 ){ end ( 0 - 1 ) }
+		}
+	}
+	if( local.f == 1024 || local.f == 2048 ){ end 0 }
+	if( local.f == 512 ){ end 999 }
+	if( level.flm_gotGun[local.id] != 1 ){ end 0 }
+}end 999
+b_ADDPLAYERAMMO local.o local.id local.n local.w local.x:{
+	local.t = waitthread flm_wtik local.id
+	if( local.w != 1 || local.t == NIL ){
+		println( "^~^~^ FLM ammo o" + local.o + " " + level.flm_ocls[local.o] + " id " + local.id + " x" + local.n + ": no gun given (ammo counts not tracked)" )
+		end
+	}
+	if( getcvar "coop_flDiscGuns" != "0" && level.fl_gun_ai != NIL && level.fl_gun_pick != NIL ){
+		local.ai = level.fl_gun_ai[local.t]
+		if( local.ai != NIL && level.fl_gun_pick[local.ai] != NIL ){ local.t = level.fl_gun_pick[local.ai] }
+	}
+	level.flm_gotGun[local.id] = 1
+	level.flm_forceGun[local.id] = local.t
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.p = $player[local.k]
+		if( local.p == NULL ){ continue }
+		if( local.p.flags["flm_gun" + local.id] == 1 ){ continue }
+		local.p.flags["flm_gun" + local.id] = 1
+		local.p item local.t
+		println( "^~^~^ FLSET gun id " + local.id + " (" + level.flm_ocls[local.o] + ") given to client " + local.p.entnum + ": " + local.t + " at " + level.time )
+	}
+	if( level.flm_forceGunThread != 1 ){
+		level.flm_forceGunThread = 1
+		thread flm_forcegun_late
+	}
+}end
+//players who join after the forced pickup get it on their first life (the disc's player always has it)
+flm_forcegun_late:{
+	while( level.flm_on == 1 ){
+		wait 1
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p == NULL || !( isalive local.p ) ){ continue }
+			for( local.id = 6; local.id <= 29; local.id++ ){
+				if( level.flm_forceGun[local.id] == NIL ){ continue }
+				if( local.p.flags["flm_gun" + local.id] == 1 ){ continue }
+				local.p.flags["flm_gun" + local.id] = 1
+				local.p item level.flm_forceGun[local.id]
+				println( "^~^~^ FLSET gun id " + local.id + " given late to client " + local.p.entnum + " at " + level.time )
+			}
+		}
+	}
+}end
+b_PLAYVIBRATIONEVENT local.o local.a local.b local.c local.d:{
+}end
+//[nij31 pass 4, FIDELITY NB35] bi_88 (no args) DECODED (DEFAULT.XBE 0x238f0): the destroyed / dead object drops its
+//record's item - record kind 2 / 8: hash at +0x74 (attr 23), count at +0x71 (attr 24); kind 3 (actors): hash at +0x90;
+//0 or -1 = nothing; else 0x31c70(pos, hash, count) makes the pickup. Nothing visual: the AA gun's wreck is record 405's
+//own child (StartBrokenById -> FuelDrumsDestroyed, attr 5 = crc32 'AAGun_Destroyed', made on the gun's message 103).
+//Actors drop through the soldier helpers (maps/coop_fl_1_1.scr fl_disc_drop); no 3_1 object that calls bi_88 has an item
+b_bi_88 local.o:{
+	local.r = waitthread recof local.o
+	if( local.r == 0 ){ end }
+	if( level.flm_rkind[local.r] == 3 ){ end }
+	local.h = level.flm_ra[local.r][23]
+	if( local.h == NIL || local.h == 0 || local.h == ( 0 - 1 ) ){ end }
+	println( "^~^~^ FLM bi_88 o" + local.o + " " + level.flm_ocls[local.o] + " rec " + ( local.r - 1 ) + ": drop item " + local.h + " x" + level.flm_ra[local.r][24] + " not wired" )
+}end
+//[nij31 2026-12-06] SETFOGPARAMS(start m, end m, r, g, b): the FogParams zones (3_1: the bridge deck, under it, the
+//tower stairs) set the linear fog; a colour part below 0 keeps the current one (every 3_1 zone keeps the levelfile
+//colour). Metres x 48 = map units, start -> farplane_bias, end -> farplane, as the converter's level fog (1_1 trace).
+//The fog is one configstring for every client: the last zone a player entered wins (FIDELITY NB2; the original has one
+//player). coop_flFogZones 0 = the level fog only
+b_SETFOGPARAMS local.o local.a local.b local.c local.d local.e:{
+	if( getcvar "coop_flFogZones" == "0" ){ end }
+	if( local.b <= 0 ){ end }
+	local.col = $world.farplane_color
+	local.r = local.col[0]
+	local.g = local.col[1]
+	local.bl = local.col[2]
+	if( local.c >= 0 ){ local.r = local.c }
+	if( local.d >= 0 ){ local.g = local.d }
+	if( local.e >= 0 ){ local.bl = local.e }
+	local.far = local.b * 48.0
+	local.bias = local.a * 48.0
+	if( level.flm_fogFar == local.far && level.flm_fogBias == local.bias ){ end }
+	level.flm_fogFar = local.far
+	level.flm_fogBias = local.bias
+	$world farplane_color ( local.r local.g local.bl )
+	$world farplane_bias local.bias
+	$world farplane local.far
+	println( "^~^~^ FLM fog o" + local.o + " start " + local.a + " end " + local.b + " (" + local.bias + " / " + local.far + ") at " + level.time )
+}end
+//[nij31 pass 3] LoadOneShotSound (a player enters): bank a (31Load<a>, the converter's "oneshots") becomes the area
+//bank the soldiers' barks come from (maps/coop_fl_1_3.scr fl_bk_say13 reads level.fl_osBank); one bank at a time, the
+//last loaded wins, as on the disc
+b_LOADONESHOTSOUNDBANK local.o local.a:{
+	if( local.a == NIL || level.fl_os_alias == NIL ){ end }
+	if( level.fl_os_alias[local.a] == NIL ){
+		println( "^~^~^ FLM oneshot bank " + local.a + " (o" + local.o + ") has no barks" )
+		end
+	}
+	if( level.fl_osBank == local.a ){ end }
+	level.fl_osBank = local.a
+	println( "^~^~^ FLOS bank " + local.a + " (o" + local.o + ") at " + level.time )
+}end
+b_bi_53 local.o local.a:{
+	waitthread cosm local.o "show"
+}end
+//[flwire-22 2026-12-17] DECODED (DEFAULT.XBE builtin 232 0x22440 -> the static object's 0x6ae80, tick 0x698f0):
+//StaticObjectPlayAnimation(rate, from, to, event) on the object's .mpk pack (3_1: BarrelMolotovSwapping / Crate_Hide_Swapping,
+//2 frames each: 0 = intact, 1 = wreck). from clamps to 0..frames-1, to to 0..frames. rate 0 holds frame 'from' (the
+//event never fires); rate > 0 steps one frame each time the object's clock passes 'rate' (seconds [PROV]): with to > 0
+//it stops on frame to-1 and posts the event to the object, with to == 0 it loops the pack; rate < 0 with from > to plays
+//backward to frame 'to' (else it holds 'from'). Was [PROV] "always show the wreck": the barrel spawned wrecked
+//(its start call is (0, 0, 0, 83) = hold the intact frame)
+b_STATICOBJECTPLAYANIMATION local.o local.a local.b local.c local.d:{
+	if( getcvar "coop_dev" == "1" ){ println( "^~^~^ FLM soplay o" + local.o + " " + level.flm_ocls[local.o] + " rate " + local.a + " from " + local.b + " to " + local.c + " msg " + local.d + " t " + level.time ) }
+	local.r = waitthread recof local.o
+	if( local.r == 0 || level.fl_omr_x == NIL || level.fl_omr_x[local.r - 1] == NIL ){
+		waitthread cosm local.o "STATICOBJECTPLAYANIMATION"
+		end
+	}
+	local.nf = 2
+	if( local.a == NIL ){ local.a = 0 }
+	if( local.b == NIL || local.b < 0 ){ local.b = 0 }
+	if( local.b >= local.nf ){ local.b = local.nf - 1 }
+	if( local.c == NIL || local.c < 0 ){ local.c = 0 }
+	if( local.c > local.nf ){ local.c = local.nf }
+	if( level.flm_soGen[local.o] == NIL ){ level.flm_soGen[local.o] = 0 }
+	level.flm_soGen[local.o]++
+	waitthread soframe local.o local.r local.b
+	if( local.a == 0 ){ end }
+	local.dir = 1
+	if( local.a < 0 ){
+		if( local.b <= local.c ){ end }
+		local.a = 0 - local.a
+		local.dir = 0 - 1
+	}
+	thread soplay local.o local.r local.a local.b local.c local.d level.flm_soGen[local.o] local.dir local.nf
+}end
+
+//one frame of a 2-frame swap pack: 0 = the intact record mesh (solid again where the converter made it solid), 1 = the wreck
+soframe local.o local.r local.f:{
+	local.w = $( level.fl_omr_x[local.r - 1] )
+	local.e = NULL
+	if( level.fl_omr != NIL && level.fl_omr[local.r - 1] != NIL ){ local.e = $( level.fl_omr[local.r - 1] ) }
+	if( local.f == 0 ){
+		if( local.w != NULL ){ local.w hide }
+		if( local.e != NULL ){
+			local.e show
+			if( level.fl_omr_solid != NIL && level.fl_omr_solid[local.r - 1] == 1 ){ local.e solid }
+		}
+	}
+	else{
+		if( local.e != NULL ){ local.e hide ; local.e notsolid }
+		if( local.w != NULL ){ local.w show }
+	}
+	level.flm_soF[local.o] = local.f
+	println( "^~^~^ FLM swap o" + local.o + " rec " + ( local.r - 1 ) + " frame " + local.f + " at " + level.time )
+}end
+
+//the tick (0x698f0): a frame step every 'rate'; forward stops on to-1 (to > 0) and posts the event, to == 0 loops,
+//backward stops on 'to' and posts the event; a later call on the same object (a newer generation) ends this one
+soplay local.o local.r local.rate local.f local.to local.ev local.g local.dir local.nf:{
+	while( 1 ){
+		wait local.rate
+		if( level.flm_soGen[local.o] != local.g || level.flm_olive[local.o] != 1 ){ end }
+		local.f = local.f + local.dir
+		if( local.to == 0 ){
+			if( local.f >= local.nf ){ local.f = local.f - local.nf }
+			if( local.f < 0 ){ local.f = local.f + local.nf }
+			waitthread soframe local.o local.r local.f
+			continue
+		}
+		local.done = 0
+		if( local.dir == 1 && local.f >= local.to ){
+			local.f = local.to - 1
+			local.done = 1
+		}
+		if( local.dir != 1 && local.f <= local.to ){
+			local.f = local.to
+			local.done = 1
+		}
+		waitthread soframe local.o local.r local.f
+		if( local.done == 1 ){
+			if( local.ev != NIL && local.ev != ( 0 - 1 ) ){ waitthread post local.o local.ev 0 local.o }
+			end
+		}
+	}
+}end
+//[nij31 2026-12-06] AmbienceTrigger (message 236, a player enters): streamed bed n (attr 2 = record word 14) plays,
+//levelwide, until another zone starts another (TRACE_ambience.md; the converter's fl_levels "ambience" beds,
+//level.fl_amb_alias[n + 1]). One bed for every client (the original has one player): the last zone entered wins
+b_bi_d7 local.o local.a:{
+	if( level.fl_amb_alias == NIL ){ end }
+	local.n = local.a + 1
+	if( level.fl_amb_alias[local.n] == NIL ){ end }
+	if( level.flm_ambBed == local.n ){ end }
+	if( level.flm_ambEnt == NIL || level.flm_ambEnt == NULL ){
+		level.flm_ambEnt = spawn script_model
+		level.flm_ambEnt model "fx/dummy.tik"
+		level.flm_ambEnt notsolid
+		thread ambfollow
+	}
+	local.v = 1.0
+	if( getcvar "coop_flAmbVol" != "" ){ local.v = float( getcvar "coop_flAmbVol" ) }
+	level.flm_ambEnt stoploopsound
+	level.flm_ambEnt loopsound level.fl_amb_alias[local.n] local.v "levelwide"
+	if( level.flm_ambBed == NIL ){ level.flm_ambBed = 0 }		//[nij31] NIL in a println string is a Script Error
+	println( "^~^~^ FLM ambience bed " + level.flm_ambBed + " -> " + local.n + " at " + level.time )
+	level.flm_ambBed = local.n
+}end
+
+//keep the levelwide emitter on a player so the loop is never parked at the world origin (ambience.scr idiom, as 1_3)
+ambfollow:{
+	while( level.flm_ambEnt != NULL ){
+		if( $player != NULL && $player[1] != NULL ){ level.flm_ambEnt.origin = $player[1].origin }
+		wait 0.5
+	}
+}end
+b_bi_d8 local.o local.a:{
+}end
+b_bi_d9 local.o local.a:{
+}end
+//[nij31 pass 3] the music map (converter fl_levels music "graph": level.fl_mus_g*): PATHFINDERSETLEVEL sets the level the
+//walker's next branch is picked by, PATHFINDERFADEVOLUME(percent, ms) fades the stream (1_3's decode: 60 = 60 %)
+b_PATHFINDERSETLEVEL local.o local.a:{
+	if( local.a == NIL ){ end }
+	if( level.fl_musLevel != local.a ){
+		level.fl_musLevel = local.a
+		println( "^~^~^ FLM music level " + local.a + " (o" + local.o + ") at " + level.time )
+	}
+}end
+b_PATHFINDERFADEVOLUME local.o local.a local.b:{
+	if( local.a == NIL ){ end }
+	local.vol = local.a / 100.0
+	local.t = 0.5
+	if( local.b != NIL && local.b > 0 ){ local.t = local.b / 1000.0 }
+	if( level.fl_musVol == NIL ){ level.fl_musVol = 1.0 }
+	if( level.fl_musVol != local.vol ){
+		waitthread coop_mod/replace.scr::tmfade level.fl_musVol local.vol local.t
+		level.fl_musVol = local.vol
+		println( "^~^~^ FLM music volume " + local.vol + " (o" + local.o + ") at " + level.time )
+	}
+}end
+
+//the walker (1_3's fl_mus_walk13 without its hand-placed segment-18 bridge): each node plays its segment to the end,
+//then the first branch whose lo..hi holds level.fl_musLevel names the next node; kind 2 = the end
+musgraph:{
+	if( level.fl_mus_gn == NIL || level.fl_mus_gn < 1 || level.fl_mus_gentry == NIL ){ end }
+	if( level.fl_musLevel == NIL ){ level.fl_musLevel = 0 }
+	if( level.fl_musVol == NIL ){ level.fl_musVol = 1.0 }
+	wait 1
+	local.i = level.fl_mus_gentry[1]
+	local.guard = 0
+	while( local.i != NIL && local.i > 0 && local.i <= level.fl_mus_gn ){
+		local.k = level.fl_mus_gk[local.i]
+		if( local.k == 2 ){
+			println( "^~^~^ FLM music end" )
+			end
+		}
+		if( local.k == 1 ){
+			local.s = level.fl_mus_gseg[local.i]
+			if( level.fl_music[local.s] == NIL || level.fl_music_len[local.s] == NIL ){ end }
+			waitthread coop_mod/replace.scr::tmstart level.fl_music[local.s] 1
+			if( level.fl_musVol != 1.0 ){ waitthread coop_mod/replace.scr::tmvolume level.fl_musVol }
+			println( "^~^~^ FLM music " + local.s + " node " + local.i + " level " + level.fl_musLevel + " at " + level.time )
+			wait level.fl_music_len[local.s]
+			local.guard = 0
+		}else{
+			local.guard++
+			if( local.guard > 8 ){ end }
+		}
+		local.nx = 0
+		for( local.b = 1; local.b <= level.fl_mus_gbn[local.i]; local.b++ ){
+			local.j = local.i * 8 + local.b
+			if( level.fl_musLevel >= level.fl_mus_glo[local.j] && level.fl_musLevel <= level.fl_mus_ghi[local.j] ){
+				local.nx = level.fl_mus_gnx[local.j]
+				break
+			}
+		}
+		local.i = local.nx
+	}
+}end
+b_bi_ac local.o local.a:{
+}end
+b_bi_ae local.o local.a:{
+}end
+b_bi_a3 local.o:{
+	local.s = waitthread newstruct 0 0 0
+}end local.s
+//[nij31 pass 9c] AEMSEVENT(op, block, handle, ...): only the vehicle engine (EventSystem module 16, MovingMech_b0_00a1
+//and AnimatedMovingMech L00cb) plays here. op 1 with block f0 = 16 starts the loops the converter made for the block's
+//vehicle type f6 (fl_levels "vehicle_engines" with "vm": level.fl_veh_type[type] -> level.fl_veh_snd[<name>_idle /
+//_drive], their pitch in the aliases) on the mover's body. The disc sends the arguments once at begin, so the volume
+//is frozen there: the bank's distance table (level.fl_veh_dtab, 2 m steps) at the nearest player's distance; 0 = the
+//engine is never heard. op 3 with that handle stops it. Other modules (voices, the player) play elsewhere: handle 0
+b_AEMSEVENT local.o local.a local.b local.c local.d local.e local.f:{
+	if( level.fl_veh_type == NIL ){ end 0 }
+	if( local.a == 3 ){
+		if( local.c == NIL || level.flm_aemsEnt == NIL ){ end 0 }
+		local.ent = level.flm_aemsEnt[local.c]
+		if( local.ent == NIL ){ end 0 }
+		level.flm_aemsEnt[local.c] = NIL
+		if( local.ent != NULL ){
+			local.ent stoploopsound
+			if( local.ent.fl_engCar != NIL && local.ent.fl_engCar != NULL ){ local.ent.fl_engCar remove }
+		}
+		println( "^~^~^ FLM engine off o" + local.o + " " + level.flm_ocls[local.o] + " at " + level.time )
+		end 0
+	}
+	if( local.a != 1 ){ end 0 }
+	if( ( waitthread isstruct local.b ) != 1 ){ end 0 }
+	local.mod = waitthread getf local.b 0
+	if( local.mod != 16 ){ end 0 }
+	local.ty = waitthread getf local.b 6
+	local.name = level.fl_veh_type[local.ty]
+	if( local.name == NIL ){
+		println( "^~^~^ FLM engine none for type " + local.ty + " o" + local.o + " " + level.flm_ocls[local.o] )
+		end 0
+	}
+	local.ent = level.flm_oent[local.o]
+	if( local.ent == NIL || local.ent == NULL ){
+		println( "^~^~^ FLM engine o" + local.o + " " + level.flm_ocls[local.o] + " has no body" )
+		end 0
+	}
+	local.dmin = 1000000
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		if( $player[local.k] != NULL ){
+			local.dd = vector_length( $player[local.k].origin - local.ent.origin )
+			if( local.dd < local.dmin ){ local.dmin = local.dd }
+		}
+	}
+	local.upm = 48
+	if( level.fl_veh_upm != NIL ){ local.upm = level.fl_veh_upm }
+	local.slot = int( local.dmin / local.upm / 2 )
+	local.vol = 0
+	if( local.slot < 64 && level.fl_veh_dtab != NIL ){ local.vol = level.fl_veh_dtab[local.slot] }
+	if( local.vol == NIL ){ local.vol = 0 }
+	local.idle = level.fl_veh_snd[local.name + "_idle"]
+	local.drive = level.fl_veh_snd[local.name + "_drive"]
+	if( local.vol > 0 ){
+		if( local.idle != NIL ){ local.ent loopsound local.idle local.vol }
+		if( local.drive != NIL ){
+			local.c2 = spawn script_origin
+			local.c2.origin = local.ent.origin
+			local.c2 glue local.ent
+			local.c2 loopsound local.drive local.vol
+			local.ent.fl_engCar = local.c2
+		}
+	}
+	if( level.flm_aemsN == NIL ){ level.flm_aemsN = 0 }
+	level.flm_aemsN++
+	local.h = level.flm_aemsN
+	level.flm_aemsEnt[local.h] = local.ent
+	if( local.idle == NIL ){ local.idle = "none" }		//[nij31-scenes] a type with one sound only: NIL + string is a script error
+	if( local.drive == NIL ){ local.drive = "none" }
+	println( "^~^~^ FLM engine on o" + local.o + " " + level.flm_ocls[local.o] + " type " + local.ty + ": " + local.idle + " + " + local.drive + " at " + ( local.dmin / local.upm ) + " m vol " + local.vol + " at " + level.time )
+}end local.h
+b_GETSOUNDINFO local.o local.a local.b:{
+}end 0
+
+//=========================================================================
+// damage: a damage trigger round an object whose class answers event 43 (the destructibles: barrels, crates, the AA
+// gun's fuel barrel); every hit posts 43 with a damage block (f1 = amount, level.flm_dmgHit per hit, default 25)
+//=========================================================================
+dmgproxy local.o local.half local.h:{
+	local.t = spawn trigger_multiple spawnflags 128
+	local.t.origin = level.flm_opos[local.o]
+	local.nh = 0 - local.half
+	local.t setsize ( local.nh local.nh 0 ) ( local.half local.half local.h )
+	level.flm_odmg[local.o] = local.t
+	while( level.flm_olive[local.o] == 1 && local.t != NULL ){
+		local.t waittill trigger
+		local.amt = 25
+		if( level.flm_dmgHit != NIL ){ local.amt = level.flm_dmgHit }
+		if( level.flm_dmgT[local.o] == level.time ){ waitframe ; continue }		//[flwire-20] its mesh took the same blast
+		level.flm_dmgT[local.o] = level.time
+		local.s = waitthread newstruct 0 local.amt 0
+		println( "^~^~^ FLM damage o" + local.o + " " + level.flm_ocls[local.o] + " " + local.amt )
+		waitthread post local.o 43 local.s 0
+		waitframe
+	}
+	if( local.t != NULL ){ local.t remove }
+}end
+
+//[flwire-20 2026-12-17] a destructible whose record mesh is SOLID (3_1 AA gun: fl_om_r251, a brush script_object round
+//its 80x80x96 damage trigger): a bullet stops on the mesh and never reaches the trigger inside it, so the gun could not
+//be shot. On the disc the hit lands on the object's own collision; here the mesh forwards each hit as the trigger does
+//(event 43, flm_dmgHit), once per frame per object (a blast that reaches both counts once). self = the mesh
+meshdmg local.o:{
+	self takedamage
+	self.health = 1000000
+	while( self != NULL && level.flm_olive[local.o] == 1 ){
+		self waittill damage
+		self.health = 1000000
+		if( level.flm_dmgT[local.o] == level.time ){ continue }
+		level.flm_dmgT[local.o] = level.time
+		local.amt = 25
+		if( level.flm_dmgHit != NIL ){ local.amt = level.flm_dmgHit }
+		local.s = waitthread newstruct 0 local.amt 0
+		println( "^~^~^ FLM damage o" + local.o + " " + level.flm_ocls[local.o] + " " + local.amt + " (mesh)" )
+		waitthread post local.o 43 local.s 0
+	}
+}end
+
+//=========================================================================
+// [nij31 pass 3] the records' own meshes and the movers
+//=========================================================================
+
+//every record mesh (converter object_meshes_attr5: level.fl_omr[rec] = "fl_om_r<rec>") and every set-piece mesh bound to
+//a record (level.fl_sp_rec) is hidden at load; the logic shows it when it makes that record's child
+omhideall:{
+	local.n = 0
+	if( level.fl_omr != NIL ){
+		for( local.r = 0; local.r < level.flm_rn; local.r++ ){
+			if( level.fl_omr[local.r] == NIL ){ continue }
+			local.e = $( level.fl_omr[local.r] )
+			if( local.e != NULL ){ local.e hide ; local.e notsolid ; local.n++ }
+			if( level.fl_omr_x != NIL && level.fl_omr_x[local.r] != NIL ){
+				local.w = $( level.fl_omr_x[local.r] )
+				if( local.w != NULL ){ local.w hide ; local.w notsolid }
+			}
+		}
+	}
+	if( level.fl_sp_n != NIL ){
+		for( local.k = 1; local.k <= level.fl_sp_n; local.k++ ){
+			if( level.fl_sp_rec[local.k] == NIL || level.fl_sp_om[local.k] == NIL ){ continue }
+			local.e = $( level.fl_sp_om[local.k] )
+			if( local.e != NULL ){ local.e hide ; local.e notsolid ; local.n++ }
+		}
+	}
+	println( "^~^~^ FLM record meshes hidden " + local.n )
+}end
+
+//the set piece bound to an object's record (0 = none)
+spof local.o:{
+	if( level.fl_sp_n == NIL ){ end 0 }
+	local.r = waitthread recof local.o
+	if( local.r == 0 ){ end 0 }
+	for( local.k = 1; local.k <= level.fl_sp_n; local.k++ ){
+		if( level.fl_sp_rec[local.k] == ( local.r - 1 ) ){ end local.k }
+	}
+}end 0
+
+//CREATECHILD: the child's body is its record's own mesh (shown, solid when listed) or its set-piece mesh (at its first key)
+omshow local.k local.r:{
+	local.e = NULL
+	if( level.fl_omr != NIL && level.fl_omr[local.r - 1] != NIL ){
+		local.e = $( level.fl_omr[local.r - 1] )
+		if( local.e != NULL ){
+			local.e show
+			if( level.fl_omr_solid != NIL && level.fl_omr_solid[local.r - 1] == 1 ){
+				local.e solid
+				if( level.flm_dmg != NIL && level.flm_dmg[level.flm_ocls[local.k]] == 1 ){ local.e thread meshdmg local.k }
+			}
+		}
+	}
+	if( local.e == NULL ){
+		local.sk = waitthread spof local.k
+		if( local.sk > 0 && level.fl_sp_om[local.sk] != NIL ){
+			local.e = $( level.fl_sp_om[local.sk] )
+			if( local.e != NULL ){
+				local.name = level.fl_sp_motion[local.sk]
+				local.e.origin = level.fl_mot[local.name][1]
+				local.e.angles = level.fl_mot_ang[local.name][1]
+				local.e show
+			}
+		}
+	}
+	if( local.e == NULL ){ end }
+	if( level.flm_oent[local.k] == NIL || level.flm_oent[local.k] == NULL ){ level.flm_oent[local.k] = local.e }
+	println( "^~^~^ FLM mesh o" + local.k + " rec " + ( local.r - 1 ) + " " + local.e.targetname + " at " + local.e.origin )
+}end
+
+//a set piece's motion on its mesh: keys at the motion's own rate (fl_mot_t), lerped; then the completion event
+spplay local.o local.k local.ev:{
+	local.name = level.fl_sp_motion[local.k]
+	local.e = $( level.fl_sp_om[local.k] )
+	if( local.e == NULL || level.fl_mot_n[local.name] == NIL ){
+		waitthread post local.o local.ev 0 local.o
+		end
+	}
+	local.e show
+	local.n = level.fl_mot_n[local.name]
+	local.t0 = level.time
+	local.i = 1
+	local.pp = level.fl_mot[local.name][1]
+	local.pt = level.time
+	println( "^~^~^ FLM motion o" + local.o + " " + local.name + " keys " + local.n + " at " + level.time )
+	while( local.i < local.n && local.e != NULL ){
+		if( level.flm_spStop[local.o] == 1 || level.flm_olive[local.o] != 1 ){ end }
+		local.tt = level.time - local.t0
+		while( local.i < local.n && local.tt > level.fl_mot_t[local.name][local.i + 1] ){ local.i++ }
+		if( local.i >= local.n ){ break }
+		local.ta = level.fl_mot_t[local.name][local.i]
+		local.tb = level.fl_mot_t[local.name][local.i + 1]
+		local.f = ( local.tt - local.ta ) / ( local.tb - local.ta )
+		local.p0 = level.fl_mot[local.name][local.i]
+		local.p1 = level.fl_mot[local.name][local.i + 1]
+		local.e.origin = local.p0 + ( vector_scale ( local.p1 - local.p0 ) local.f )
+		local.a0 = level.fl_mot_ang[local.name][local.i]
+		local.a1 = level.fl_mot_ang[local.name][local.i + 1]
+		local.ap = waitthread lerpang local.a0[0] local.a1[0] local.f
+		local.ay = waitthread lerpang local.a0[1] local.a1[1] local.f
+		local.ar = waitthread lerpang local.a0[2] local.a1[2] local.f
+		local.e.angles = ( local.ap local.ay local.ar )
+		local.pn = local.e.origin
+		waitthread mechsweep local.o local.e local.pp local.pn ( level.time - local.pt )
+		local.pp = local.pn
+		local.pt = level.time
+		waitframe
+	}
+	if( local.e != NULL ){
+		local.e.origin = level.fl_mot[local.name][local.n]
+		local.e.angles = level.fl_mot_ang[local.name][local.n]
+	}
+	println( "^~^~^ FLM motion o" + local.o + " " + local.name + " done at " + level.time )
+	waitthread post local.o local.ev 0 local.o
+}end
+
+lerpang local.a local.b local.f:{
+	local.d = local.b - local.a
+	while( local.d > 180 ){ local.d = local.d - 360 }
+	while( local.d < ( 0 - 180 ) ){ local.d = local.d + 360 }
+	local.r = local.a + local.d * local.f
+}end local.r
+
+//MECHFOLLOWPATH(path, a18, a20, speed, a4, turn, accel, a19, a21): the object's body drives the level's named path
+//(.bpd section 0, level.fl_npath) at `speed` m/s (the Navpoint's attr 19: E-boats 15, the Kubelwagen 10), turning at most
+//`turn` degrees a second (the E-boat 36, MovingMech's default 180); path 0 = hold. At the last point: event 55 [PROV: the
+//arrival event, the a18 / a20 / a4 / a21 meaning, the acceleration not modelled]. The body's yaw offset to its travel
+//direction comes from its record's facing against the path's first leg, rounded to 90 degrees [PROV]
+b_MECHFOLLOWPATH local.o local.path local.a18 local.a20 local.spd local.a4 local.turn local.acc local.a19 local.a21:{
+	if( level.flm_mvId[local.o] == NIL ){ level.flm_mvId[local.o] = 0 }
+	level.flm_mvId[local.o]++
+	if( local.path == NIL || local.path == 0 ){ end }
+	if( level.fl_npath_n == NIL || level.fl_npath_n[local.path] == NIL ){
+		println( "^~^~^ FLM mover o" + local.o + " path " + local.path + " not in the level" )
+		end
+	}
+	local.e = level.flm_oent[local.o]
+	if( local.e == NIL || local.e == NULL ){
+		println( "^~^~^ FLM mover o" + local.o + " " + level.flm_ocls[local.o] + " has no body (path " + local.path + ")" )
+		end
+	}
+	//speed 0 = the mover holds at its start until a Navpoint hands it a speed (3_1: the Kubelwagen's record path 28 with
+	//attr 19 = 0 waits at rec 350 until Navpoint 349 gives it 10 m/s) [PROV: was a 4 m/s fallback]
+	if( local.spd == NIL || local.spd <= 0 ){
+		println( "^~^~^ FLM mover o" + local.o + " " + level.flm_ocls[local.o] + " holds (path " + local.path + " speed 0) at " + level.time )
+		end
+	}
+	if( local.turn == NIL || local.turn <= 0 ){ local.turn = 180.0 }
+	println( "^~^~^ FLM mover o" + local.o + " " + level.flm_ocls[local.o] + " path " + local.path + " speed " + local.spd + " turn " + local.turn + " a4 " + local.a4 + " at " + level.time )
+	if( local.acc == NIL || local.acc <= 0 ){ local.acc = 6.0 }
+	thread mover local.o local.e local.path local.spd local.turn level.flm_mvId[local.o] local.acc local.a4
+}end
+
+mover local.o local.e local.path local.spd local.turn local.id local.acc local.a4:{
+	if( level.flm_mvIn[local.o] != 1 ){
+		level.flm_mvIn[local.o] = 1
+		if( level.flm_mvN == NIL ){ level.flm_mvN = 0 }
+		level.flm_mvN++
+		level.flm_mvList[level.flm_mvN] = local.o
+	}
+	local.n = level.fl_npath_n[local.path]
+	local.ground = 1
+	if( level.flm_ocls[local.o] == "MovingMechOnPath_Ship_Eboat_3_1" ){ local.ground = 0 }
+	local.e notsolid
+	//yaw offset: the body's own facing against its first leg, to the nearest 90 degrees
+	if( level.flm_mvOff[local.o] == NIL ){
+		local.d = level.fl_npath[local.path][2] - level.fl_npath[local.path][1]
+		local.h = vector_toangles ( local.d[0] local.d[1] 0 )
+		local.off = local.e.angles[1] - local.h[1]
+		local.off = int( ( local.off + 3600 + 45 ) / 90 ) * 90 - 3600
+		level.flm_mvOff[local.o] = local.off
+	}
+	local.yo = level.flm_mvOff[local.o]
+	local.ups = local.spd * 48.0
+	local.yaw = local.e.angles[1]
+	local.tl = level.time
+	//[nij31 pass 4] the decoded speed rule (0x6a7ec): the turn slow-down (bi_f6) and a random pick in [0.8, 1] of the
+	//target each update. [nij31-scenes 2026-12-13] the rest MEASURED in the original (place per tick of the Kubelwagen, the
+	//E-boat and 1_3's three trucks): with the class's acceleration 6 the speed climbs 3.75 m/s a second and falls twice as
+	//fast (so it runs at about 0.87 of the Navpoint's speed, as all five do), it brakes for the path's last point only and
+	//has arrived about 1.7 m before it. Attr 4 = 1 (the E-boats) is at speed from the first tick and never brakes
+	local.slow = level.flm_mvSlow[local.o]
+	if( local.slow == NIL ){ local.slow = 0 }
+	local.up = local.acc * 30.0
+	local.dn = local.acc * 60.0
+	local.cur = local.ups
+	if( local.a4 != 1 ){ local.cur = 0 }
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		local.b = level.fl_npath[local.path][local.i]
+		while( local.e != NULL && level.flm_mvId[local.o] == local.id && level.flm_olive[local.o] == 1 ){
+			waitframe
+			local.dt = level.time - local.tl
+			local.tl = level.time
+			if( level.flm_mvPause[local.o] == 1 ){ continue }
+			local.d = local.b - local.e.origin
+			if( local.ground == 1 ){ local.d = ( local.d[0] local.d[1] 0 ) }
+			local.len = vector_length local.d
+			local.ta = vector_toangles local.d
+			local.want = local.ta[1] + local.yo
+			local.dy = local.want - local.yaw
+			while( local.dy > 180 ){ local.dy = local.dy - 360 }
+			while( local.dy < ( 0 - 180 ) ){ local.dy = local.dy + 360 }
+			local.mx = local.turn * local.dt
+			if( local.dy > local.mx ){ local.dy = local.mx }
+			if( local.dy < ( 0 - local.mx ) ){ local.dy = 0 - local.mx }
+			local.yaw = local.yaw + local.dy
+			local.e.angles = ( 0 local.yaw 0 )
+			local.tgt = local.ups
+			if( local.slow != 0 && local.dt > 0 ){
+				local.rate = local.dy / local.dt
+				if( local.rate < 0 ){ local.rate = 0 - local.rate }
+				local.tgt = local.ups * ( 1 - local.slow * local.rate / local.turn )
+				if( local.tgt < 0 ){ local.tgt = 0 }
+			}
+			local.tgt = local.tgt * ( 0.8 + ( randomfloat 0.2 ) )
+			local.near = 0
+			if( local.i == local.n && local.a4 != 1 ){
+				local.near = 80
+				if( local.cur * local.cur > 2 * local.dn * local.len ){ local.tgt = 48 }
+			}
+			if( local.tgt > local.cur + local.up * local.dt ){ local.tgt = local.cur + local.up * local.dt }
+			if( local.tgt < local.cur - local.dn * local.dt ){ local.tgt = local.cur - local.dn * local.dt }
+			local.cur = local.tgt
+			local.step = local.cur * local.dt
+			if( local.len < local.near ){ break }
+			if( local.len <= local.step ){
+				local.q = local.b
+			}else{
+				local.q = local.e.origin + ( vector_scale local.d ( local.step / local.len ) )
+			}
+			if( local.ground == 1 ){
+				//on the road: the path's own heights between its points are not the road's (as 1_1's tank)
+				local.g = trace ( local.q + ( 0 0 60 ) ) ( local.q - ( 0 0 200 ) ) 1
+				if( local.g[2] > local.q[2] - 40 && local.g[2] < local.q[2] + 40 ){ local.q = ( local.q[0] local.q[1] local.g[2] ) }
+			}else{
+				local.q = ( local.q[0] local.q[1] local.b[2] )
+			}
+			local.pa = local.e.origin
+			local.e.origin = local.q
+			waitthread mechsweep local.o local.e local.pa local.q local.dt		//he sets off slot 2 / 3 as a soldier does (404: record 330)
+			if( local.len <= local.step ){ break }
+		}
+		if( local.e == NULL || level.flm_mvId[local.o] != local.id || level.flm_olive[local.o] != 1 ){ end }
+	}
+	println( "^~^~^ FLM mover o" + local.o + " " + level.flm_ocls[local.o] + " end of path " + local.path + " at " + level.time )
+	waitthread post local.o 55 0 local.o
+}end
+
+//[nij31 pass 4, FIDELITY NB23] bi_6d(part, r1, r2, r3, a1, a2, a3, event) DECODED (DEFAULT.XBE 0x22810): turn the
+//object's body by the angle triple at the rate triple (both degrees; part -1 = the whole body), then post the event.
+//The door classes call it to swing (DoorSwingCCW: rate 0 0 5, angle 0 0 90). The third component is the up axis
+//[PROV: rate = degrees per 1/60 s tick, sign = MOHAA yaw]. A door off its closed pose is not solid (MOHAA cannot turn a
+//box with the mesh), shut again it is
+b_bi_6d local.o local.part local.r1 local.r2 local.r3 local.a1 local.a2 local.a3 local.ev:{
+	//a node of the body (1_1 TankVehicle parts 1..4: turret, hatches) is not turned here: logged once, no event, as
+	//before the decode (1_1 / 1_3 run their own tank / scene scripts)
+	if( local.part != ( 0 - 1 ) ){
+		if( level.flm_natLog[109] != 1 ){
+			level.flm_natLog[109] = 1
+			println( "^~^~^ FLM bi_6d o" + local.o + " " + level.flm_ocls[local.o] + " part " + local.part + ": a node turn, not translated" )
+		}
+		end
+	}
+	thread swing local.o local.r3 local.a3 local.ev
+}end
+swing local.o local.r3 local.a3 local.ev:{
+	local.e = level.flm_oent[local.o]
+	if( local.e == NIL || local.e == NULL ){
+		println( "^~^~^ FLM bi_6d o" + local.o + " " + level.flm_ocls[local.o] + ": no body" )
+		waitthread post local.o local.ev 0 local.o
+		end
+	}
+	if( level.flm_dyaw[local.o] == NIL ){ level.flm_dyaw[local.o] = 0 }
+	local.rate = local.r3
+	if( local.rate < 0 ){ local.rate = 0 - local.rate }
+	local.rate = local.rate * 60.0
+	if( local.rate <= 0 ){ local.rate = 300.0 }
+	local.left = local.a3
+	if( local.left < 0 ){ local.left = 0 - local.left }
+	local.sg = 1
+	if( local.a3 < 0 ){ local.sg = 0 - 1 }
+	println( "^~^~^ FLM swing o" + local.o + " " + level.flm_ocls[local.o] + " " + local.a3 + " deg at " + local.rate + " deg/s at " + level.time )
+	local.e notsolid
+	local.tl = level.time
+	while( local.left > 0 && local.e != NULL && level.flm_olive[local.o] == 1 ){
+		waitframe
+		local.st = local.rate * ( level.time - local.tl )
+		local.tl = level.time
+		if( local.st > local.left ){ local.st = local.left }
+		local.left = local.left - local.st
+		local.a = local.e.angles
+		local.e.angles = ( local.a[0] ( local.a[1] + local.sg * local.st ) local.a[2] )
+		level.flm_dyaw[local.o] = level.flm_dyaw[local.o] + local.sg * local.st
+	}
+	if( local.e != NULL ){
+		local.d = level.flm_dyaw[local.o]
+		if( local.d < 1 && local.d > ( 0 - 1 ) ){ local.e solid }
+	}
+	waitthread post local.o local.ev 0 local.o
+}end
+//[nij31 pass 4] bi_f6(kind, v) DECODED (DEFAULT.XBE 0x25610): kind 0 sets the mech's turn slow-down f150 = v x 0.01 (the
+//mover's speed rule 0x6a7ec: target = max x (1 - f150 x |turn rate| / max turn), see mover); kind 1 sets a flag bit (its
+//reader not decoded: logged). The E-boat calls bi_f6(0, 90). bi_f7 (0x256a0 -> 0x335b0(mech, 1, 0)) follows every
+//MECHFOLLOWPATH: the mech's start, which mover already does
+b_bi_f6 local.o local.a local.b:{
+	if( local.a == 0 ){ level.flm_mvSlow[local.o] = local.b * 0.01 }
+	else{ println( "^~^~^ FLM bi_f6 o" + local.o + " kind " + local.a + " " + local.b + " (flag, not decoded)" ) }
+}end
+b_bi_f7 local.o:{
+}end
+//bi_55(1 / 0): MovingMechOnPath holds / goes on along its path [PROV]
+b_bi_55 local.o local.a:{
+	level.flm_mvPause[local.o] = local.a
+	println( "^~^~^ FLM mover o" + local.o + " pause " + local.a + " at " + level.time )
+}end
+
+//[nij31 pass 3] PLAYANIMATION(clip id, completion event, x): the object's body plays the disc clip fl_a<id> (converter
+//flanimconv SCENES_LEVEL: written into the disc character's tik; the body is marked by fl_oa_mark), then the completion
+//event. A body without the clip (a stock model, an older pak) holds and the event comes after 2 s [PROV]
+b_PLAYANIMATION local.o local.id local.ev local.x:{
+	if( level.flm_paTok[local.o] == NIL ){ level.flm_paTok[local.o] = 0 }
+	level.flm_paTok[local.o]++
+	thread paplay local.o local.id local.ev level.flm_paTok[local.o]
+}end
+
+paplay local.o local.id local.ev local.tok:{
+	local.e = level.flm_oent[local.o]
+	local.name = "fl_a" + local.id
+	if( local.e == NIL || local.e == NULL || local.e.flags["fl_oa"] != 1 || getcvar "coop_flOwnAnim" == "0" ){
+		if( level.flm_paLog[local.id] != 1 ){
+			level.flm_paLog[local.id] = 1
+			println( "^~^~^ FLM anim " + local.id + " o" + local.o + " " + level.flm_ocls[local.o] + ": no own clip on the body" )
+		}
+		wait 2
+	}else{
+		println( "^~^~^ FLM anim " + local.name + " o" + local.o + " " + level.flm_ocls[local.o] + " at " + level.time )
+		local.e anim local.name
+		local.t0 = level.time
+		local.e thread padone local.o local.tok
+		while( level.flm_paDone[local.o] != local.tok && level.time - local.t0 < 20 && local.e != NULL ){ waitframe }
+	}
+	if( level.flm_paTok[local.o] != local.tok ){ end }		//a newer clip took over: its own event will come
+	if( local.ev != NIL && local.ev > 0 ){ waitthread post local.o local.ev 0 local.o }
+}end
+
+padone local.o local.tok:{
+	self waittill animdone
+	level.flm_paDone[local.o] = local.tok
+}end
+
+//[nij31 pass 3] Conversation (msg 416, line param p = 4 + the line index): the original's soldier code, not bytecode, has
+//the squad member whose sound set (his record's category-11 link) holds code p say it - the same rule decoded on 1_3
+//(FIDELITY NB17). Here: the first live object sharing the Conversation's category-2 link whose set has that line says it
+//from his body; when it ends, event 37 goes back to the Conversation (its next line). Nobody to say it: the event follows
+//after half a second, so the exchange does not stall [PROV: the original's behaviour with the speaker dead]
+convsay local.p local.c:{
+	local.who = 0
+	local.a = ""
+	for( local.o = 1; local.o <= level.flm_n; local.o++ ){
+		if( local.o == local.c || level.flm_olive[local.o] != 1 ){ continue }
+		local.b = level.flm_oent[local.o]
+		if( local.b == NIL || local.b == NULL ){ continue }
+		if( ( waitthread sharelink local.o local.c 2 ) != 1 ){ continue }
+		local.a = waitthread sndalias local.o local.p
+		if( local.a == "" ){ continue }
+		if( level.flm_soldier[level.flm_ocls[local.o]] == 1 && !( isalive local.b ) ){ continue }
+		local.who = local.o
+		break
+	}
+	if( local.who == 0 ){
+		println( "^~^~^ FLM conv o" + local.c + " line " + local.p + " nobody to say it at " + level.time )
+		wait 0.5
+	}else{
+		local.t = 3
+		if( level.flm_slen[local.a] != NIL ){ local.t = level.flm_slen[local.a] }
+		println( "^~^~^ FLM conv o" + local.c + " line " + local.p + " o" + local.who + " " + level.flm_ocls[local.who] + " " + local.a + " " + local.t + " s at " + level.time )
+		level.flm_oent[local.who] playsound local.a
+		//[nij31 pass 4] the line's own mouth clip (its sample's LSYN block, converter vm_sounds -> level.flm_slip)
+		if( level.flm_slip != NIL && level.flm_slip[local.a] != NIL ){
+			thread maps/coop_fl_lip.scr::lip level.flm_oent[local.who] level.flm_slip[local.a]
+		}
+		wait ( local.t + 0.25 )
+	}
+	waitthread post local.c 37 0 local.who
+}end
