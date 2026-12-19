@@ -28,6 +28,13 @@ init:{
 			level.coop_eaTacEng2 = 1
 		}
 	}
+	//[S53 2026-12-18] the engine never switches an EA man to the cover think by itself (stock turret become-cover guy, the
+	//HZM suppression cover): the original takes cover only through its own choice of point. coop_eaNoForcedCover 0 = engine
+	level.coop_eaTacNfc = 0
+	if( getcvar "sv_hzmNoForcedCover" == "1" && getcvar "coop_eaNoForcedCover" != "0" ){ level.coop_eaTacNfc = 1 }
+	//[dec2a 2026-12-18] the decoded cover pick (2D distance, HighCenter refused within 5 m, wide arc = both links); coop_eaDec2a 0 = old
+	level.coop_eaDec2a = 1
+	if( getcvar "coop_eaDec2a" == "0" ){ level.coop_eaDec2a = 0 }
 	level.coop_eaTacCov = 0
 	if( getcvar "sv_hzmCoverNodes" == "1" ){ level.coop_eaTacCov = 1 }
 	level.coop_eaTacN = 0
@@ -37,7 +44,7 @@ init:{
 		level.coop_sqEng = 0
 		if( getcvar( "sv_hzmCoverNodes" ) == "1" && getcvar( "coop_sqEngine" ) != "0" ){ level.coop_sqEng = 1 }
 	}
-	println( "^~^~^ EATAC init on=" + level.coop_eaTac + " eng=" + level.coop_eaTacEng + " eng2=" + level.coop_eaTacEng2 + " nodes=" + level.coop_eaTacCov )
+	println( "^~^~^ EATAC init on=" + level.coop_eaTac + " eng=" + level.coop_eaTacEng + " eng2=" + level.coop_eaTacEng2 + " nodes=" + level.coop_eaTacCov + " nfc=" + level.coop_eaTacNfc )
 	if( getcvar "coop_eaTacLog" == "1" ){ thread logger }
 	if( getcvar "coop_dev" == "1" && getcvar "coop_eaTacTest" == "1" ){ thread covertest }
 }end
@@ -220,6 +227,7 @@ actor:{
 	if( level.ea_anim != NIL && level.ea_anim["turn"] == 1 ){ self thread turns }
 	if( level.ea_anim != NIL && level.ea_anim["ag"] == 1 && getcvar "coop_eaAgony" != "0" ){ self thread agony }
 	self.flags["ea_tacMode"] = ""
+	if( level.coop_eaTacNfc == 1 ){ waitthread coop_mod/eataceng3.scr::noforcedcover self 1 }	// own file: older game.dll
 	//FixedFire whenever the turret think has him (never a side-step / face-step), whichever way he got there
 	if( level.coop_eaTacEng == 1 ){ waitthread coop_mod/eataceng.scr::fixedfire self 1 }	// [2026-11-24] guard HERE: on an older game.dll the file itself fails to load
 	//[round 2] the original's NPC bursts, in the open and at cover alike (C71h): MP40 3 / PPSh 4 rounds 0.1 s apart
@@ -231,6 +239,8 @@ actor:{
 	local.retry = 0
 	local.want = ""
 	local.prev = ""
+	local.cvSince = NIL
+	local.cvFails = 0
 	while( self != NULL && isalive self ){
 		//a man the map owns (MG seat, scene, pose point, the player squad's brain) keeps what the map gave him
 		local.mine = 1
@@ -269,7 +279,52 @@ actor:{
 		if( local.hold == 1 ){ local.mine = 0 }
 		if( local.ta != "turret" && local.ta != "cover" ){ local.mine = 0 }
 		if( local.mine == 1 && self.flags["ea_cvT"] != NIL && level.time - self.flags["ea_cvT"] < 4 ){ local.mine = 0 }
+		//[S53 2026-12-18, EA FIDELITY C348] cover mode only once a node is TAKEN: the original's CoverPointTactic holds him only
+		//at a cover point it found; finding none, the list goes on to FixedFire. Our engine's cover think can keep a man in
+		//cover mode with no node at all (ent 302, the Nemesis officer on the church gallery: cover, no node, standing for
+		//236 s, so neither the cover crouch nor the FixedFire stance ever ran). 6 s in cover mode, not on a cover node and
+		//without the cover clips running -> FixedFire, back to cover no sooner than 6 s x his failures (max 30 s). coop_eaCovTaken 0 = old
+		if( local.ta == "cover" ){
+			if( local.cvSince == NIL ){ local.cvSince = level.time }
+		} else {
+			local.cvSince = NIL
+		}
+		if( local.mine == 1 && local.ta == "cover" && local.cvSince != NIL && level.time - local.cvSince >= 6 && getcvar "coop_eaCovTaken" != "0" ){
+			//taken = the cover clips ran in the last 4 s (crate / corner nodes), or he stands on a cover node (a plain cover
+			//node runs no cover clip: walk7new sent men at plain nodes to FixedFire). 6 s = the run to a node in his leash
+			local.at = 0
+			local.arc = 1
+			if( getcvar "coop_eaCovArc" == "0" ){ local.arc = 0 }
+			if( local.arc == 0 && self.flags["ea_cvT"] != NIL && level.time - self.flags["ea_cvT"] < 4 ){ local.at = 1 }
+			if( local.at == 0 ){
+				local.nn = waitthread coop_mod/sqeng.scr::nodes self.origin 40 48 1
+				if( local.nn != NIL ){
+					if( local.nn.size > 0 ){
+						local.at = 1
+						//[S53 2026-12-18] the node he holds must be one the original would take (faces his enemy): the engine
+						//takes the nearest node it calls valid, which on the church gallery is the pillar node facing away
+						if( local.arc == 1 ){ local.at = waitthread discok local.nn[1] }
+					}
+				}
+			}
+			if( self == NULL ){ end }
+			if( local.at == 0 ){
+				self type_attack turret
+				waitthread unsteer
+				local.ta = "turret"
+				local.cvSince = NIL
+				local.cvFails++
+				local.bk = 6 * local.cvFails
+				if( local.bk > 30 ){ local.bk = 30 }
+				local.retry = level.time + local.bk
+				local.prev = "fixed"
+				self.flags["ea_tacMode"] = "fixed"
+				if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACOVNONE " + self.entnum + " no node taken in cover mode -> fixed, retry " + local.bk + " s t " + level.time ) }
+			}
+		}
 		if( local.mine == 1 ){
+			local.pick = NIL
+			local.second = 0
 			local.want = "cover"
 			//[eaanim 2026-12-02] a list with no CoverPointTactic (the Green_*_NoCover archetypes' list, Tactic_DeathFromAbove):
 			//he never takes cover - the next tactic in his list, FixedFire (FIDELITY C115)
@@ -278,9 +333,50 @@ actor:{
 				if( ( waitthread coop_mod/main.scr::containsText local.tl " CoverPointTactic " 0 ) != 1 ){ local.want = "fixed" }
 			}
 			if( local.want == "cover" && level.coop_eaTacCov == 1 ){
-				local.ns = waitthread coop_mod/sqeng.scr::nodes self.origin 520 96 1
+				//[S53 2026-12-18, C348 / C317] decoded: CoverPointTactic looks for cover only inside his objective's leash
+				//(around the objective point, its own radius); a man with no objective keeps the tactic's 10 m around him.
+				//coop_eaCovLeash 0 = 520u around him always (old)
+				local.cc = self.origin
+				local.cr = 520
+				local.gk = self.flags["ea_goK"]
+				if( getcvar "coop_eaCovLeash" != "0" && local.gk != NIL && local.gk > 0 && level.ea_so_pos != NIL ){
+					if( level.ea_so_pos[local.gk] != NIL ){
+						local.cc = level.ea_so_pos[local.gk]
+						local.cr = 96
+						if( level.ea_so_lr != NIL && level.ea_so_lr[local.gk] != NIL ){ local.cr = level.ea_so_lr[local.gk] }
+					}
+				}
+				local.ns = waitthread coop_mod/sqeng.scr::nodes local.cc local.cr 96 16
 				if( local.ns == NIL ){ local.want = "fixed" }
 				else if( local.ns.size < 1 ){ local.want = "fixed" }
+				else if( getcvar "coop_eaCovArc" != "0" ){
+					//[S53 2026-12-18, decoded DEFAULT.XBE 0x29a40 / 0x1d080 / 0x1cf90] the original takes only a cover point that
+					//is not another's and that faces his enemy: the line to the enemy within the point's half arc of its threat
+					//facing. None such in the leash -> FixedFire. coop_eaCovArc 0 = any node (old)
+					//The original's pick (0x29a40): of those, the one NEAREST HIM. local.pick = that node; local.second = 1 when a
+					//nearer free node failed the test (the engine would have taken the nearer one: he is steered past it)
+					local.ok = 0
+					local.pick = NIL
+					local.pd = 999999
+					local.fd = 999999
+					for( local.j = 1; local.j <= local.ns.size; local.j++ ){
+						local.n = local.ns[local.j]
+						if( local.n["claimer"] != NIL && local.n["claimer"] != self ){ continue }
+						//[dec2a 2026-12-18] the original measures the pick 2D, squared (0x266320: dx^2 + dy^2, point to him)
+						local.dv = local.n["origin"] - self.origin
+						if( level.coop_eaDec2a == 1 ){ local.dv[2] = 0 }
+						local.dd = vector_length( local.dv )
+						if( local.dd < local.fd ){ local.fd = local.dd }
+						if( ( waitthread discok local.n ) == 1 && local.dd < local.pd ){
+							local.ok = 1
+							local.pick = local.n
+							local.pd = local.dd
+						}
+					}
+					local.second = 0
+					if( local.ok == 1 && local.fd < local.pd - 1 ){ local.second = 1 }
+					if( local.ok == 0 ){ local.want = "fixed" }
+				}
 			}
 			//two checks in a row (the tactic's 2 s) before he changes his way of fighting. The engine's own cover think
 			//falls back to the turret think when it finds no cover (actor_cover.cpp: the original's CoverPoint ->
@@ -292,6 +388,11 @@ actor:{
 				}
 				if( local.want == "fixed" && local.ta == "cover" ){ self type_attack turret }
 				self.flags["ea_tacMode"] = local.want
+				//[S53 2026-12-18] decoded order: cover at the original's pick. A man on an objective tether is steered there
+				//(the tether marker on the node, leash 32: the engine's cover search sees only that node); back on the
+				//objective point when he leaves cover or the pick changes. coop_eaCovSteer 0 = the engine's own pick
+				if( local.want == "cover" && local.pick != NIL ){ waitthread steer local.pick local.second }
+				else{ waitthread unsteer }
 			}
 			local.prev = local.want
 		}
@@ -303,6 +404,130 @@ actor:{
 // the tactic names in priority order between spaces; "" = this pak has no lists). The squad objective he is on overrides
 // his archetype's list (SquadObjective_New word 23: level.ea_so_tl, the objective level.ea_soOn[squad] of his squad, or
 // its first); otherwise his archetype's TacticList (level.ea_ar_tl). Cached per squad and objective
+//[S53 2026-12-18, EA FIDELITY C348] the original's cover point test (DEFAULT.XBE 0x1d080 -> 0x1cf90, decoded): the
+//direction from the point to his enemy must lie within a half arc of the point's threat facing - 65 deg (enemy = the
+//player) / 80 deg (anyone else) for a rig open on both sides, 35 / 60 deg for a one-sided rig - and a HighCenter rig
+//(0x2000) is refused while the enemy is within 25 m [dec2a: 5 m, see below]. No enemy: his own facing is tested (half arc 80 / 60).
+//Threat facing = the node's yaw (crate / cover) or its yaw + 180 (corner nodes, eanav). [PROV] "open on both sides" read
+//as the rig's Left + Right tags (0x80000 | 0x100000: the vfunc 0x3c side slots); 25 m = 1200u (converter 48u/m)
+//local.n = one entry of coop_covernodes -> 1 / 0
+discok local.n:{
+	local.o = local.n["origin"]
+	local.f = local.n["yaw"]
+	local.fl = local.n["flags"]
+	if( ( int( local.fl / 16 ) % 4 ) != 0 ){ local.f = local.f + 180 }
+	local.bits = 0
+	if( level.ea_cvb != NIL ){
+		local.k = ( int( local.o[0] ) + "_" + int( local.o[1] ) )
+		if( level.ea_cvb[local.k] != NIL ){ local.bits = level.ea_cvb[local.k] }
+	}
+	local.both = 0
+	//[dec2a 2026-12-18] "open on both sides" = the rig has a Left AND a Right neighbour link (0x1d080 reads the rig's
+	//+0x30 / +0x34 link slots, loader 0x213c1), not its Left / Right tags: converter bit 0x800000 (level.ea_cvlinks)
+	if( level.coop_eaDec2a == 1 && level.ea_cvlinks == 1 ){
+		if( ( int( local.bits / 8388608 ) % 2 ) == 1 ){ local.both = 1 }
+	} else {
+		if( ( int( local.bits / 524288 ) % 4 ) == 3 ){ local.both = 1 }
+	}
+	local.pl = 0
+	local.en = self.enemy
+	if( local.en != NIL && local.en != NULL ){
+		if( local.en.classname == "Player" ){ local.pl = 1 }
+		local.d = local.en.origin - local.o
+		local.d[2] = 0
+		local.dl = vector_length( local.d )
+		//[dec2a 2026-12-18] 0x1d0f7..0x1d106: refused while dx^2 + dy^2 < 25.0 in metres = within 5 m (240u), not 25 m
+		local.hc = 1200
+		if( level.coop_eaDec2a == 1 ){ local.hc = 240 }
+		if( ( int( local.bits / 8192 ) % 2 ) == 1 && local.dl < local.hc ){ end 0 }
+		local.ang = vector_toangles( local.d )
+		local.dir = local.ang[1]
+	} else {
+		local.dir = self.angles[1]
+	}
+	local.h = 60
+	if( local.both == 1 ){ local.h = 80 }
+	if( local.pl == 1 ){
+		local.h = 35
+		if( local.both == 1 ){ local.h = 65 }
+	}
+	local.a = local.dir - local.f
+	while( local.a > 180 ){ local.a = local.a - 360 }
+	while( local.a < -180 ){ local.a = local.a + 360 }
+	if( local.a < 0 ){ local.a = 0 - local.a }
+	if( local.a < local.h ){ end 1 }
+}end 0
+
+//[S53 2026-12-18] steer him to the original's cover pick: his objective tether marker (ea_go_tether, flags ea_goTe) is moved
+//onto the node with leash 32, so the engine's cover search (inside his leash of home) finds that node only. Men with no
+//objective tether keep the engine's own pick (the taken gate below still refuses a node the original would not take)
+steer local.n local.second:{
+	if( getcvar "coop_eaCovSteer" == "0" ){ end }
+	local.g = self.flags["ea_goTe"]
+	if( local.g == NIL || local.g == NULL || local.g == 0 ){
+		//[S53 2026-12-18, main] no objective tether (27.5 % of walk9's attack samples): a tether of his own, on the node,
+		//for as long as he is steered (unsteer removes it). coop_eaCovOwnTe 0 = leave such men to the engine's pick
+		if( getcvar "coop_eaCovOwnTe" == "0" ){ end }
+		local.g = self.flags["ea_stOwn"]
+		if( local.g == NIL || local.g == NULL || local.g == 0 ){
+			local.g = spawn script_origin
+			local.g.origin = self.origin
+			self.flags["ea_stOwn"] = local.g
+			self.flags["ea_stLeash"] = self.leash
+			self.flags["ea_stHome"] = self.origin
+			self.fixedleash = 0
+			self tether local.g
+			local.g thread ownwatch self
+		}
+	}
+	local.o = local.n["origin"]
+	local.key = ( int( local.o[0] ) + "_" + int( local.o[1] ) )
+	//a leash someone else set meanwhile (ea_go_tether widens it on arrival) is the one to give back
+	if( self.leash != 32 ){ self.flags["ea_stLeash"] = self.leash }
+	if( self.flags["ea_stKey"] == local.key ){
+		self.leash = 32
+		end
+	}
+	if( ( self.flags["ea_stKey"] == NIL || self.flags["ea_stKey"] == "" ) && self.flags["ea_stHome"] == NIL ){ self.flags["ea_stHome"] = local.g.origin }
+	self.flags["ea_stKey"] = local.key
+	local.g.origin = local.o
+	self.leash = 32
+	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACOVSTEER " + self.entnum + " to " + local.key + " second " + local.second + " flags " + local.n["flags"] + " t " + level.time ) }
+}end
+
+//his own steering tether outlives nothing: removed with him (death, removal)
+ownwatch local.a:{
+	while( local.a != NULL && ( isalive local.a ) && local.a.flags["ea_stOwn"] == self ){ wait 1 }
+	if( self != NULL ){ self remove }
+}end
+
+unsteer:{
+	local.own = self.flags["ea_stOwn"]
+	if( local.own != NIL && local.own != NULL && local.own != 0 ){
+		//his own steering tether: let go of it, his leash as before
+		local.go = self.flags["ea_goTe"]
+		if( local.go == NIL || local.go == NULL || local.go == 0 ){
+			self resetleash
+			if( self.flags["ea_stLeash"] != NIL ){ self.leash = self.flags["ea_stLeash"] }
+		}
+		local.own remove
+		self.flags["ea_stOwn"] = 0
+		if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACOVSTEER " + self.entnum + " off " + self.flags["ea_stKey"] + " own t " + level.time ) }
+		self.flags["ea_stKey"] = ""
+		self.flags["ea_stHome"] = NIL
+		end
+	}
+	if( self.flags["ea_stKey"] == NIL || self.flags["ea_stKey"] == "" ){ end }
+	local.g = self.flags["ea_goTe"]
+	if( local.g != NIL && local.g != NULL && local.g != 0 && self.flags["ea_stHome"] != NIL ){
+		local.g.origin = self.flags["ea_stHome"]
+		if( self.flags["ea_stLeash"] != NIL ){ self.leash = self.flags["ea_stLeash"] }
+	}
+	if( level.coop_eaTacLogOn == 1 ){ println( "^~^~^ EACOVSTEER " + self.entnum + " off " + self.flags["ea_stKey"] + " t " + level.time ) }
+	self.flags["ea_stKey"] = ""
+	self.flags["ea_stHome"] = NIL
+}end
+
 tacticlist:{
 	if( level.ea_tl == NIL ){ end "" }
 	local.r = ""
@@ -573,7 +798,10 @@ logger:{
 			if( local.md == NIL || local.md == "" ){ local.md = "-" }
 			local.cv = 0
 			if( local.a.flags["ea_cvT"] != NIL && level.time - local.a.flags["ea_cvT"] < 4 ){ local.cv = 1 }
-			println( "^~^~^ EATAC t=" + level.time + " ent=" + local.a.entnum + " team=" + local.a.team + " at=" + local.a.origin + " yaw=" + int( local.a.angles[1] ) + " think=" + local.a.thinkstate + " type=" + local.a.type_attack + " pos=" + local.a.position + " role=" + local.role + " mode=" + local.md + " cv=" + local.cv + " enemy=" + local.en + " d=" + local.ed )
+			//[S53 2026-12-18] te = 1 while he is on an objective tether (ea_go_tether): the cover steering reaches only those
+			local.te = 0
+			if( local.a.flags["ea_goTe"] != NIL && local.a.flags["ea_goTe"] != NULL && local.a.flags["ea_goTe"] != 0 ){ local.te = 1 }
+			println( "^~^~^ EATAC t=" + level.time + " ent=" + local.a.entnum + " team=" + local.a.team + " at=" + local.a.origin + " yaw=" + int( local.a.angles[1] ) + " think=" + local.a.thinkstate + " type=" + local.a.type_attack + " pos=" + local.a.position + " role=" + local.role + " mode=" + local.md + " cv=" + local.cv + " enemy=" + local.en + " d=" + local.ed + " te=" + local.te )
 		}
 	}
 }end

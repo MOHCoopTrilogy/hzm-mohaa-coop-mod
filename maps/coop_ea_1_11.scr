@@ -126,6 +126,7 @@ main:{
 	thread ea_damagevols
 	thread ea_directdamage
 	thread ea_weather
+	if( getcvar "coop_dev" == "1" ){ thread ea_wxpin }	//[eawx test] developer-only: coop_eaWxPinX/Y/Z hold every player but "eap" there
 	thread ea_nemesis
 	thread ea_dynlights
 	thread ea_sounddefs
@@ -149,6 +150,7 @@ main:{
 	thread ea_bazooka_supply
 	thread ea_mgs
 	thread ea_tanks
+	thread ea_proj_models
 	thread ea_proj_hook		//[0.7.59, EA decode 2026-11-23] the original's grenade / shell / rocket detonation packages
 	level waittill spawn
 	exec global/friendly.scr		//level.friendlynodes etc. for the squad's friendlythink; after spawn (SP reads $player)
@@ -183,6 +185,7 @@ main:{
 	if( level.ea_tmode == "21" ){ thread ea_nearprobe }
 	if( level.ea_tmode == "22" ){ thread ea_chargetxt }
 	if( level.ea_tmode == "23" ){ thread ea_nemesistest }
+	if( level.ea_tmode == "31" ){ thread ea_neufilm }
 	if( level.ea_tmode == "24" || level.ea_tmode == "26" ){ thread ea_psqtest }
 	if( level.ea_tmode == "26" ){ thread ea_revivetest }
 	if( level.ea_tmode == "25" ){ thread ea_breaktest }
@@ -1072,9 +1075,14 @@ ea_dd local.i:{
 
 //[0.7.52, AUDIT gap 9] the original's WeatherExteriorTriggers (level.ea_wx_*): entering a box that names a weather
 //system turns it on for that player, crossing a box with none turns it off (1_11: STN_weather01 over the cemetery, four
-//off boxes round it). The original runs it per player round his camera; here one system stands at the ON box's centre
-//and runs while ANY player's state is on (coop deviation, FIDELITY C53). Off: the emitters stop and their particles
-//live out (13 s), longer than the record's 1 s transition. coop_eaWeatherZones 0 = never
+//off boxes round it). [eawx 2026-12-18] PER PLAYER, as the original: each player gets his own copy of the system, sent
+//to him alone (svflags +singleclient, the collectible.scr / duststorm.scr pattern), switched by HIS state only. It was
+//one shared system on while ANY player was on, so a player inside the church saw the cemetery's flakes (its emit box,
+//+-2400u, covers the church) whenever a team-mate stood outside. Guards the original does not need, because its state
+//is sampled every frame: off while he has no open sky overhead (officer.scr::coop_hasOpenSky - the 100u off strip in
+//the church can be crossed between two 0.5 s samples), off while dead or spectating, and his state forgotten on death
+//(a respawn starts off until he enters a box). Off: the emitter stops and its particles live out (13 s; the record's
+//transition is 1 s - FIDELITY C53, deviation listed). coop_eaWeatherZones 0 = never; coop_eaWxShared 1 = the old shared system
 ea_weather:{
 	if( level.ea_wx_n == NIL || getcvar "coop_eaWeatherZones" == "0" ){ end }
 	local.on = 0
@@ -1091,17 +1099,15 @@ ea_weather:{
 	local.tr = trace ( local.org + ( 0 0 64 ) ) ( local.org - ( 0 0 512 ) ) 1
 	local.org = local.tr
 	local.parts = level.ea_fxg[local.fx]
-	for( local.k = 1; local.k <= local.parts; local.k++ ){
-		local.m = level.ea_fxg_mdl[ ( local.fx + "_" + local.k ) ]
-		if( local.m == NIL ){ continue }
-		local.f = spawn ( "models/" + local.m )
-		if( local.f == NULL ){ continue }
-		local.f.origin = local.org
-		local.f svflags "+broadcast"
-		local.f anim stop
-		level.ea_wxEnt[local.k] = local.f
-	}
-	println( "^~^~^ EAWX ready " + local.fx + " at " + local.org + " parts " + local.parts )
+	local.shared = 0
+	if( getcvar "coop_eaWxShared" == "1" ){ local.shared = 1 }
+	level.ea_wxOrg = local.org
+	level.ea_wxFx = local.fx
+	level.ea_wxParts = local.parts
+	level.ea_wxOwn["init"] = 1
+	level.ea_wxLit["init"] = 1
+	level.ea_wxPE["init"] = 1
+	println( "^~^~^ EAWX ready " + local.fx + " at " + local.org + " parts " + local.parts + " shared " + local.shared )
 	local.lit = 0
 	while( 1 ){
 		wait 0.5
@@ -1109,21 +1115,68 @@ ea_weather:{
 		for( local.k = 1; local.k <= $player.size; local.k++ ){
 			local.p = $player[local.k]
 			if( local.p == NULL ){ continue }
-			for( local.i = 1; local.i <= level.ea_wx_n; local.i++ ){
-				local.o = level.ea_wx_pos[local.i]
-				local.h = level.ea_wx_half[local.i]
-				local.dx = local.p.origin[0] - local.o[0]
-				local.dy = local.p.origin[1] - local.o[1]
-				local.dz = local.p.origin[2] - local.o[2]
-				if( local.dx < 0 ){ local.dx = 0 - local.dx }
-				if( local.dy < 0 ){ local.dy = 0 - local.dy }
-				if( local.dz < 0 ){ local.dz = 0 - local.dz }
-				if( local.dx <= local.h[0] && local.dy <= local.h[1] && local.dz <= local.h[2] ){
-					if( level.ea_wx_fx[local.i] != "" ){ local.p.flags["coop_eaWx"] = 1 }
-					else{ local.p.flags["coop_eaWx"] = 0 }
+			local.alive = 1
+			if( local.p.health <= 0 ){ local.alive = 0 }
+			if( level.gametype != 0 ){
+				if( local.p.dmteam == "spectator" ){ local.alive = 0 }
+			}
+			if( local.alive == 0 ){ local.p.flags["coop_eaWx"] = 0 }
+			else{
+				for( local.i = 1; local.i <= level.ea_wx_n; local.i++ ){
+					local.o = level.ea_wx_pos[local.i]
+					local.h = level.ea_wx_half[local.i]
+					local.dx = local.p.origin[0] - local.o[0]
+					local.dy = local.p.origin[1] - local.o[1]
+					local.dz = local.p.origin[2] - local.o[2]
+					if( local.dx < 0 ){ local.dx = 0 - local.dx }
+					if( local.dy < 0 ){ local.dy = 0 - local.dy }
+					if( local.dz < 0 ){ local.dz = 0 - local.dz }
+					if( local.dx <= local.h[0] && local.dy <= local.h[1] && local.dz <= local.h[2] ){
+						if( level.ea_wx_fx[local.i] != "" ){ local.p.flags["coop_eaWx"] = 1 }
+						else{ local.p.flags["coop_eaWx"] = 0 }
+					}
 				}
 			}
-			if( local.p.flags["coop_eaWx"] == 1 ){ local.any = 1 }
+			if( local.shared == 1 ){
+				if( local.p.flags["coop_eaWx"] == 1 ){ local.any = 1 }
+				continue
+			}
+			//his own copy: on = his state, alive, open sky (covered: off at once; open: on after two samples)
+			local.want = 0
+			if( local.p.flags["coop_eaWx"] == 1 ){
+				local.sky = waitthread coop_mod/officer.scr::coop_hasOpenSky ( local.p.origin + ( 0 0 40 ) )
+				if( local.sky == 1 ){
+					if( local.p.flags["coop_eaWxOpen"] == NIL ){ local.p.flags["coop_eaWxOpen"] = 0 }
+					local.p.flags["coop_eaWxOpen"] = local.p.flags["coop_eaWxOpen"] + 1
+					if( local.p.flags["coop_eaWxOpen"] >= 2 ){ local.want = 1 }
+				} else{ local.p.flags["coop_eaWxOpen"] = 0 }
+			} else{ local.p.flags["coop_eaWxOpen"] = 0 }
+			waitthread ea_weather_player local.p local.want
+		}
+		//copies whose player left
+		if( local.shared == 0 ){
+			for( local.e = 0; local.e < 64; local.e++ ){
+				if( level.ea_wxOwn[local.e] == NIL || level.ea_wxOwn[local.e] == NULL ){ continue }
+				local.q = level.ea_wxOwn[local.e]
+				local.gone = 1
+				for( local.k = 1; local.k <= $player.size; local.k++ ){
+					if( $player[local.k] == local.q ){ local.gone = 0 }
+				}
+				if( local.gone == 1 ){ waitthread ea_weather_drop local.e }
+			}
+		}
+		if( local.shared == 0 ){ continue }
+		if( level.ea_wxEnt == NIL ){
+			for( local.k = 1; local.k <= local.parts; local.k++ ){
+				local.m = level.ea_fxg_mdl[ ( local.fx + "_" + local.k ) ]
+				if( local.m == NIL ){ continue }
+				local.f = spawn ( "models/" + local.m )
+				if( local.f == NULL ){ continue }
+				local.f.origin = local.org
+				local.f svflags "+broadcast"
+				local.f anim stop
+				level.ea_wxEnt[local.k] = local.f
+			}
 		}
 		if( local.any == local.lit ){ continue }
 		local.lit = local.any
@@ -1135,6 +1188,74 @@ ea_weather:{
 		}
 		println( "^~^~^ EAWX " + local.fx + " " + local.lit )
 	}
+}end
+
+//one player's own copy of the weather system: made on first need, sent to him alone, started / stopped on a change
+ea_weather_player local.p local.want:{
+	local.e = local.p.entnum
+	if( level.ea_wxLit[local.e] == NIL ){ level.ea_wxLit[local.e] = 0 }
+	if( level.ea_wxOwn[local.e] != local.p && level.ea_wxOwn[local.e] != NIL ){
+		//the slot changed hands (a player left and another took his client number)
+		waitthread ea_weather_drop local.e
+		level.ea_wxLit[local.e] = 0
+	}
+	if( local.want == level.ea_wxLit[local.e] ){ end }
+	if( level.ea_wxOwn[local.e] == NIL || level.ea_wxOwn[local.e] == NULL ){
+		if( local.want == 0 ){ end }
+		for( local.k = 1; local.k <= level.ea_wxParts; local.k++ ){
+			local.m = level.ea_fxg_mdl[ ( level.ea_wxFx + "_" + local.k ) ]
+			if( local.m == NIL ){ continue }
+			local.f = spawn ( "models/" + local.m )
+			if( local.f == NULL ){ continue }
+			local.f.origin = level.ea_wxOrg
+			local.f svflags "+broadcast"
+			local.f svflags "+singleclient" local.p
+			local.f anim stop
+			level.ea_wxPE[ ( local.e + "_" + local.k ) ] = local.f
+		}
+		level.ea_wxOwn[local.e] = local.p
+	}
+	for( local.k = 1; local.k <= level.ea_wxParts; local.k++ ){
+		local.f = level.ea_wxPE[ ( local.e + "_" + local.k ) ]
+		if( local.f == NIL || local.f == NULL ){ continue }
+		if( local.want == 1 ){ local.f anim start }
+		else{ local.f anim stop }
+	}
+	level.ea_wxLit[local.e] = local.want
+	println( "^~^~^ EAWX " + level.ea_wxFx + " ent " + local.e + " " + local.want )
+}end
+
+//[eawx test] developer-only (coop_dev 1): every second, every living player but the harness client "eap" is set at
+//( coop_eaWxPinX coop_eaWxPinY coop_eaWxPinZ ), 40u apart (the bots of the per-player weather test stand in the cemetery)
+ea_wxpin:{
+	while( 1 ){
+		wait 1
+		if( getcvar "coop_eaWxPinX" == "" ){ continue }
+		local.pos = ( 0 0 0 )
+		local.pos[0] = int( getcvar "coop_eaWxPinX" )
+		local.pos[1] = int( getcvar "coop_eaWxPinY" )
+		local.pos[2] = int( getcvar "coop_eaWxPinZ" )
+		for( local.k = 1; local.k <= $player.size; local.k++ ){
+			local.p = $player[local.k]
+			if( local.p == NULL ){ continue }
+			if( local.p.netname == "eap" ){ continue }
+			if( local.p.health <= 0 ){ continue }
+			local.q = local.pos
+			local.q[0] = local.q[0] + ( local.k * 40 )
+			local.p.origin = local.q
+		}
+	}
+}end
+
+ea_weather_drop local.e:{
+	for( local.k = 1; local.k <= level.ea_wxParts; local.k++ ){
+		local.f = level.ea_wxPE[ ( local.e + "_" + local.k ) ]
+		if( local.f != NIL && local.f != NULL ){ local.f delete }
+		level.ea_wxPE[ ( local.e + "_" + local.k ) ] = NIL
+	}
+	level.ea_wxOwn[local.e] = NIL
+	level.ea_wxLit[local.e] = 0
+	println( "^~^~^ EAWX " + level.ea_wxFx + " ent " + local.e + " dropped" )
 }end
 
 ea_dd_in local.i local.q:{
@@ -1206,7 +1327,10 @@ ea_nemesis:{
 	println( "^~^~^ EANEMESIS defeated at " + local.at )
 	//the dossier where he fell, on the floor under him
 	local.fl = trace ( local.at + ( 0 0 24 ) ) ( local.at - ( 0 0 200 ) ) 1
-	local.d = spawn script_model model "models/items/papers.tik"
+	//[eapass 2026-12-14] the disc's own dossier (converter eaprops OBJECTS XP_OSS_Documents); the stock papers on an older pak
+	local.dm = waitthread ea_obj_m "dossier"
+	if( local.dm == "" ){ local.dm = "models/items/papers.tik" }
+	local.d = spawn script_model model local.dm
 	local.d.origin = local.fl + ( 0 0 1 )
 	local.d notsolid
 	local.d svflags "+broadcast"
@@ -1368,6 +1492,46 @@ ea_fire_light_budget:{
 		}
 		wait 1
 	}
+}end
+
+//dev test 31 [eawire 2026-12-17]: the xemu reference run of Neumann's fight (discwire/ea/xemu/ref_ea.sh, refs neuA /
+//neuB) replayed for a side-by-side: once coop_eaNeuGo is 1, the same Activate messages at the same offsets as the
+//reference (g29113d + g291115, then g29115c + g29115d at frame 4, g29113e at frame 10; ~1 s a frame). Nobody is killed
+ea_neufilm:{
+	while( getcvar "coop_eaNeuGo" != "1" ){ wait 0.2 }
+	println( "^~^~^ EANEUFILM go" )
+	//[S53 2026-12-18] coop_eaNeuView A / B: the reference's own static camera (ref_ea.sh "ecall cam" eye -> target, disc metres
+	//x 48) while the player stays where the harness put him (the reference's player, ea_nave2 RAM 0x81dbb9f0: outside the
+	//church west wall, 4724 -1921 -450) - the officer then fights the player at the reference's distance, not the camera's
+	local.v = getcvar "coop_eaNeuView"
+	if( local.v == "A" || local.v == "B" ){
+		local.eye = ( 4738 -2226 -192 )
+		local.tgt = ( 5242 -1626 -456 )
+		if( local.v == "B" ){
+			local.eye = ( 5458 -2202 -192 )
+			local.tgt = ( 4906 -1578 -456 )
+		}
+		level.ea_neuLook = spawn script_origin targetname "ea_neuLook"
+		level.ea_neuLook.origin = local.tgt
+		level.ea_neuCam = spawn Camera
+		level.ea_neuCam.targetname = "ea_neuCam"
+		level.ea_neuCam movetopos local.eye
+		level.ea_neuCam watch level.ea_neuLook 0
+		local.fv = int( getcvar "cg_fov" )
+		if( local.fv < 30 ){ local.fv = 80 }
+		level.ea_neuCam fov local.fv
+		level.ea_neuCam cut
+		cuecamera level.ea_neuCam
+		println( "^~^~^ EANEUFILM view " + local.v + " eye " + local.eye + " player " + $player[1].origin )
+	}
+	thread ea_send "g29113d" "Activate"
+	thread ea_send "g291115" "Activate"
+	wait 4
+	thread ea_send "g29115c" "Activate"
+	thread ea_send "g29115d" "Activate"
+	wait 6
+	thread ea_send "g29113e" "Activate"
+	println( "^~^~^ EANEUFILM sent" )
 }end
 
 //dev test 23: the nemesis encounter's group is sent at 40 s; Neumann is killed 10 s after he is found; the
@@ -1717,16 +1881,45 @@ ea_use_watch local.i:{
 //pouch) on the stock item entity. OFF until checked against the original (coop_eaDiscPickups 1 = on): the meshes are
 //[PROV] by elimination (the type's mesh field is not decoded) and ammo_box reads as a tall ammo can, not a pouch
 //[standins 8b] xemu reference (stills\xemu_8b\ea\pu16_c.jpg): the original's health powerup IS the canvas-covered canteen
-//-> health on the disc mesh by default; ammo (no original drop seen yet) stays stock unless 1. 0 = all stock
+//-> health on the disc mesh by default
+//[eapass 2026-12-14] the ammo too: the pouch types' mesh field is 415d9568 (decoded: 9fb1a2c1 / ff4f7b1f / a45c12d7 name
+//chunk b9a6cbb5 = ammo_box_Art_0, the canteen type 15e448f4 names 164837f4 = XP_Canteen_Art_0), so the ammo_box mesh is
+//the disc's own drop, not a guess. 0 = all stock
 ea_pk_m local.kind local.stock:{
 	local.cv = getcvar "coop_eaDiscPickups"
 	if( level.ea_pk_tik == NIL || local.cv == "0" ){ end local.stock }
-	if( local.cv != "1" && local.kind != "health" ){ end local.stock }
 	local.m = level.ea_pk_tik[local.kind]
 	if( local.m == NIL ){ end local.stock }
 }end local.m
 
 //[standins round 6] the level's own demolition-kit model (converter eaprops OBJECTS) or "" (a pak without it)
+//[eapass 2026-12-14] a placed pickup shown with the disc's own mesh: the item entity is hidden (its pick-up code, ammo and
+//sounds stay), the mesh lies where it settled and goes when the item is taken
+ea_pu_skin local.e local.kind local.i:{
+	local.m = waitthread ea_obj_m local.kind
+	if( local.m == "" || getcvar "coop_eaDiscPickups" == "0" ){ end }
+	wait 1
+	if( local.e == NULL ){ end }
+	local.d = spawn script_model model local.m
+	local.d.origin = local.e.origin + ( 0 0 1.5 )
+	local.d.angles = ( 90 local.e.angles[1] 0 )
+	//[eapass 2026-12-14] the record's own position and turn (converter level.ea_pu_org / ea_pu_ang): the piles as placed
+	if( local.i != NIL && level.ea_pu_ang != NIL ){
+		if( level.ea_pu_ang[local.i] != NIL && level.ea_pu_org[local.i] != NIL ){
+			local.d.origin = level.ea_pu_org[local.i]
+			local.d.angles = level.ea_pu_ang[local.i]
+		}
+	}
+	local.d notsolid
+	local.e hide
+	local.at = local.e.origin
+	while( local.e != NULL ){
+		if( vector_length( local.e.origin - local.at ) > 40 ){ break }		//in a player's hands now
+		wait 0.2
+	}
+	if( local.d != NULL ){ local.d remove }
+}end
+
 ea_obj_m local.kind:{
 	if( level.ea_obj_tik == NIL ){ end "" }
 	local.m = level.ea_obj_tik[local.kind]
@@ -3421,7 +3614,15 @@ ea_mk_actor local.i:{
 			local.e droptofloor
 		}
 		local.e dontdropweapons
-		local.e damage $world 5000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+		//[eapass 2026-12-14, S33] the disc's own flat pose at the rig's facing (deadposeflatonground01, a one-frame clip),
+		//helmet on (hit location 4: 0 knocks it off); a pak without it: a death clip as before
+		local.hl = 0
+		if( local.m == level.ea_chr_tik[local.chr] && level.ea_sp_deadYaw != NIL && getcvar "coop_eaDeadPose" != "0" ){
+			local.e.angles = ( 0 level.ea_sp_deadYaw[local.i] 0 )
+			local.e.deathanim = "ea_ics_deadposeflatonground01_1"
+			local.hl = 4
+		}
+		local.e damage $world 5000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 local.hl
 		level.ea_deadE[local.i] = local.e		//[0.7.59] for the removal message (ea_remove_group)
 		if( level.ea_dev == 1 ){ println( "^~^~^ EADEAD body " + local.i + " " + level.ea_sp_name[local.i] + " at " + local.e.origin ) }
 		end
@@ -5011,14 +5212,41 @@ ea_tower_sniper:{
 //[2026-11-16, discbot v198] safety net: an actor below the map (the engine's own stuck failsafe once put the pit German
 //over no floor; he fell for 45 min and the counter waiting for his death never came) is killed, so he counts as dead
 //for every counter and death channel. The map's lowest floor is about z -720 (the creek); the net is at -1500
+//[eawire 2026-12-16] the rescue comes first: a man stuck in a wall (the engine failsafe ends at once when his clip has
+//no root motion, Actor::Think_NoClip, and leaves him inside the brush) walks out of its far side over the void south of
+//the church (5350 -3900) and falls. On the disc nobody ever falls out, so he is put back where he stood 3-6 s earlier
+//(ea_vgood2, sampled every 3 s while he is above z -800) and keeps fighting. Three rescues and he is killed as before
 ea_void_watch:{
+	local.tick = 0
 	while( level.ea_ended != 1 ){
-		wait 2
+		wait 0.5
+		local.tick++
 		if( level.ea_actN == NIL ){ continue }
 		for( local.k = 1; local.k <= level.ea_actN; local.k++ ){
 			local.e = level.ea_actE[local.k]
 			if( local.e == NIL || local.e == NULL ){ continue }
 			if( !( isalive local.e ) ){ continue }
+			if( local.e.origin[2] > -800 ){
+				if( ( local.tick % 6 ) == 0 ){
+					local.e.ea_vgood2 = local.e.ea_vgood1
+					local.e.ea_vgood1 = local.e.origin
+				}
+				continue
+			}
+			if( local.e.ea_vsaved == NIL ){ local.e.ea_vsaved = 0 }
+			if( local.e.ea_vgood2 != NIL && local.e.ea_vsaved < 3 && getcvar "coop_eaVoidRescue" != "0" ){
+				//never in a player's view: a man seen where he lands waits (he keeps falling, the -1500 kill stands)
+				if( ( waitthread ea_seen local.e.ea_vgood2 ) == 1 ){
+					println( "^~^~^ EAVOID " + local.e.entnum + " put-back spot " + local.e.ea_vgood2 + " in a player's view: waits" )
+					continue
+				}
+				local.e.ea_vsaved++
+				println( "^~^~^ EAVOID " + local.e.entnum + " fell at " + local.e.origin + ": put back at " + local.e.ea_vgood2 + " (" + local.e.ea_vsaved + ")" )
+				local.e.origin = local.e.ea_vgood2
+				local.e.velocity = ( 0 0 0 )
+				local.e.ea_vgood1 = local.e.ea_vgood2
+				continue
+			}
 			if( local.e.origin[2] > -1500 ){ continue }
 			println( "^~^~^ EAVOID " + local.e.entnum + " fell out of the world at " + local.e.origin + ": killed" )
 			local.e damage $world 5000 $world local.e.origin ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
@@ -5617,6 +5845,12 @@ ea_go_t local.k:{
 	//squad ordered while out of every player's view stood still. The order keeps him active until he arrives
 	self forceactivate
 	self.flags["ea_goK"] = local.k
+	//[S53 2026-12-17] the engine's runto replaces only the IDLE think: a man who sees an enemy on the way (the Nemesis_SQ01
+	//officer, walk6: in attack 0.5 s after spawning, 65u off his gallery spawn, then chased the player 6000u) never reaches
+	//his objective. The original moves him to the point and fights there (xemu neuA: on the gallery from the objective on).
+	//Tethered to the objective (ea_go_tether, C348: to it, then held there until a new order), the attack think runs him home
+	//(coop_counter.scr::counter_push recipe). coop_eaSoApproach 0 = the old runto only
+	if( getcvar "coop_eaSoApproach" != "0" ){ self thread ea_go_tether local.k local.p local.rr }
 	local.re = 0
 	for( local.n = 1; local.n <= 30; local.n++ ){
 		local.o = self.origin
@@ -5654,6 +5888,53 @@ ea_go_t local.k:{
 		if( level.ea_dev == 1 ){ println( "^~^~^ EAGO " + self.entnum + " not moving at " + self.origin + " to " + local.p + " try " + local.re ) }
 		self runto local.p
 	}
+}end
+
+//[S53 2026-12-17, EA FIDELITY C348] ea_go_t's approach and hold, decoded (DEFAULT.XBE): Tactic_Default and Tactic_Nemesis
+//hold no chase tactic (no PersuePlayerTactic, no TacticPathFinder). FixedFireTactic 0x2a8c0 / 0x2a9d0 paths him back to his
+//objective point (0x2a6c0 -> pathfinder 0x2c480 / 0x2cc10) whenever he is past 0.25 m of it (0x25810(1) -> 0x24790 type 1
+//= min(leash, 0.25 m), squared), else fires from where he stands; CoverPointTactic picks cover only within the objective's
+//leash (C317); CloseCombatTactic 0x28dc0 acts only on a target within 5 m (0x300878) and 1 m of height. So he goes to the
+//point fighting, and holds there until his squad gets a new objective. Here: tethered to a marker on the objective (the
+//attack think runs him home, coop_counter.scr::counter_push recipe), leash = the objective's leash + 240u (close combat),
+//until his order changes (a new objective, the squad AI hand-off, a push: ea_goK) or a scene / MG / player squad takes him.
+//coop_eaSoHold 0 = approach only (let go on arrival, C317's chase leash after); coop_eaSoApproach 0 = neither
+ea_go_tether local.k local.p local.rr:{
+	local.g = spawn script_origin
+	local.g.origin = local.p
+	local.l1 = self.leash
+	self.fixedleash = 0
+	self tether local.g
+	self.flags["ea_goTe"] = local.g
+	self.leash = local.rr
+	if( level.ea_dev == 1 ){ println( "^~^~^ EAAPPROACH " + self.entnum + " " + level.ea_so_sq[local.k] + " objective " + level.ea_so_num[local.k] + " from " + self.origin ) }
+	local.t0 = level.time
+	local.held = 0
+	local.hold = 1
+	if( getcvar "coop_eaSoHold" == "0" || self.coop_psqSid != NIL ){ local.hold = 0 }
+	local.lh = 96
+	if( level.ea_so_lr != NIL && level.ea_so_lr[local.k] != NIL ){ local.lh = level.ea_so_lr[local.k] }
+	local.lh = local.lh + 240
+	while( self != NULL && ( isalive self ) && self.flags["ea_goK"] == local.k && self.flags["ea_goTe"] == local.g ){
+		if( self.flags["ea_mg"] == 1 || self.flags["ea_mgGo"] == 1 || self.flags["ea_icsOn"] == 1 ){ break }
+		if( self.flags["ea_pose"] != NIL && self.flags["ea_pose"] > 0 ){ break }
+		if( local.held == 0 && vector_length( local.p - self.origin ) < local.rr + 16 ){
+			if( local.hold == 0 ){ break }
+			local.held = 1
+			self.leash = local.lh
+			if( level.ea_dev == 1 ){ println( "^~^~^ EAAPPROACH " + self.entnum + " holds at " + self.origin + " after " + ( level.time - local.t0 ) + " s, leash " + local.lh ) }
+		}
+		wait 0.5
+	}
+	if( self != NULL && ( isalive self ) && self.flags["ea_goTe"] == local.g ){
+		self.flags["ea_goTe"] = 0
+		self resetleash
+		if( self.flags["ea_goK"] == local.k ){
+			self.leash = local.l1
+			if( level.ea_dev == 1 ){ println( "^~^~^ EAAPPROACH " + self.entnum + " let go at " + self.origin + " after " + ( level.time - local.t0 ) + " s" ) }
+		}
+	}
+	local.g remove
 }end
 
 //[0.7.38] ObjectiveReached: the first man of the squad inside objective k's sphere makes the original's objective send
@@ -5997,7 +6278,10 @@ ea_icstest:{
 }end
 
 ea_fire_later local.nm:{
-	wait 20
+	//dev: coop_eaFireDelay <s> (default 20) - a client test needs time to frame its view first
+	local.w = 20
+	if( getcvar "coop_eaFireDelay" != "" ){ local.w = float( getcvar "coop_eaFireDelay" ) }
+	wait local.w
 	waitthread ea_fire_named local.nm
 }end
 
@@ -6539,9 +6823,19 @@ ea_pu_spawn local.i:{
 	if( local.it == "bazooka" ){ local.m = "models/weapons/bazooka.tik" }
 	if( local.it == "ppsh" ){ local.m = "models/weapons/ppsh_smg.tik" }
 	if( local.it == "g43" ){ local.m = "models/weapons/G43.tik" }
+	//[eapass 2026-12-14] a placed gun lies there as the disc's own mesh, like the guns dead men drop (level.ea_gun_pick)
+	if( level.ea_gun_tik != NIL && level.ea_gun_pick != NIL && getcvar "coop_eaDiscPickups" != "0" ){
+		local.gk = local.m
+		if( local.it == "g43" ){ local.gk = "models/weapons/g43.tik" }
+		local.gt = level.ea_gun_tik[local.gk]
+		if( local.gt != NIL ){
+			if( level.ea_gun_pick[local.gt] != NIL ){ local.m = level.ea_gun_pick[local.gt] }
+		}
+	}
 	if( local.m == "" ){ end }
 	local.e = spawn local.m origin ( level.ea_pu_pos[local.i] + ( 0 0 8 ) )
 	if( local.e != NULL ){ local.e.flags["coop_itemRespawnTime"] = -1 }
+	if( local.it == "grenade" && local.e != NULL ){ thread ea_pu_skin local.e "grenade" local.i }
 	level.ea_puEnt[local.i] = local.e
 	//[sndhooks101 2026-12-04] the placed MEDKIT plays the original's own pick-up (Health_PickUp, converter eadiscsfx
 	//coop_ea_medkit); the revive kit and the dead men's drops keep the canteen's. Only on a pak that built it
@@ -7601,6 +7895,24 @@ ea_proj_hook:{
 	level.ea_projN = 0
 	event_subscribe "projectile_exploded" maps/coop_ea_1_11.scr::ea_proj_boom
 	println( "^~^~^ EAPROJ hook on" )
+}end
+
+//[eapass 2026-12-14, user: no stand-ins] every stick grenade thrown here (the Germans', the players', one kicked back) is the
+//disc's own mesh: game.dll (ea-pass107-eng) takes level.coop_proj_<stock tik> for the stock projectile. The converter
+//writes the copies (level.ea_proj_tik); an older game.dll or pak keeps the stock mesh. coop_eaDiscPickups 0 = stock
+ea_proj_models:{
+	if( level.ea_proj_tik == NIL || getcvar "coop_eaDiscPickups" == "0" ){ end }
+	local.a = waitthread ea_words "steilhandgranate steilhandgranate_ai steilhandgranate_primary"
+	for( local.i = 1; local.i <= local.a.size; local.i++ ){
+		local.m = level.ea_proj_tik[ local.a[local.i] ]
+		if( local.m == NIL ){ continue }
+		cache local.m
+		if( local.i == 1 ){ level.coop_proj_steilhandgranate = local.m }
+		if( local.i == 2 ){ level.coop_proj_steilhandgranate_ai = local.m }
+		if( local.i == 3 ){ level.coop_proj_steilhandgranate_primary = local.m }
+		level.ea_proj_cls[ local.m ] = "grenade"
+	}
+	println( "^~^~^ EAPROJ thrown grenades: the disc's own mesh" )
 }end
 
 //space-separated words -> array 1..n
