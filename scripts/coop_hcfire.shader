@@ -46,127 +46,310 @@ coop_hc_hf_hole_c2
 	}
 }
 
-coop_hc_hf_out_a1
+coop_hc_hf_out_a1_0
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/out_a1.tga
+		map textures/coop_fx/housecrash/out_a1.jpg
+		blendFunc blend
 		rgbGen identity
+		alphaGen entity
 	}
 	{
-		map textures/coop_fx/housecrash/out_a1_g.tga
-		blendFunc add
+		animMap 12 textures/coop_fx/housecrash/out_a1_g_00.jpg textures/coop_fx/housecrash/out_a1_g_01.jpg textures/coop_fx/housecrash/out_a1_g_02.jpg textures/coop_fx/housecrash/out_a1_g_03.jpg textures/coop_fx/housecrash/out_a1_g_04.jpg textures/coop_fx/housecrash/out_a1_g_05.jpg textures/coop_fx/housecrash/out_a1_g_06.jpg textures/coop_fx/housecrash/out_a1_g_07.jpg textures/coop_fx/housecrash/out_a1_g_08.jpg textures/coop_fx/housecrash/out_a1_g_09.jpg textures/coop_fx/housecrash/out_a1_g_10.jpg textures/coop_fx/housecrash/out_a1_g_11.jpg textures/coop_fx/housecrash/out_a1_g_12.jpg textures/coop_fx/housecrash/out_a1_g_13.jpg textures/coop_fx/housecrash/out_a1_g_14.jpg textures/coop_fx/housecrash/out_a1_g_15.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen wave noise 0.80 0.20 0.38 6
+		alphaGen entity
 	}
 }
 
-coop_hc_hf_out_a2
+coop_hc_hf_out_a1_2
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/out_a2.tga
+		map textures/coop_fx/housecrash/out_a1.jpg
+		blendFunc blend
 		rgbGen identity
+		alphaGen entity
 	}
 	{
-		map textures/coop_fx/housecrash/out_a2_g.tga
-		blendFunc add
+		animMap 12 textures/coop_fx/housecrash/out_a1_g_10.jpg textures/coop_fx/housecrash/out_a1_g_11.jpg textures/coop_fx/housecrash/out_a1_g_12.jpg textures/coop_fx/housecrash/out_a1_g_13.jpg textures/coop_fx/housecrash/out_a1_g_14.jpg textures/coop_fx/housecrash/out_a1_g_15.jpg textures/coop_fx/housecrash/out_a1_g_00.jpg textures/coop_fx/housecrash/out_a1_g_01.jpg textures/coop_fx/housecrash/out_a1_g_02.jpg textures/coop_fx/housecrash/out_a1_g_03.jpg textures/coop_fx/housecrash/out_a1_g_04.jpg textures/coop_fx/housecrash/out_a1_g_05.jpg textures/coop_fx/housecrash/out_a1_g_06.jpg textures/coop_fx/housecrash/out_a1_g_07.jpg textures/coop_fx/housecrash/out_a1_g_08.jpg textures/coop_fx/housecrash/out_a1_g_09.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen wave noise 0.80 0.20 0.61 6
+		alphaGen entity
 	}
 }
 
-coop_hc_hf_out_b1
+coop_hc_hf_out_a1_4
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/out_b1.tga
+		map textures/coop_fx/housecrash/out_a1.jpg
+		blendFunc blend
 		rgbGen identity
+		alphaGen entity
 	}
 	{
-		map textures/coop_fx/housecrash/out_b1_g.tga
-		blendFunc add
+		animMap 12 textures/coop_fx/housecrash/out_a1_g_04.jpg textures/coop_fx/housecrash/out_a1_g_05.jpg textures/coop_fx/housecrash/out_a1_g_06.jpg textures/coop_fx/housecrash/out_a1_g_07.jpg textures/coop_fx/housecrash/out_a1_g_08.jpg textures/coop_fx/housecrash/out_a1_g_09.jpg textures/coop_fx/housecrash/out_a1_g_10.jpg textures/coop_fx/housecrash/out_a1_g_11.jpg textures/coop_fx/housecrash/out_a1_g_12.jpg textures/coop_fx/housecrash/out_a1_g_13.jpg textures/coop_fx/housecrash/out_a1_g_14.jpg textures/coop_fx/housecrash/out_a1_g_15.jpg textures/coop_fx/housecrash/out_a1_g_00.jpg textures/coop_fx/housecrash/out_a1_g_01.jpg textures/coop_fx/housecrash/out_a1_g_02.jpg textures/coop_fx/housecrash/out_a1_g_03.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen wave noise 0.80 0.20 0.84 6
+		alphaGen entity
 	}
 }
 
-coop_hc_hf_out_c1
+coop_hc_hf_out_a2_5
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/out_c1.tga
+		map textures/coop_fx/housecrash/out_a2.jpg
+		blendFunc blend
 		rgbGen identity
+		alphaGen entity
 	}
 	{
-		map textures/coop_fx/housecrash/out_c1_g.tga
-		blendFunc add
+		animMap 12 textures/coop_fx/housecrash/out_a2_g_09.jpg textures/coop_fx/housecrash/out_a2_g_10.jpg textures/coop_fx/housecrash/out_a2_g_11.jpg textures/coop_fx/housecrash/out_a2_g_12.jpg textures/coop_fx/housecrash/out_a2_g_13.jpg textures/coop_fx/housecrash/out_a2_g_14.jpg textures/coop_fx/housecrash/out_a2_g_15.jpg textures/coop_fx/housecrash/out_a2_g_00.jpg textures/coop_fx/housecrash/out_a2_g_01.jpg textures/coop_fx/housecrash/out_a2_g_02.jpg textures/coop_fx/housecrash/out_a2_g_03.jpg textures/coop_fx/housecrash/out_a2_g_04.jpg textures/coop_fx/housecrash/out_a2_g_05.jpg textures/coop_fx/housecrash/out_a2_g_06.jpg textures/coop_fx/housecrash/out_a2_g_07.jpg textures/coop_fx/housecrash/out_a2_g_08.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen wave noise 0.80 0.20 0.07 6
+		alphaGen entity
 	}
 }
 
-coop_hc_hf_out_c2
+coop_hc_hf_out_a2_7
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/out_c2.tga
+		map textures/coop_fx/housecrash/out_a2.jpg
+		blendFunc blend
 		rgbGen identity
+		alphaGen entity
 	}
 	{
-		map textures/coop_fx/housecrash/out_c2_g.tga
-		blendFunc add
+		animMap 12 textures/coop_fx/housecrash/out_a2_g_03.jpg textures/coop_fx/housecrash/out_a2_g_04.jpg textures/coop_fx/housecrash/out_a2_g_05.jpg textures/coop_fx/housecrash/out_a2_g_06.jpg textures/coop_fx/housecrash/out_a2_g_07.jpg textures/coop_fx/housecrash/out_a2_g_08.jpg textures/coop_fx/housecrash/out_a2_g_09.jpg textures/coop_fx/housecrash/out_a2_g_10.jpg textures/coop_fx/housecrash/out_a2_g_11.jpg textures/coop_fx/housecrash/out_a2_g_12.jpg textures/coop_fx/housecrash/out_a2_g_13.jpg textures/coop_fx/housecrash/out_a2_g_14.jpg textures/coop_fx/housecrash/out_a2_g_15.jpg textures/coop_fx/housecrash/out_a2_g_00.jpg textures/coop_fx/housecrash/out_a2_g_01.jpg textures/coop_fx/housecrash/out_a2_g_02.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
 		rgbGen wave noise 0.80 0.20 0.30 6
-	}
-}
-
-coop_hc_hf_win_a1
-{
-	polygonOffset
-	{
-		map textures/coop_fx/housecrash/win_a1.tga
-		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen wave noise 0.72 0.24 0.53 5
 		alphaGen entity
 	}
 }
 
-coop_hc_hf_win_a2
+coop_hc_hf_out_a2_9
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/win_a2.tga
+		map textures/coop_fx/housecrash/out_a2.jpg
+		blendFunc blend
+		rgbGen identity
+		alphaGen entity
+	}
+	{
+		animMap 12 textures/coop_fx/housecrash/out_a2_g_13.jpg textures/coop_fx/housecrash/out_a2_g_14.jpg textures/coop_fx/housecrash/out_a2_g_15.jpg textures/coop_fx/housecrash/out_a2_g_00.jpg textures/coop_fx/housecrash/out_a2_g_01.jpg textures/coop_fx/housecrash/out_a2_g_02.jpg textures/coop_fx/housecrash/out_a2_g_03.jpg textures/coop_fx/housecrash/out_a2_g_04.jpg textures/coop_fx/housecrash/out_a2_g_05.jpg textures/coop_fx/housecrash/out_a2_g_06.jpg textures/coop_fx/housecrash/out_a2_g_07.jpg textures/coop_fx/housecrash/out_a2_g_08.jpg textures/coop_fx/housecrash/out_a2_g_09.jpg textures/coop_fx/housecrash/out_a2_g_10.jpg textures/coop_fx/housecrash/out_a2_g_11.jpg textures/coop_fx/housecrash/out_a2_g_12.jpg
 		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen wave noise 0.72 0.24 0.76 5
+		rgbGen wave noise 0.80 0.20 0.53 6
 		alphaGen entity
 	}
 }
 
-coop_hc_hf_win_b1
+coop_hc_hf_out_b1_6
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/win_b1.tga
+		map textures/coop_fx/housecrash/out_b1.jpg
+		blendFunc blend
+		rgbGen identity
+		alphaGen entity
+	}
+	{
+		animMap 12 textures/coop_fx/housecrash/out_b1_g_14.jpg textures/coop_fx/housecrash/out_b1_g_15.jpg textures/coop_fx/housecrash/out_b1_g_00.jpg textures/coop_fx/housecrash/out_b1_g_01.jpg textures/coop_fx/housecrash/out_b1_g_02.jpg textures/coop_fx/housecrash/out_b1_g_03.jpg textures/coop_fx/housecrash/out_b1_g_04.jpg textures/coop_fx/housecrash/out_b1_g_05.jpg textures/coop_fx/housecrash/out_b1_g_06.jpg textures/coop_fx/housecrash/out_b1_g_07.jpg textures/coop_fx/housecrash/out_b1_g_08.jpg textures/coop_fx/housecrash/out_b1_g_09.jpg textures/coop_fx/housecrash/out_b1_g_10.jpg textures/coop_fx/housecrash/out_b1_g_11.jpg textures/coop_fx/housecrash/out_b1_g_12.jpg textures/coop_fx/housecrash/out_b1_g_13.jpg
 		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen wave noise 0.72 0.24 0.99 5
+		rgbGen wave noise 0.80 0.20 0.76 6
 		alphaGen entity
 	}
 }
 
-coop_hc_hf_win_c1
+coop_hc_hf_out_c1_10
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/win_c1.tga
+		map textures/coop_fx/housecrash/out_c1.jpg
+		blendFunc blend
+		rgbGen identity
+		alphaGen entity
+	}
+	{
+		animMap 12 textures/coop_fx/housecrash/out_c1_g_02.jpg textures/coop_fx/housecrash/out_c1_g_03.jpg textures/coop_fx/housecrash/out_c1_g_04.jpg textures/coop_fx/housecrash/out_c1_g_05.jpg textures/coop_fx/housecrash/out_c1_g_06.jpg textures/coop_fx/housecrash/out_c1_g_07.jpg textures/coop_fx/housecrash/out_c1_g_08.jpg textures/coop_fx/housecrash/out_c1_g_09.jpg textures/coop_fx/housecrash/out_c1_g_10.jpg textures/coop_fx/housecrash/out_c1_g_11.jpg textures/coop_fx/housecrash/out_c1_g_12.jpg textures/coop_fx/housecrash/out_c1_g_13.jpg textures/coop_fx/housecrash/out_c1_g_14.jpg textures/coop_fx/housecrash/out_c1_g_15.jpg textures/coop_fx/housecrash/out_c1_g_00.jpg textures/coop_fx/housecrash/out_c1_g_01.jpg
 		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen wave noise 0.72 0.24 0.22 5
+		rgbGen wave noise 0.80 0.20 0.99 6
 		alphaGen entity
 	}
 }
 
-coop_hc_hf_win_c2
+coop_hc_hf_out_c1_8
 {
 	polygonOffset
 	{
-		map textures/coop_fx/housecrash/win_c2.tga
+		map textures/coop_fx/housecrash/out_c1.jpg
+		blendFunc blend
+		rgbGen identity
+		alphaGen entity
+	}
+	{
+		animMap 12 textures/coop_fx/housecrash/out_c1_g_08.jpg textures/coop_fx/housecrash/out_c1_g_09.jpg textures/coop_fx/housecrash/out_c1_g_10.jpg textures/coop_fx/housecrash/out_c1_g_11.jpg textures/coop_fx/housecrash/out_c1_g_12.jpg textures/coop_fx/housecrash/out_c1_g_13.jpg textures/coop_fx/housecrash/out_c1_g_14.jpg textures/coop_fx/housecrash/out_c1_g_15.jpg textures/coop_fx/housecrash/out_c1_g_00.jpg textures/coop_fx/housecrash/out_c1_g_01.jpg textures/coop_fx/housecrash/out_c1_g_02.jpg textures/coop_fx/housecrash/out_c1_g_03.jpg textures/coop_fx/housecrash/out_c1_g_04.jpg textures/coop_fx/housecrash/out_c1_g_05.jpg textures/coop_fx/housecrash/out_c1_g_06.jpg textures/coop_fx/housecrash/out_c1_g_07.jpg
 		blendFunc GL_SRC_ALPHA GL_ONE
-		rgbGen wave noise 0.72 0.24 0.45 5
+		rgbGen wave noise 0.80 0.20 0.22 6
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_out_c2_1
+{
+	polygonOffset
+	{
+		map textures/coop_fx/housecrash/out_c2.jpg
+		blendFunc blend
+		rgbGen identity
+		alphaGen entity
+	}
+	{
+		animMap 12 textures/coop_fx/housecrash/out_c2_g_05.jpg textures/coop_fx/housecrash/out_c2_g_06.jpg textures/coop_fx/housecrash/out_c2_g_07.jpg textures/coop_fx/housecrash/out_c2_g_08.jpg textures/coop_fx/housecrash/out_c2_g_09.jpg textures/coop_fx/housecrash/out_c2_g_10.jpg textures/coop_fx/housecrash/out_c2_g_11.jpg textures/coop_fx/housecrash/out_c2_g_12.jpg textures/coop_fx/housecrash/out_c2_g_13.jpg textures/coop_fx/housecrash/out_c2_g_14.jpg textures/coop_fx/housecrash/out_c2_g_15.jpg textures/coop_fx/housecrash/out_c2_g_00.jpg textures/coop_fx/housecrash/out_c2_g_01.jpg textures/coop_fx/housecrash/out_c2_g_02.jpg textures/coop_fx/housecrash/out_c2_g_03.jpg textures/coop_fx/housecrash/out_c2_g_04.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.80 0.20 0.45 6
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_out_c2_3
+{
+	polygonOffset
+	{
+		map textures/coop_fx/housecrash/out_c2.jpg
+		blendFunc blend
+		rgbGen identity
+		alphaGen entity
+	}
+	{
+		animMap 12 textures/coop_fx/housecrash/out_c2_g_15.jpg textures/coop_fx/housecrash/out_c2_g_00.jpg textures/coop_fx/housecrash/out_c2_g_01.jpg textures/coop_fx/housecrash/out_c2_g_02.jpg textures/coop_fx/housecrash/out_c2_g_03.jpg textures/coop_fx/housecrash/out_c2_g_04.jpg textures/coop_fx/housecrash/out_c2_g_05.jpg textures/coop_fx/housecrash/out_c2_g_06.jpg textures/coop_fx/housecrash/out_c2_g_07.jpg textures/coop_fx/housecrash/out_c2_g_08.jpg textures/coop_fx/housecrash/out_c2_g_09.jpg textures/coop_fx/housecrash/out_c2_g_10.jpg textures/coop_fx/housecrash/out_c2_g_11.jpg textures/coop_fx/housecrash/out_c2_g_12.jpg textures/coop_fx/housecrash/out_c2_g_13.jpg textures/coop_fx/housecrash/out_c2_g_14.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.80 0.20 0.68 6
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_a1_0
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_a1_00.jpg textures/coop_fx/housecrash/win_a1_01.jpg textures/coop_fx/housecrash/win_a1_02.jpg textures/coop_fx/housecrash/win_a1_03.jpg textures/coop_fx/housecrash/win_a1_04.jpg textures/coop_fx/housecrash/win_a1_05.jpg textures/coop_fx/housecrash/win_a1_06.jpg textures/coop_fx/housecrash/win_a1_07.jpg textures/coop_fx/housecrash/win_a1_08.jpg textures/coop_fx/housecrash/win_a1_09.jpg textures/coop_fx/housecrash/win_a1_10.jpg textures/coop_fx/housecrash/win_a1_11.jpg textures/coop_fx/housecrash/win_a1_12.jpg textures/coop_fx/housecrash/win_a1_13.jpg textures/coop_fx/housecrash/win_a1_14.jpg textures/coop_fx/housecrash/win_a1_15.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.91 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_a1_2
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_a1_10.jpg textures/coop_fx/housecrash/win_a1_11.jpg textures/coop_fx/housecrash/win_a1_12.jpg textures/coop_fx/housecrash/win_a1_13.jpg textures/coop_fx/housecrash/win_a1_14.jpg textures/coop_fx/housecrash/win_a1_15.jpg textures/coop_fx/housecrash/win_a1_00.jpg textures/coop_fx/housecrash/win_a1_01.jpg textures/coop_fx/housecrash/win_a1_02.jpg textures/coop_fx/housecrash/win_a1_03.jpg textures/coop_fx/housecrash/win_a1_04.jpg textures/coop_fx/housecrash/win_a1_05.jpg textures/coop_fx/housecrash/win_a1_06.jpg textures/coop_fx/housecrash/win_a1_07.jpg textures/coop_fx/housecrash/win_a1_08.jpg textures/coop_fx/housecrash/win_a1_09.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.14 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_a1_4
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_a1_04.jpg textures/coop_fx/housecrash/win_a1_05.jpg textures/coop_fx/housecrash/win_a1_06.jpg textures/coop_fx/housecrash/win_a1_07.jpg textures/coop_fx/housecrash/win_a1_08.jpg textures/coop_fx/housecrash/win_a1_09.jpg textures/coop_fx/housecrash/win_a1_10.jpg textures/coop_fx/housecrash/win_a1_11.jpg textures/coop_fx/housecrash/win_a1_12.jpg textures/coop_fx/housecrash/win_a1_13.jpg textures/coop_fx/housecrash/win_a1_14.jpg textures/coop_fx/housecrash/win_a1_15.jpg textures/coop_fx/housecrash/win_a1_00.jpg textures/coop_fx/housecrash/win_a1_01.jpg textures/coop_fx/housecrash/win_a1_02.jpg textures/coop_fx/housecrash/win_a1_03.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.37 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_a2_5
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_a2_09.jpg textures/coop_fx/housecrash/win_a2_10.jpg textures/coop_fx/housecrash/win_a2_11.jpg textures/coop_fx/housecrash/win_a2_12.jpg textures/coop_fx/housecrash/win_a2_13.jpg textures/coop_fx/housecrash/win_a2_14.jpg textures/coop_fx/housecrash/win_a2_15.jpg textures/coop_fx/housecrash/win_a2_00.jpg textures/coop_fx/housecrash/win_a2_01.jpg textures/coop_fx/housecrash/win_a2_02.jpg textures/coop_fx/housecrash/win_a2_03.jpg textures/coop_fx/housecrash/win_a2_04.jpg textures/coop_fx/housecrash/win_a2_05.jpg textures/coop_fx/housecrash/win_a2_06.jpg textures/coop_fx/housecrash/win_a2_07.jpg textures/coop_fx/housecrash/win_a2_08.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.60 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_a2_7
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_a2_03.jpg textures/coop_fx/housecrash/win_a2_04.jpg textures/coop_fx/housecrash/win_a2_05.jpg textures/coop_fx/housecrash/win_a2_06.jpg textures/coop_fx/housecrash/win_a2_07.jpg textures/coop_fx/housecrash/win_a2_08.jpg textures/coop_fx/housecrash/win_a2_09.jpg textures/coop_fx/housecrash/win_a2_10.jpg textures/coop_fx/housecrash/win_a2_11.jpg textures/coop_fx/housecrash/win_a2_12.jpg textures/coop_fx/housecrash/win_a2_13.jpg textures/coop_fx/housecrash/win_a2_14.jpg textures/coop_fx/housecrash/win_a2_15.jpg textures/coop_fx/housecrash/win_a2_00.jpg textures/coop_fx/housecrash/win_a2_01.jpg textures/coop_fx/housecrash/win_a2_02.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.83 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_a2_9
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_a2_13.jpg textures/coop_fx/housecrash/win_a2_14.jpg textures/coop_fx/housecrash/win_a2_15.jpg textures/coop_fx/housecrash/win_a2_00.jpg textures/coop_fx/housecrash/win_a2_01.jpg textures/coop_fx/housecrash/win_a2_02.jpg textures/coop_fx/housecrash/win_a2_03.jpg textures/coop_fx/housecrash/win_a2_04.jpg textures/coop_fx/housecrash/win_a2_05.jpg textures/coop_fx/housecrash/win_a2_06.jpg textures/coop_fx/housecrash/win_a2_07.jpg textures/coop_fx/housecrash/win_a2_08.jpg textures/coop_fx/housecrash/win_a2_09.jpg textures/coop_fx/housecrash/win_a2_10.jpg textures/coop_fx/housecrash/win_a2_11.jpg textures/coop_fx/housecrash/win_a2_12.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.06 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_b1_6
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_b1_14.jpg textures/coop_fx/housecrash/win_b1_15.jpg textures/coop_fx/housecrash/win_b1_00.jpg textures/coop_fx/housecrash/win_b1_01.jpg textures/coop_fx/housecrash/win_b1_02.jpg textures/coop_fx/housecrash/win_b1_03.jpg textures/coop_fx/housecrash/win_b1_04.jpg textures/coop_fx/housecrash/win_b1_05.jpg textures/coop_fx/housecrash/win_b1_06.jpg textures/coop_fx/housecrash/win_b1_07.jpg textures/coop_fx/housecrash/win_b1_08.jpg textures/coop_fx/housecrash/win_b1_09.jpg textures/coop_fx/housecrash/win_b1_10.jpg textures/coop_fx/housecrash/win_b1_11.jpg textures/coop_fx/housecrash/win_b1_12.jpg textures/coop_fx/housecrash/win_b1_13.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.29 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_c1_10
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_c1_02.jpg textures/coop_fx/housecrash/win_c1_03.jpg textures/coop_fx/housecrash/win_c1_04.jpg textures/coop_fx/housecrash/win_c1_05.jpg textures/coop_fx/housecrash/win_c1_06.jpg textures/coop_fx/housecrash/win_c1_07.jpg textures/coop_fx/housecrash/win_c1_08.jpg textures/coop_fx/housecrash/win_c1_09.jpg textures/coop_fx/housecrash/win_c1_10.jpg textures/coop_fx/housecrash/win_c1_11.jpg textures/coop_fx/housecrash/win_c1_12.jpg textures/coop_fx/housecrash/win_c1_13.jpg textures/coop_fx/housecrash/win_c1_14.jpg textures/coop_fx/housecrash/win_c1_15.jpg textures/coop_fx/housecrash/win_c1_00.jpg textures/coop_fx/housecrash/win_c1_01.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.52 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_c1_8
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_c1_08.jpg textures/coop_fx/housecrash/win_c1_09.jpg textures/coop_fx/housecrash/win_c1_10.jpg textures/coop_fx/housecrash/win_c1_11.jpg textures/coop_fx/housecrash/win_c1_12.jpg textures/coop_fx/housecrash/win_c1_13.jpg textures/coop_fx/housecrash/win_c1_14.jpg textures/coop_fx/housecrash/win_c1_15.jpg textures/coop_fx/housecrash/win_c1_00.jpg textures/coop_fx/housecrash/win_c1_01.jpg textures/coop_fx/housecrash/win_c1_02.jpg textures/coop_fx/housecrash/win_c1_03.jpg textures/coop_fx/housecrash/win_c1_04.jpg textures/coop_fx/housecrash/win_c1_05.jpg textures/coop_fx/housecrash/win_c1_06.jpg textures/coop_fx/housecrash/win_c1_07.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.75 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_c2_1
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_c2_05.jpg textures/coop_fx/housecrash/win_c2_06.jpg textures/coop_fx/housecrash/win_c2_07.jpg textures/coop_fx/housecrash/win_c2_08.jpg textures/coop_fx/housecrash/win_c2_09.jpg textures/coop_fx/housecrash/win_c2_10.jpg textures/coop_fx/housecrash/win_c2_11.jpg textures/coop_fx/housecrash/win_c2_12.jpg textures/coop_fx/housecrash/win_c2_13.jpg textures/coop_fx/housecrash/win_c2_14.jpg textures/coop_fx/housecrash/win_c2_15.jpg textures/coop_fx/housecrash/win_c2_00.jpg textures/coop_fx/housecrash/win_c2_01.jpg textures/coop_fx/housecrash/win_c2_02.jpg textures/coop_fx/housecrash/win_c2_03.jpg textures/coop_fx/housecrash/win_c2_04.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.98 5
+		alphaGen entity
+	}
+}
+
+coop_hc_hf_win_c2_3
+{
+	polygonOffset
+	{
+		animMap 12 textures/coop_fx/housecrash/win_c2_15.jpg textures/coop_fx/housecrash/win_c2_00.jpg textures/coop_fx/housecrash/win_c2_01.jpg textures/coop_fx/housecrash/win_c2_02.jpg textures/coop_fx/housecrash/win_c2_03.jpg textures/coop_fx/housecrash/win_c2_04.jpg textures/coop_fx/housecrash/win_c2_05.jpg textures/coop_fx/housecrash/win_c2_06.jpg textures/coop_fx/housecrash/win_c2_07.jpg textures/coop_fx/housecrash/win_c2_08.jpg textures/coop_fx/housecrash/win_c2_09.jpg textures/coop_fx/housecrash/win_c2_10.jpg textures/coop_fx/housecrash/win_c2_11.jpg textures/coop_fx/housecrash/win_c2_12.jpg textures/coop_fx/housecrash/win_c2_13.jpg textures/coop_fx/housecrash/win_c2_14.jpg
+		blendFunc GL_SRC_ALPHA GL_ONE
+		rgbGen wave noise 0.72 0.24 0.21 5
 		alphaGen entity
 	}
 }
