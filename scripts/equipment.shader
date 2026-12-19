@@ -13,7 +13,7 @@
 	qer_editorimage textures/RI/2grenades.tga
 	{
 		map textures/RI/2grenades.tga
-		rgbGen identity	// HZM coop bug-921: bad import-skd normals -> black under lightingSpherical
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
 
@@ -22,7 +22,7 @@
 	qer_editorimage textures/RI/2grenades.tga
 	{
 		map textures/RI/2grenades.tga
-		rgbGen identity	// HZM coop bug-921: bad import-skd normals -> black under lightingSpherical
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
 
@@ -40,7 +40,7 @@ bob45holster
 	qer_editorimage textures/models/101holster.tga
 	{
 		map textures/models/101holster.tga
-		rgbGen identity	// HZM coop bug-921: bad import-skd normals -> black under lightingSpherical
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
 pouch_thingy
@@ -57,7 +57,7 @@ pouch_thingy
 	qer_editorimage textures/models/101knife.tga
 	{
 		map textures/models/101knife.tga
-		rgbGen identity	// HZM coop bug-921: bad import-skd normals -> black under lightingSpherical
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
 
@@ -66,7 +66,7 @@ pouch_thingy
 	qer_editorimage textures/models/101grenade.tga
 	{
 		map textures/models/101grenade.tga
-		rgbGen identity	// HZM coop bug-921: bad import-skd normals -> black under lightingSpherical
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
 

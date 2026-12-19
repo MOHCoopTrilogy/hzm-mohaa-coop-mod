@@ -28,6 +28,6 @@ coop_dmedipack
 	qer_editorimage textures/models/coop_dmedipack.tga
 	{
 		map textures/models/coop_dmedipack.tga
-		rgbGen identity
+		rgbGen lightingGrid	// HZM coop (t1l1dz): was rgbGen identity = full bright, glowed in the dark (night maps); lightingGrid takes the entity's light-grid colour and ignores the skd's bad normals (bug-921/525/922)
 	}
 }
