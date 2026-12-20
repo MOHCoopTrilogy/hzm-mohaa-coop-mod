@@ -6,7 +6,7 @@ import skx,rast
 from bspgeo import surfs,terrain,B
 O=np.array((-6060.,-1740.,-6540.))          # the models' origin: open air outside the corner
 EYE=np.array((-2900.,-2600.,-6650.))        # far to near order for the pieces drawn without a depth test
-OUT=r"H:\hzm_work\wt_t1l1crash"; MD=OUT+r"\models\static\coop_hc"
+OUT=os.environ.get("HZM_T1L1_OUT",r"H:\hzm_work\wt_t1l1crash"); MD=OUT+r"\models\static\coop_hc"
 rng=np.random.default_rng(107)
 XF,YN=-6196.,-1832.
 ZK=[-6700,-6600,-6540,-6430,-6382,-6240,-6174,-6094,-5990,-5900,-5830,-5770,-5700]
