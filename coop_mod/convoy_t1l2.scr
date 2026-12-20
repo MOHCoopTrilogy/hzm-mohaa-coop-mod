@@ -1,0 +1,974 @@
+//=========================================================================
+// coop_mod/convoy_t1l2.scr - t1l2 "AMBUSH THE CONVOY" (v1.10.109)
+//
+// Before the guns, a German armaments convoy comes down the farm road: a Sd.Kfz. 251 with an MG42 in the
+// lead, a troop truck, an open ammunition truck loaded with crates and a truck towing a 7.5 cm PaK 40.
+// It stops when it is attacked, when it sees the squad close by or when it reaches its roadblock, the
+// infantry dismount and fight around the vehicles, and a second troop truck comes down the road behind it.
+// Objective 1 = destroy the four convoy vehicles; the guns and the advance move to objectives 2 and 3.
+//
+// Started from maps/t1l2.scr (cv_enabled / cv_objective_init / cv_main). coop_t1l2Convoy 0 = the old map flow.
+//
+// RECIPES (copied, not invented):
+//   spawn + hide + entry re-test + show, waypoint chain, drive, unload  coop_mod/alarmveh.scr (av_launch, av_chain, av_arrive)
+//   halftrack MG42 + gunner                                             alarmveh.scr av_halftrack_setup / av_gunconv / av_gun
+//   crew                                                                global/vehicles_thinkers.scr truck_load / truck_unload
+//   escort size, health, accuracy by player count                       officer.scr coop_reinf_count / coop_reinf_scale
+//   burning wreck + cook-off pops                                       coop_mod/fxwreck.scr::wreck
+//   rocket supply next to a vehicle objective                           coop_mod/atsupply.scr::coop_atSupply_place
+//   towed gun and crates follow the truck by origin stepping every frame (alarmveh.scr av_gunfollow); script_model
+//   moveto does nothing (CLAUDE.md), and the engine has no attach offset in hull space we could rely on.
+// RULES (user): nothing is ever created where a living player can see it; men and vehicles are grounded;
+// no instant-death spots (the blast here is 200 at the centre, coop players have 750); never a soft-lock -
+// the convoy parks at its roadblock, it never drives off the map.
+// Debug: coop_t1l2ConvoyDebug 1 prints ^~^~^ T1L2CV lines (the important ones always print). A player with
+// flags["coop_cvCam"] 1 is a camera the convoy ignores (test filming only; nothing in the mod sets it).
+//=========================================================================
+
+cv_log local.t:{
+	println ( "^~^~^ T1L2CV " + local.t )
+}end
+
+cv_dbg local.t:{
+	if( getcvar( "coop_t1l2ConvoyDebug" ) == "1" ){ println ( "^~^~^ T1L2CV " + local.t ) }
+}end
+
+// 1 = the convoy objective runs on this load. Never waits (called with waitthread from the map's objective block).
+cv_enabled:{
+	if( level.gametype == NIL || level.gametype == 0 ){ end 0 }
+	if( level.coop_mpRun == 1 ){ end 0 }
+	local.c = getcvar( "coop_t1l2Convoy" )
+	if( local.c == "0" ){ end 0 }
+}end 1
+
+cv_text local.n:{
+	local.s = "Ambush and destroy the German supply convoy [" + local.n + " left]"
+}end local.s
+
+// ---------------------------------------------------------------------------------------------------------------------
+// route: the farm road, entry first. Points are on the road surface (z is re-traced at runtime).
+// ---------------------------------------------------------------------------------------------------------------------
+cv_route:{
+	level.cv_rn = 0
+	// the bocage road (m3l3grass_bocroad surfaces in the BSP) at x -1740, north from the south edge of the playable area.
+	// South of y -5050 the map is out of bounds (trigger_hurt *164 across the road at y -5088, and a clip a vehicle cannot pass).
+	// The roadblock is short of the junction at y -2300 where the vanilla truck ($truck_1) turns west.
+	// The column parks nose to tail: vehicle k stops at node ( cv_rn - k + 1 ), 370-400 u apart.
+	// z = the top of the road brush (common/dirtclip, read from the BSP): vehicles are placed on it, not on a trace
+	// The entry is 350 u north of the boundary clip (y -5139..-5046): a hull placed closer has its tail in the clip and
+	// settles tilted, wedged, and never moves (2026-12-19 test, the half-track at y -4880 sat at pitch 18 roll -35).
+	waitthread cv_routeAdd ( -1740 -4700 120 )
+	waitthread cv_routeAdd ( -1740 -4300 113 )
+	waitthread cv_routeAdd ( -1742 -3900 89 )
+	waitthread cv_routeAdd ( -1745 -3500 59 )
+	waitthread cv_routeAdd ( -1745 -3120 36 )
+	waitthread cv_routeAdd ( -1745 -2750 14 )
+	level.cv_mark = 4
+	level.cv_speed = 110
+	level.cv_hitch = 165
+	level.cv_trail = 173
+	level.cv_gunz = 41
+	level.cv_supplyPos = ( -1150 -3400 100 )
+	level.cv_supplyYaw = 90
+}end
+
+cv_routeAdd local.p:{
+	level.cv_rn++
+	level.cv_rp[level.cv_rn] = local.p
+}end
+
+cv_ground local.p:{
+	local.t = traced ( local.p + ( 0 0 160 ) ) ( local.p + ( 0 0 -400 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+	if( local.t["startSolid"] == 1 || local.t["fraction"] >= 1.0 ){ end local.p }
+	local.g = local.t["endpos"]
+}end local.g
+
+// 1 when any living player has a solid-world line to local.pt
+cv_seen local.pt local.maxd:{
+	if( $player == NULL || $player == NIL ){ end 0 }
+	// nothing past the fog plane is drawn (t1l2: farplane 2900); the margin covers a fog mode that pushes it out a little
+	if( local.maxd == NIL ){
+		local.maxd = 6000
+		local.fp = $world.farplane
+		if( local.fp != NIL && local.fp > 0 ){ local.maxd = local.fp + 300 }
+	}
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( local.p.flags["coop_isActive"] != 1 ){ continue }
+		if( local.p.flags["coop_cvCam"] == 1 ){ continue }
+		if( local.p.dmteam == "spectator" ){ continue }
+		if( !isAlive local.p ){ continue }
+		if( vector_length ( local.p.origin - local.pt ) > local.maxd ){ continue }
+		local.tr = traced ( local.p.origin + ( 0 0 60 ) ) local.pt 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		if( local.tr["fraction"] >= 1.0 ){ end 1 }
+	}
+}end 0
+
+// distance from local.pt to the nearest living active player
+cv_nearest local.pt:{
+	local.best = 999999
+	if( $player == NULL || $player == NIL ){ end local.best }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( local.p.flags["coop_isActive"] != 1 || local.p.dmteam == "spectator" || !isAlive local.p ){ continue }
+		if( local.p.flags["coop_cvCam"] == 1 ){ continue }
+		local.d = vector_length ( local.p.origin - local.pt )
+		if( local.d < local.best ){ local.best = local.d }
+	}
+}end local.best
+
+// "" when the entry (route nodes 1 and 2) is out of every player's sight and 1800 u from them
+// local.relax 1 (after 45 s of waiting): only a player within 2400 u counts - at night, that deep in the fog
+// (t1l2 fog plane 2900) a truck is not made out; it stops a squad that stares at the road from forcing a skip
+cv_entry_ok local.relax:{
+	local.md = NIL
+	if( local.relax == 1 ){ local.md = 2400 }
+	local.p1 = waitthread cv_ground level.cv_rp[1]
+	local.d = waitthread cv_nearest local.p1
+	if( local.d < 1800 ){ end ( "player " + int( local.d ) + " u from the entry" ) }
+	// the spawn point and the first 450 u of road: a truck seen further on is one already driving in from the map edge
+	for( local.k = 1; local.k <= 2; local.k++ ){
+		local.g = waitthread cv_ground level.cv_rp[local.k]
+		if( ( waitthread cv_seen ( local.g + ( 0 0 120 ) ) local.md ) == 1 ){ end ( "node " + local.k + " seen (roof)" ) }
+		if( ( waitthread cv_seen ( local.g + ( 0 0 30 ) ) local.md ) == 1 ){ end ( "node " + local.k + " seen (wheels)" ) }
+	}
+	// the officer's reinforcements spawn at their own zone: never in the same seconds (EA agent, 2026-12-19)
+	if( level.coop_officer_lastWaveTime != NIL ){
+		if( ( level.time - level.coop_officer_lastWaveTime ) < 10 ){ end "officer wave just spawned" }
+	}
+}end ""
+
+// "" when no column vehicle, wreck or reinforcement truck stands within 450 u of the entry
+cv_entry_free:{
+	local.p1 = level.cv_rp[1]
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		local.v = level.cv_veh[local.k]
+		if( local.v != NULL && local.v != NIL ){
+			if( vector_length ( local.v.origin - local.p1 ) < 450 ){ end ( "vehicle " + local.k + " on the entry" ) }
+		}
+	}
+	if( level.cv_wreckN != NIL ){
+		for( local.i = 1; local.i <= level.cv_wreckN; local.i++ ){
+			local.w = level.cv_wreck[local.i]
+			if( local.w != NULL && local.w != NIL ){
+				if( vector_length ( local.w.origin - local.p1 ) < 450 ){ end "a wreck on the entry" }
+			}
+		}
+	}
+	if( level.cv_reinf != NIL && level.cv_reinf != NULL ){
+		if( vector_length ( level.cv_reinf.origin - local.p1 ) < 450 ){ end "the reinforcement truck on the entry" }
+	}
+}end ""
+
+// waits until the entry is free of vehicles; "" or the reason after local.cap seconds
+cv_wait_free local.cap:{
+	local.w = 0
+	local.why = waitthread cv_entry_free
+	while( local.why != "" && local.w < local.cap ){
+		wait 1
+		local.w++
+		local.why = waitthread cv_entry_free
+	}
+}end local.why
+
+// waits until the entry is clear; "" or the last reason after local.cap seconds
+cv_wait_entry local.cap:{
+	local.w = 0
+	local.why = waitthread cv_entry_ok
+	while( local.why != "" && local.w < local.cap ){
+		if( local.w == 0 || ( local.w - ( int( local.w / 10 ) * 10 ) ) == 0 ){ waitthread cv_log ( "entry busy: " + local.why ) }
+		wait 1
+		local.w++
+		local.why = waitthread cv_entry_ok ( local.w >= 45 )
+	}
+}end local.why
+
+// a chain of info_waypoints for the route (av_chain recipe), from node local.from to node local.to (default: the last). Returns the head.
+cv_chain local.from local.to:{
+	if( local.to == NIL ){ local.to = level.cv_rn }
+	if( level.cv_wpS == NIL ){ level.cv_wpS = 0 }
+	level.cv_wpS++
+	local.tag = ( "cvwp" + level.cv_wpS )
+	local.first = NULL
+	for( local.i = local.to; local.i >= local.from; local.i-- ){
+		local.pt = level.cv_rp[local.i]
+		if( local.i == local.to ){
+			local.w = spawn info_waypoint targetname ( local.tag + "_" + local.i ) origin local.pt
+		} else {
+			local.w = spawn info_waypoint targetname ( local.tag + "_" + local.i ) origin local.pt target ( local.tag + "_" + ( local.i + 1 ) )
+		}
+		local.first = local.w
+	}
+}end local.first
+
+// ---------------------------------------------------------------------------------------------------------------------
+// objective
+// ---------------------------------------------------------------------------------------------------------------------
+cv_objective_init:{
+	waitthread cv_route
+	level.cv_obj = 1
+	level.cv_left = 4
+	local.t = waitthread cv_text level.cv_left
+	waitthread global/objectives.scr::add_objectives level.cv_obj 2 local.t level.cv_rp[level.cv_mark]
+	thread global/objectives.scr::current_objectives level.cv_obj
+}end
+
+cv_objective_step:{
+	if( level.cv_left > 0 ){ level.cv_left-- }
+	local.t = waitthread cv_text level.cv_left
+	if( level.cv_left > 0 ){
+		local.loc = NIL
+		for( local.k = 1; local.k <= 4; local.k++ ){
+			local.v = level.cv_veh[local.k]
+			if( local.v != NULL && local.v != NIL && level.cv_dead[local.k] != 1 ){
+				local.loc = local.v.origin
+				break
+			}
+		}
+		if( local.loc == NIL ){ local.loc = level.cv_rp[level.cv_mark] }
+		waitthread global/objectives.scr::add_objectives level.cv_obj 2 local.t local.loc
+		waitthread cv_log ( "objective: " + local.t )
+		end
+	}
+	waitthread global/objectives.scr::add_objectives level.cv_obj 3 local.t
+	waitthread cv_log ( "CONVOY DESTROYED - objective complete: " + local.t )
+	level.cv_done = 1
+	level.nRequiredObjectives--
+	// the next open objective becomes current: the guns, else the advance
+	local.next = level.t1l2_objGuns
+	if( $world.flags[( "objectiveComplete" + level.t1l2_objGuns )] == 1 ){ local.next = level.t1l2_objAdv }
+	thread global/objectives.scr::current_objectives local.next
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// main
+// ---------------------------------------------------------------------------------------------------------------------
+cv_main:{
+	level.cv_halted = 0
+	level.cv_done = 0
+	level.cv_spawned = 0
+	level.cv_last = NULL
+	waitthread cv_log ( "init route nodes=" + level.cv_rn + " entry=" + level.cv_rp[1] + " park=" + level.cv_rp[level.cv_rn] )
+	thread cv_supply
+	// the convoy sets off as the squad leaves its start (coop_t1l2ConvoyDelay s, default 2): the start is 3400 u from the
+	// entry, past the fog plane, so the trucks come in unseen and are on the road by the time the squad reaches it
+	local.dl = 2
+	local.c = getcvar( "coop_t1l2ConvoyDelay" )
+	if( local.c != "" ){ local.dl = int( local.c ) }
+	wait local.dl
+	waitthread cv_log ( "convoy sets off t=" + level.time )
+	waitthread cv_convoy
+}end
+
+cv_convoy:{
+	// order on the road: 1 halftrack (lead), 2 troop truck, 3 ammunition truck, 4 truck towing the PaK 40
+	level.cv_kind[1] = "ht"
+	level.cv_kind[2] = "troop"
+	level.cv_kind[3] = "ammo"
+	level.cv_kind[4] = "tow"
+	thread cv_watch
+	thread cv_throttle
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		if( level.cv_halted == 1 ){
+			// halted before everyone was on the road: the rest park behind the last one, never in view
+			waitthread cv_log ( "halted before vehicle " + local.k + " set off: it is placed out of sight behind the column" )
+		}
+		local.why = waitthread cv_wait_free 120
+		if( local.why == "" ){ local.why = waitthread cv_wait_entry 120 }
+		if( local.why != "" ){
+			waitthread cv_log ( "SKIP vehicle " + local.k + ": " + local.why )
+			level.cv_dead[local.k] = 1
+			waitthread cv_objective_step
+			continue
+		}
+		waitthread cv_spawn local.k
+		if( local.k < 4 ){
+			// spacing: the next one sets off once this one is 450 u down the road (or it has stopped)
+			local.v = level.cv_veh[local.k]
+			local.w = 0
+			local.p1 = waitthread cv_ground level.cv_rp[1]
+			while( local.v != NULL && isAlive local.v && vector_length ( local.v.origin - local.p1 ) < 450 && local.w < 60 && level.cv_halted != 1 ){
+				wait 0.25
+				local.w++
+			}
+			if( level.cv_halted == 1 ){
+				// no room to drive in behind a halted column: wait for the road to clear of the column's tail
+				local.w = 0
+				while( local.v != NULL && isAlive local.v && vector_length ( local.v.origin - local.p1 ) < 450 && local.w < 120 ){
+					wait 0.5
+					local.w++
+				}
+			}
+		}
+	}
+	level.cv_spawned = 1
+	waitthread cv_log ( "column complete" )
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// one convoy vehicle
+// ---------------------------------------------------------------------------------------------------------------------
+cv_spawn local.k:{
+	local.kind = level.cv_kind[local.k]
+	// open beds: with the canopy truck the seated passengers' helmets came through the roof (2026-12-19 test)
+	local.model = "models/vehicles/opeltruckgreen.tik"
+	if( local.kind == "ht" ){ local.model = "models/vehicles/sdkfz.tik" }
+	if( local.kind == "ammo" ){ local.model = "models/vehicles/opeltruck.tik" }
+	if( local.kind == "tow" ){ local.model = "models/vehicles/opeltruckgreen.tik" }
+	local.p1 = level.cv_rp[1]
+	local.p2 = level.cv_rp[2]
+	local.ang0 = vector_toangles ( local.p2 - local.p1 )
+	local.yaw = local.ang0[1]
+	local.gp = local.p1
+	local.tn = ( "t1l2cv_" + local.kind + local.k )
+	local.v = spawn DrivableVehicle model local.model targetname local.tn origin ( local.gp + ( 0 0 18 ) ) angles ( 0 local.yaw 0 )
+	if( local.v == NULL || local.v == NIL ){
+		waitthread cv_log ( "SKIP: spawn failed " + local.model )
+		level.cv_dead[local.k] = 1
+		waitthread cv_objective_step
+		end
+	}
+	local.v hide
+	local.v notsolid
+	level.cv_veh[local.k] = local.v
+	local.v.cv_k = local.k
+	local.v.cv_kind = local.kind
+	local.v.cv_model = local.model
+	local.v rendereffects "-shadow"
+	local.pc = exec coop_mod/officer.scr::coop_reinf_pc
+	if( local.kind == "ht" ){
+		local.hp = exec coop_mod/officer.scr::coop_reinf_count 450 "coop_t1l2ConvoyHtHpPer" 150 750
+		waitthread coop_mod/alarmveh.scr::av_halftrack_setup local.v local.hp
+		// open-topped: a grenade in the troop compartment counts; bullets still do not
+		local.v removeimmune grenade
+		local.v.health = local.hp
+		thread cv_flagGunner local.v
+	} else {
+		local.hp = exec coop_mod/officer.scr::coop_reinf_count 700 "coop_t1l2ConvoyTruckHpPer" 150 1000
+		// truck_INIT makes the hull solid: it runs to its end here and the hull is hidden again after it
+		local.v waitthread global/vehicles_thinkers.scr::truck_INIT
+		local.v hide
+		local.v notsolid
+		local.v.health = local.hp
+		local.n = 2
+		if( local.kind == "troop" ){ local.n = exec coop_mod/officer.scr::coop_reinf_count 5 "coop_t1l2ConvoyTroopPer" 1 6 }
+		if( local.kind == "tow" ){ local.n = exec coop_mod/officer.scr::coop_reinf_count 3 "coop_t1l2ConvoyTowPer" 1 5 }
+		if( local.kind == "ammo" ){ local.n = exec coop_mod/officer.scr::coop_reinf_count 2 "coop_t1l2ConvoyAmmoPer" 1 3 }
+		local.gt = exec coop_mod/officer.scr::coop_model_for "infantry"
+		local.v waitthread global/vehicles_thinkers.scr::truck_load local.n local.gt NIL NIL NIL
+		waitthread cv_crew local.v local.n
+		waitthread cv_crewvis local.v 0
+		if( local.kind == "ammo" ){ waitthread cv_crates local.v }
+		if( local.kind == "tow" ){ waitthread cv_towgun local.v }
+	}
+	wait 0.3
+	// the authoritative test with the vehicle on the ground: it is shown only when nobody can see the entry
+	local.why = waitthread cv_entry_ok
+	local.w = 0
+	while( local.why != "" && local.w < 120 ){
+		if( ( local.w - ( int( local.w / 30 ) * 30 ) ) == 0 ){ waitthread cv_log ( "vehicle " + local.k + " waits hidden at the entry: " + local.why ) }
+		wait 1
+		local.w++
+		local.why = waitthread cv_entry_ok ( local.w >= 45 )
+	}
+	if( local.why != "" ){
+		// never shown in view, never a soft-lock: it does not come, and the objective counts it out
+		waitthread cv_log ( "SKIP vehicle " + local.k + " (entry watched for 120 s: " + local.why + ")" )
+		waitthread cv_discard local.v
+		level.cv_veh[local.k] = NULL
+		level.cv_dead[local.k] = 1
+		waitthread cv_objective_step
+		end
+	}
+	local.v show
+	local.v solid
+	local.v takedamage
+	local.v removeondeath 0
+	waitthread cv_crewvis local.v 1
+	if( local.v.cv_gun != NULL && local.v.cv_gun != NIL ){ local.v.cv_gun show }
+	if( local.v.cv_crateN != NIL ){
+		for( local.i = 1; local.i <= local.v.cv_crateN; local.i++ ){ local.v.cv_crate[local.i] show }
+	}
+	thread cv_death local.v
+	thread cv_pain local.v
+	local.first = waitthread cv_chain 2 ( level.cv_rn - local.k + 1 )
+	local.v drive local.first level.cv_speed 60 40 128
+	local.v.cv_driving = 1
+	local.v thread cv_wait_drive
+	thread cv_closeup local.v
+	if( local.kind == "ht" ){ thread coop_mod/alarmveh.scr::av_gun local.v }
+	level.cv_last = local.v
+	waitthread cv_log ( "SPAWNED " + local.k + " " + local.kind + " " + local.model + " hp=" + local.hp + " players=" + local.pc + " at " + local.v.origin )
+}end
+
+// a vehicle that sets off after the column halted drives up behind the one ahead of it and stops 480 u short of it
+cv_closeup local.v:{
+	local.k = local.v.cv_k
+	if( local.k < 2 ){ end }
+	while( local.v != NULL && isAlive local.v && local.v.cv_stopped != 1 ){
+		wait 0.25
+		if( level.cv_halted != 1 ){ continue }
+		local.a = level.cv_veh[( local.k - 1 )]
+		if( local.a == NULL || local.a == NIL ){ continue }
+		if( vector_length ( local.a.origin - local.v.origin ) < 480 || local.v.cv_arrived == 1 ){
+			waitthread cv_stopone local.v
+			waitthread cv_log ( "vehicle " + local.k + " closed up behind the halted column at " + local.v.origin )
+			if( local.v.cv_kind != "ht" ){ local.v thread cv_unload }
+			end
+		}
+	}
+}end
+
+cv_stopone local.v:{
+	if( local.v.cv_stopped == 1 ){ end }
+	local.v.cv_stopped = 1
+	local.v stop
+	local.v fullstop
+	local.v disconnect_paths
+	local.v lock
+}end
+
+cv_wait_drive:{
+	self waittill drive
+	self.cv_arrived = 1
+	// parked at its place in the column at the roadblock: engine off, the men stay aboard until there is contact
+	if( level.cv_halted != 1 ){ waitthread cv_stopone self }
+	waitthread cv_log ( "vehicle " + self.cv_k + " parked at " + self.origin )
+}end
+
+// a hidden vehicle that never got to come: crew, cargo and hull go
+cv_discard local.v:{
+	for( local.s = 1; local.s <= 6; local.s++ ){
+		local.e = local.v queryPassengerSlotEntity local.s
+		if( local.e != NULL && local.e != NIL ){ local.e remove }
+	}
+	if( local.v.driver != NULL && local.v.driver != NIL ){ local.v.driver remove }
+	if( local.v.av_gunner != NULL && local.v.av_gunner != NIL ){ local.v.av_gunner remove }
+	if( local.v.av_gun != NULL && local.v.av_gun != NIL ){ local.v.av_gun remove }
+	if( local.v.cv_gun != NULL && local.v.cv_gun != NIL ){ local.v.cv_gun remove }
+	if( local.v.cv_crateN != NIL ){
+		for( local.i = 1; local.i <= local.v.cv_crateN; local.i++ ){
+			if( local.v.cv_crate[local.i] != NULL ){ local.v.cv_crate[local.i] remove }
+		}
+	}
+	local.v remove
+}end
+
+// the crew aboard a hidden hull is hidden with it (local.on 0), and shown with it (1)
+cv_crewvis local.v local.on:{
+	for( local.s = 1; local.s <= 6; local.s++ ){
+		local.e = local.v queryPassengerSlotEntity local.s
+		if( local.e == NULL || local.e == NIL ){ continue }
+		if( local.on == 1 ){ local.e show } else { local.e hide }
+	}
+	local.d = local.v.driver
+	if( local.d != NULL && local.d != NIL ){
+		if( local.on == 1 ){ local.d show } else { local.d hide }
+	}
+}end
+
+// the escort: scaled like officer reinforcements (single count authority, never cloned), grenades
+cv_crew local.v local.n:{
+	for( local.s = 1; local.s <= local.n; local.s++ ){
+		local.g = local.v.passenger[local.s]
+		if( local.g == NULL || local.g == NIL ){ continue }
+		local.g.health = 100
+		local.g.accuracy = 40
+		local.g ammo_grenade 2
+		waitthread coop_mod/officer.scr::coop_reinf_scale local.g
+		local.g.flags["coop_t1l2cv"] = 1
+		local.g thread cv_crewpain
+	}
+	if( local.v.driver != NULL && local.v.driver != NIL ){
+		local.v.driver.flags["coop_waveActor"] = 1
+		local.v.driver.flags["coop_t1l2cv"] = 1
+	}
+}end
+
+cv_crewpain:{
+	self waittill damage
+	thread cv_halt "escort hit"
+}end
+
+cv_pain local.v:{
+	local.v waittill damage
+	thread cv_halt ( "vehicle " + local.v.cv_k + " hit" )
+}end
+
+cv_flagGunner local.v:{
+	local.w = 0
+	while( local.v != NULL && local.v.av_gunReady != 1 && local.w < 60 ){
+		wait 0.5
+		local.w++
+	}
+	if( local.v == NULL ){ end }
+	local.g = local.v.av_gunner
+	if( local.g != NULL && local.g != NIL ){
+		local.g.flags["coop_waveActor"] = 1
+		local.g.flags["coop_t1l2cv"] = 1
+	}
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// halt: the column stops together, the escort dismounts, the reinforcement truck sets off
+// ---------------------------------------------------------------------------------------------------------------------
+cv_halt local.why:{
+	if( level.cv_halted == 1 ){ end }
+	level.cv_halted = 1
+	waitthread cv_log ( "HALT: " + local.why + " t=" + level.time )
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		local.v = level.cv_veh[local.k]
+		if( local.v == NULL || local.v == NIL ){ continue }
+		if( level.cv_dead[local.k] == 1 || local.v.cv_driving != 1 ){ continue }
+		waitthread cv_stopone local.v
+	}
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		local.v = level.cv_veh[local.k]
+		if( local.v == NULL || local.v == NIL ){ continue }
+		if( level.cv_dead[local.k] == 1 || local.v.cv_kind == "ht" || local.v.cv_stopped != 1 ){ continue }
+		local.v thread cv_unload
+	}
+	thread cv_reinforce
+}end
+
+cv_unload:{
+	wait ( 0.6 + ( randomint 10 ) * 0.1 )
+	if( self == NULL || !isAlive self ){ end }
+	if( self.cv_unloading == 1 ){ end }
+	self.cv_unloading = 1
+	self thread global/vehicles_thinkers.scr::truck_unload 0
+}end
+
+// the column keeps an eye on the road: a player close and in sight stops it, as does a vehicle closing on the one ahead
+// (a stuck or stopped leader) or anyone standing on the road in front of a moving vehicle
+cv_watch:{
+	local.lastPos = NIL
+	local.stuck = 0
+	while( level.cv_halted != 1 ){
+		wait 0.5
+		for( local.k = 1; local.k <= 4; local.k++ ){
+			local.v = level.cv_veh[local.k]
+			if( local.v == NULL || local.v == NIL ){ continue }
+			if( level.cv_dead[local.k] == 1 || !isAlive local.v ){ continue }
+			local.d = waitthread cv_nearest local.v.origin
+			if( local.d < 1200 ){
+				if( ( waitthread cv_seen ( local.v.origin + ( 0 0 90 ) ) 1200 ) == 1 ){
+					thread cv_halt ( "spotted a player " + int( local.d ) + " u from vehicle " + local.k )
+					end
+				}
+			}
+			if( local.k > 1 && local.v.cv_stopped != 1 ){
+				local.a = level.cv_veh[( local.k - 1 )]
+				if( local.a != NULL && local.a != NIL ){
+					if( vector_length ( local.a.origin - local.v.origin ) < 260 ){
+						thread cv_halt ( "vehicle " + local.k + " closed up on vehicle " + ( local.k - 1 ) )
+						end
+					}
+				}
+			}
+			// anyone on the road just ahead (an officer wave man, a friendly): stop rather than run him over
+			if( local.v.cv_stopped != 1 && ( waitthread cv_blocked local.v ) == 1 ){
+				thread cv_halt ( "road blocked ahead of vehicle " + local.k )
+				end
+			}
+		}
+		// the lead stuck for 12 s: treat as halted
+		local.l = level.cv_veh[1]
+		if( local.l != NULL && local.l != NIL && isAlive local.l && local.l.cv_stopped != 1 ){
+			if( local.lastPos != NIL && vector_length ( local.l.origin - local.lastPos ) < 15 ){ local.stuck++ } else { local.stuck = 0 }
+			local.lastPos = local.l.origin
+			if( local.stuck >= 24 ){
+				thread cv_halt "lead stuck"
+				end
+			}
+		}
+	}
+}end
+
+// followers keep their distance: under 480 u to the vehicle ahead they ease off, to a crawl at 330 u
+// (the half-track is slower than the trucks on the climb; without this the column bunched up and halted itself)
+cv_throttle:{
+	while( level.cv_halted != 1 && level.cv_done != 1 ){
+		wait 0.2
+		for( local.k = 2; local.k <= 4; local.k++ ){
+			local.v = level.cv_veh[local.k]
+			if( local.v == NULL || local.v == NIL ){ continue }
+			if( local.v.cv_driving != 1 || local.v.cv_stopped == 1 || local.v.cv_arrived == 1 || !isAlive local.v ){ continue }
+			local.sp = level.cv_speed
+			local.a = level.cv_veh[( local.k - 1 )]
+			if( local.a != NULL && local.a != NIL && level.cv_dead[( local.k - 1 )] != 1 ){
+				local.g = vector_length ( local.a.origin - local.v.origin )
+				if( local.g < 480 ){
+					local.f = ( local.g - 330 ) / 150.0
+					if( local.f < 0.1 ){ local.f = 0.1 }
+					local.sp = level.cv_speed * local.f
+				}
+			}
+			if( local.v.cv_sp == NIL || ( local.v.cv_sp - local.sp ) > 8 || ( local.sp - local.v.cv_sp ) > 8 ){
+				local.v.cv_sp = local.sp
+				local.v modifydrive local.sp
+			}
+		}
+	}
+}end
+
+cv_blocked local.v:{
+	local.fw = angles_toforward ( 0 local.v.angles[1] 0 )
+	local.ahead = local.v.origin + ( local.fw * 260 )
+	local.arr = level.coop_actorArray["german"]
+	if( local.arr != NIL ){
+		for( local.i = 1; local.i <= local.arr.size; local.i++ ){
+			local.a = local.arr[local.i]
+			if( local.a == NULL || local.a == NIL ){ continue }
+			if( local.a.flags["coop_t1l2cv"] == 1 ){ continue }
+			if( vector_length ( local.a.origin - local.ahead ) < 170 ){ end 1 }
+		}
+	}
+	local.arr = level.coop_actorArray["american"]
+	if( local.arr != NIL ){
+		for( local.i = 1; local.i <= local.arr.size; local.i++ ){
+			local.a = local.arr[local.i]
+			if( local.a == NULL || local.a == NIL ){ continue }
+			if( vector_length ( local.a.origin - local.ahead ) < 170 ){ end 1 }
+		}
+	}
+}end 0
+
+// ---------------------------------------------------------------------------------------------------------------------
+// reinforcements: a second troop truck comes down the road behind the column and its men push the squad
+// ---------------------------------------------------------------------------------------------------------------------
+cv_reinforce:{
+	wait 4
+	// the column comes in first (one vehicle on the entry at a time)
+	local.w = 0
+	while( level.cv_spawned != 1 && local.w < 240 ){
+		wait 1
+		local.w++
+	}
+	// the column's tail must be well clear of the entry, or there is no road left to drive in on
+	local.p1 = level.cv_rp[1]
+	local.w = 0
+	while( local.w < 90 ){
+		local.tail = waitthread cv_tail
+		if( local.tail == NIL ){ break }
+		if( vector_length ( local.tail.origin - local.p1 ) > 700 ){ break }
+		wait 1
+		local.w++
+	}
+	local.tail = waitthread cv_tail
+	if( local.tail != NIL && vector_length ( local.tail.origin - local.p1 ) <= 700 ){
+		waitthread cv_log "reinforcements: the column's tail is too close to the entry, the truck does not come"
+		end
+	}
+	local.why = waitthread cv_wait_free 180
+	if( local.why == "" ){ local.why = waitthread cv_wait_entry 180 }
+	if( local.why != "" ){
+		waitthread cv_log ( "reinforcements skipped: " + local.why )
+		end
+	}
+	local.p2 = level.cv_rp[2]
+	local.ang0 = vector_toangles ( local.p2 - level.cv_rp[1] )
+	local.gp = local.p1
+	local.v = spawn DrivableVehicle model "models/vehicles/opeltruckgreen.tik" targetname "t1l2cv_reinf" origin ( local.gp + ( 0 0 18 ) ) angles ( 0 local.ang0[1] 0 )
+	if( local.v == NULL || local.v == NIL ){ end }
+	local.v hide
+	local.v notsolid
+	local.v rendereffects "-shadow"
+	local.v.cv_kind = "reinf"
+	local.v waitthread global/vehicles_thinkers.scr::truck_INIT
+	local.v hide
+	local.v notsolid
+	local.v.health = 700
+	local.n = exec coop_mod/officer.scr::coop_reinf_count 5 "coop_t1l2ConvoyReinfPer" 1 6
+	local.gt = exec coop_mod/officer.scr::coop_model_for "infantry"
+	local.v waitthread global/vehicles_thinkers.scr::truck_load local.n local.gt NIL NIL NIL
+	waitthread cv_crew local.v local.n
+	waitthread cv_crewvis local.v 0
+	wait 0.3
+	local.why = waitthread cv_entry_ok
+	if( local.why != "" ){
+		waitthread cv_log ( "reinforcements skipped at show: " + local.why )
+		for( local.s = 1; local.s <= 6; local.s++ ){
+			local.e = local.v queryPassengerSlotEntity local.s
+			if( local.e != NULL && local.e != NIL ){ local.e remove }
+		}
+		if( local.v.driver != NULL ){ local.v.driver remove }
+		local.v remove
+		end
+	}
+	local.v show
+	local.v solid
+	local.v takedamage
+	local.v removeondeath 0
+	waitthread cv_crewvis local.v 1
+	level.cv_reinf = local.v
+	thread cv_reinfdeath local.v
+	local.first = waitthread cv_chain 2
+	local.v drive local.first level.cv_speed 60 40 128
+	waitthread cv_log ( "REINFORCEMENTS: truck with " + local.n + " men sets off" )
+	// it stops 450 u behind the column, when a player is close, when it is hit, or at the roadblock
+	local.last = local.v.origin
+	local.stuck = 0
+	local.why = "roadblock"
+	while( local.v != NULL && isAlive local.v ){
+		wait 0.25
+		if( local.v.cv_hit == 1 ){ local.why = "hit"; break }
+		local.tail = waitthread cv_tail
+		if( local.tail != NIL && vector_length ( local.tail.origin - local.v.origin ) < 450 ){ local.why = "behind the column"; break }
+		local.d = waitthread cv_nearest local.v.origin
+		if( local.d < 800 ){ local.why = ( "player " + int( local.d ) + " u" ); break }
+		if( ( waitthread cv_blocked local.v ) == 1 ){ local.why = "road blocked"; break }
+		if( vector_length ( local.v.origin - local.last ) < 4 ){ local.stuck++ } else { local.stuck = 0 }
+		local.last = local.v.origin
+		if( local.stuck > 40 ){ local.why = "stopped"; break }
+	}
+	if( local.v == NULL || !isAlive local.v ){ end }
+	local.v stop
+	local.v fullstop
+	local.v disconnect_paths
+	local.v lock
+	waitthread cv_log ( "REINFORCEMENTS stop (" + local.why + ") at " + local.v.origin + ", men dismount" )
+	local.v thread global/vehicles_thinkers.scr::truck_unload 1
+}end
+
+// the rearmost living column vehicle (NIL when none)
+cv_tail:{
+	for( local.k = 4; local.k >= 1; local.k-- ){
+		local.v = level.cv_veh[local.k]
+		if( local.v != NULL && local.v != NIL && level.cv_dead[local.k] != 1 ){ end local.v }
+	}
+}end NIL
+
+cv_reinfdeath local.v:{
+	thread cv_reinfhit local.v
+	local.v waittill death
+	if( local.v == NULL ){ end }
+	waitthread cv_boom local.v 0
+}end
+
+cv_reinfhit local.v:{
+	local.v waittill damage
+	if( local.v != NULL ){ local.v.cv_hit = 1 }
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// destruction
+// ---------------------------------------------------------------------------------------------------------------------
+cv_death local.v:{
+	local.k = local.v.cv_k
+	local.v waittill death
+	if( level.cv_dead[local.k] == 1 ){ end }
+	level.cv_dead[local.k] = 1
+	if( local.v == NULL ){
+		waitthread cv_objective_step
+		end
+	}
+	waitthread cv_log ( "DESTROYED " + local.k + " " + local.v.cv_kind + " at " + local.v.origin )
+	thread cv_halt ( "vehicle " + local.k + " destroyed" )
+	waitthread cv_boom local.v 1
+	waitthread cv_objective_step
+}end
+
+// blast, wreck, fire; local.col = 1 for a column vehicle (its MG / crates / gun are handled too)
+cv_boom local.v local.col:{
+	local.org = local.v.origin
+	local.ang = local.v.angles
+	local.kind = local.v.cv_kind
+	local.mod = local.v.cv_model
+	if( local.mod == NIL ){ local.mod = "models/vehicles/opeltruckgreen.tik" }
+	local.v.av_leaving = 1
+	local.v stop
+	local.fw = angles_toforward ( 0 local.ang[1] 0 )
+	local.eng = local.org + ( local.fw * 90 ) + ( 0 0 40 )
+	local.v playsound explode_truck
+	exec global/earthquake.scr .25 1.2 0 0
+	local.fx = spawn script_model model "models/fx/fx_truck_explosion.tik"
+	if( local.fx != NULL ){
+		local.fx.origin = local.eng
+		local.fx notsolid
+		local.fx anim start
+		local.fx thread cv_remove_after 10
+	}
+	radiusdamage local.eng 200 300
+	thread coop_mod/fxwreck.scr::wreck local.org
+	// the crew still aboard dies with it
+	for( local.s = 1; local.s <= 6; local.s++ ){
+		local.e = local.v queryPassengerSlotEntity local.s
+		if( local.e != NULL && local.e != NIL && isAlive local.e ){
+			local.v DetachPassengerSlot local.s local.e.origin
+			local.e notsolid
+			local.e bedead
+		}
+	}
+	if( local.v.driver != NULL && local.v.driver != NIL && local.v.driver.driving == 1 ){ local.v.driver delete }
+	// halftrack MG + gunner (alarmveh's)
+	local.gr = local.v.av_gunner
+	if( local.gr != NULL && local.gr != NIL ){
+		if( isAlive local.gr ){ local.gr bedead }
+	}
+	local.g = local.v.av_gun
+	if( local.g != NULL && local.g != NIL ){
+		local.g stopfiring
+		local.g remove
+	}
+	// crates burn with the truck; the cook-off follows
+	if( local.v.cv_crateN != NIL ){
+		for( local.i = 1; local.i <= local.v.cv_crateN; local.i++ ){
+			local.c = local.v.cv_crate[local.i]
+			if( local.c != NULL ){ local.c remove }
+		}
+		thread cv_cookoff local.org local.ang
+	}
+	// wreck model on the hull's spot
+	local.wm = "models/vehicles/opeltruckgreen_d.tik"
+	if( local.kind == "ht" ){ local.wm = "models/vehicles/sdkfz_green_d.tik" }
+	if( local.mod == "models/vehicles/opeltruck.tik" ){ local.wm = "models/vehicles/opeltruck_d.tik" }
+	local.v hide
+	local.v notsolid
+	local.wr = spawn script_model model local.wm
+	if( level.cv_wreckN == NIL ){ level.cv_wreckN = 0 }
+	level.cv_wreckN++
+	level.cv_wreck[level.cv_wreckN] = local.wr
+	if( local.wr != NULL ){
+		local.wr.origin = local.org
+		local.wr.angles = local.ang
+		local.wr notsolid
+		local.wr thread cv_wrecksolid
+	}
+	waitthread cv_log ( "wreck " + local.wm + " at " + local.org )
+}end
+
+// a wreck goes solid once nobody stands where it is
+cv_wrecksolid:{
+	local.w = 0
+	while( self != NULL && local.w < 600 ){
+		wait 1
+		local.w++
+		if( ( waitthread cv_nearest self.origin ) > 260 ){
+			self solid
+			end
+		}
+	}
+}end
+
+// the ammunition goes up: secondary blasts in the bed over ~12 s (small damage, far from instant-death)
+cv_cookoff local.org local.ang:{
+	local.fw = angles_toforward ( 0 local.ang[1] 0 )
+	local.rt = angles_toleft ( 0 local.ang[1] 0 )
+	local.n = 5 + ( randomint 3 )
+	for( local.i = 1; local.i <= local.n; local.i++ ){
+		wait ( 0.9 + ( randomint 18 ) * 0.1 )
+		local.f = ( randomint 140 ) - 110
+		local.s = ( randomint 80 ) - 40
+		local.p = local.org + ( local.fw * local.f ) + ( local.rt * local.s ) + ( 0 0 50 )
+		local.fx = spawn script_model model "models/fx/fx_truck_explosion.tik"
+		if( local.fx != NULL ){
+			local.fx.origin = local.p
+			local.fx notsolid
+			local.fx scale ( 0.45 + ( randomint 25 ) * 0.01 )
+			local.fx anim start
+			local.fx thread cv_remove_after 8
+			local.fx playsound explode_truck
+		}
+		radiusdamage local.p 60 200
+		waitthread cv_dbg ( "cook-off " + local.i + " at " + local.p )
+	}
+}end
+
+cv_remove_after local.s:{
+	wait local.s
+	if( self != NULL ){ self remove }
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// cargo: crates in the ammunition truck's bed, the PaK 40 behind the tow truck
+// ---------------------------------------------------------------------------------------------------------------------
+cv_crates local.v:{
+	// (fwd, right, up) from the hull origin: two rows on the bed of the open Opel Blitz and a second layer on top,
+	// so the load shows over the sides
+	local.o[1] = ( -45 -24 66 )
+	local.o[2] = ( -45 24 66 )
+	local.o[3] = ( -95 -24 66 )
+	local.o[4] = ( -95 24 66 )
+	local.o[5] = ( -145 -24 66 )
+	local.o[6] = ( -145 24 66 )
+	local.o[7] = ( -70 0 100 )
+	local.o[8] = ( -120 0 100 )
+	local.m[1] = "models/static/nazi_crate.tik"
+	local.m[2] = "models/static/exp_crate1.tik"
+	local.m[3] = "models/static/exp_crate2.tik"
+	local.m[4] = "models/static/nazi_crate.tik"
+	local.m[5] = "models/static/exp_crate1.tik"
+	local.m[6] = "models/static/exp_crate3.tik"
+	local.m[7] = "models/static/nazi_crate.tik"
+	local.m[8] = "models/static/exp_crate2.tik"
+	local.v.cv_crateN = 8
+	for( local.i = 1; local.i <= 8; local.i++ ){
+		local.c = spawn script_model model local.m[local.i]
+		local.c notsolid
+		local.c hide
+		local.c.cv_o = local.o[local.i]
+		local.v.cv_crate[local.i] = local.c
+	}
+	thread cv_cargofollow local.v
+}end
+
+cv_towgun local.v:{
+	local.g = spawn script_model model "models/milkshape/pak40/pak40.tik"
+	local.g notsolid
+	local.g hide
+	local.v.cv_gun = local.g
+	local.fw = angles_toforward ( 0 local.v.angles[1] 0 )
+	local.g.origin = local.v.origin - ( local.fw * ( level.cv_hitch + level.cv_trail ) )
+	local.g.angles = ( 0 local.v.angles[1] 0 )
+	thread cv_cargofollow local.v
+}end
+
+// every frame: crates ride the bed, the gun trails the hitch (a trailer: it points from the hitch to where it was)
+cv_cargofollow local.v:{
+	while( local.v != NULL && isAlive local.v ){
+		local.a = local.v.angles
+		local.fw = angles_toforward local.a
+		local.rt = angles_toleft local.a
+		local.up = angles_toup local.a
+		if( local.v.cv_crateN != NIL ){
+			for( local.i = 1; local.i <= local.v.cv_crateN; local.i++ ){
+				local.c = local.v.cv_crate[local.i]
+				if( local.c == NULL ){ continue }
+				local.o = local.c.cv_o
+				local.c.origin = local.v.origin + ( local.fw * local.o[0] ) + ( local.rt * local.o[1] ) + ( local.up * local.o[2] )
+				local.c.angles = local.a
+			}
+		}
+		local.g = local.v.cv_gun
+		if( local.g != NULL && local.g != NIL ){
+			local.fw0 = angles_toforward ( 0 local.a[1] 0 )
+			local.hitch = local.v.origin - ( local.fw0 * level.cv_hitch )
+			local.d = local.g.origin - local.hitch
+			local.d[2] = 0
+			local.len = vector_length local.d
+			if( local.len < 1 ){ local.d = ( 0 0 0 ) - local.fw0; local.len = 1 }
+			local.d = local.d * ( 1.0 / local.len )
+			local.p = local.hitch + ( local.d * level.cv_trail )
+			local.gz = waitthread cv_ground local.p
+			local.p[2] = local.gz[2] + level.cv_gunz
+			local.g.origin = local.p
+			// the model's forward is its trail: trails to the hitch, muzzle trailing (2026-12-19 still had it the wrong way round)
+			local.ga = vector_toangles local.d
+			local.g.angles = ( 0 ( local.ga[1] + 180 ) 0 )
+		}
+		waitframe
+	}
+	// the truck is gone: the gun stays where it stands
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// a PIAT and shells at the ambush line (atsupply.scr: every vehicle objective gets a launcher with endless shells)
+// ---------------------------------------------------------------------------------------------------------------------
+cv_supply:{
+	if( level.cv_supplyPos == NIL ){ end }
+	if( level.coop_atSupplyN == NIL ){ level.coop_atSupplyN = 0 }
+	waitthread coop_mod/atsupply.scr::coop_atSupply_place level.cv_supplyPos level.cv_supplyYaw "piat" "t1l2cv" 3
+}end
