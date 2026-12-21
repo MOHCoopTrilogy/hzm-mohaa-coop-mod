@@ -29,8 +29,16 @@ selftest:{
 	if( local.p1 == NIL ){ println( "^~^~^ RSQT abort: no player 1" ); end }
 	println( "^~^~^ RSQT players=" + $player.size + " p1=" + local.p1.entnum + " squadCmd=[" + getcvar( "coop_squadCmd" ) + "]" )
 
-	// ---- five recruits for player 1 (the fifth: squad full, a loose ally) ----
-	for( local.r = 1; local.r <= 5; local.r++ ){
+	// coop_rsqTestMg 1: a mounted-gun crewman under real surrender conditions instead (mgTest below)
+	if( getcvar( "coop_rsqTestMg" ) == "1" ){
+		waitthread mgTest local.p1
+		println( "^~^~^ RSQT done" )
+		end
+	}
+	// ---- five recruits for player 1 (the fifth: squad full, a loose ally); coop_rsqTestN sets how many ----
+	local.nr = int( getcvar( "coop_rsqTestN" ) )
+	if( local.nr < 1 ){ local.nr = 5 }
+	for( local.r = 1; local.r <= local.nr; local.r++ ){
 		waitthread recruitNear local.p1 local.r
 		wait 1
 	}
@@ -233,4 +241,128 @@ dump local.tag:{
 		if( local.e.coop_psqSid != NIL ){ continue }
 		println( "^~^~^ RSQT  loose recruit ent " + local.e.entnum + " team " + local.e.team )
 	}
+}end
+
+// coop_rsqTestMg 1 - a mounted-gun crewman under REAL surrender conditions. Run it with the server cvars
+// coop_aiSurrenderChance 100, coop_aiSurrenderHpPct 100, coop_aiSurrenderCooldown 0, coop_aiSurrenderMax 20,
+// coop_aiSurrenderPlayerRange 99999, coop_aiSurrenderOfficerRange 0. Every manned gunner and one rifleman beside
+// gunner 1 (the control) stay alive; every other German is killed, swept again every 5 s so a reinforcement cannot
+// spoil "he is alone". officer.scr's own surrender monitor then decides. A man who surrenders is recruited through
+// surrender.scr::convert, the call the USE hold makes. Each gunner is reported every 5 s: surrendered, recruited,
+// think state, his turret.
+mgTest local.p1:{
+	level.coop_prbActor = 1
+	local.maxent = int( getcvar "maxentities" )
+	if( local.maxent <= 0 ){ local.maxent = 1024 }
+	local.ng = 0
+	for( local.ei = 0; local.ei < local.maxent; local.ei++ ){
+		local.e = getentbyentnum local.ei
+		if( local.e == NULL ){ continue }
+		if( local.e.classname != "Actor" ){ continue }
+		if( !( isAlive local.e ) || local.e.team != "german" ){ continue }
+		if( waitthread coop_mod/officer.scr::coop_isMannedGunner local.e ){
+			local.ng++
+			local.g[local.ng] = local.e
+			local.tur[local.ng] = local.e.turret
+		}
+	}
+	println( "^~^~^ RSQT mg gunners=" + local.ng )
+	if( local.ng == 0 ){ println( "^~^~^ RSQT mg abort: no manned gunner on this map" ); end }
+	for( local.i = 1; local.i <= local.ng; local.i++ ){
+		waitthread mgReport local.g[local.i] local.tur[local.i] local.p1 "start"
+	}
+	// the control: the standing rifleman nearest gunner 1
+	local.c = NIL
+	local.bd = 999999
+	for( local.ei = 0; local.ei < local.maxent; local.ei++ ){
+		local.e = getentbyentnum local.ei
+		if( local.e == NULL ){ continue }
+		if( local.e.classname != "Actor" ){ continue }
+		if( !( isAlive local.e ) || local.e.team != "german" ){ continue }
+		if( waitthread mgIsGunner local.e local.g local.ng ){ continue }
+		if( local.e.coop_aiDisabled == 1 || local.e.targetname == "driver" ){ continue }
+		if( local.e.thinkstate == "noclip" || local.e.thinkstate == "turret" ){ continue }
+		if( level.coop_officer != NIL && level.coop_officer != NULL ){ if( local.e == level.coop_officer ){ continue } }
+		local.d = vector_length( local.e.origin - local.g[1].origin )
+		if( local.d < local.bd ){ local.bd = local.d; local.c = local.e }
+	}
+	if( local.c == NIL ){ println( "^~^~^ RSQT mg control: none" ) } else {
+		println( "^~^~^ RSQT mg control ent " + local.c.entnum + " " + int( local.bd ) + "u from gunner 1" )
+	}
+	local.recC = 0
+	local.t0 = level.time
+	while( level.time - local.t0 < 75 ){
+		local.k = 0
+		for( local.ei = 0; local.ei < local.maxent; local.ei++ ){
+			local.e = getentbyentnum local.ei
+			if( local.e == NULL ){ continue }
+			if( local.e.classname != "Actor" ){ continue }
+			if( !( isAlive local.e ) || local.e.team != "german" ){ continue }
+			if( local.e.coop_converted == 1 || local.e.flags["coop_surrendered"] == 1 ){ continue }
+			if( local.c != NIL ){ if( local.e == local.c ){ continue } }
+			if( waitthread mgIsGunner local.e local.g local.ng ){ continue }
+			local.e takedamage
+			local.e damage $world 30000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+			local.k++
+		}
+		if( local.k > 0 ){ println( "^~^~^ RSQT mg swept " + local.k ) }
+		if( local.c != NIL && local.c != NULL && local.recC == 0 ){
+			if( isAlive local.c && local.c.flags["coop_surrendered"] == 1 ){
+				wait 1.5
+				println( "^~^~^ RSQT mg control surrendered, recruiting ent " + local.c.entnum )
+				waitthread coop_mod/surrender.scr::convert local.c local.p1
+				local.recC = 1
+			}
+		}
+		for( local.i = 1; local.i <= local.ng; local.i++ ){
+			local.a = local.g[local.i]
+			if( local.a == NULL || local.a.coop_mgRec == 1 ){ continue }
+			if( isAlive local.a && local.a.flags["coop_surrendered"] == 1 ){
+				wait 1.5
+				println( "^~^~^ RSQT mg GUNNER surrendered, recruiting ent " + local.a.entnum )
+				local.a.coop_mgRec = 1
+				waitthread coop_mod/surrender.scr::convert local.a local.p1
+			}
+		}
+		wait 5
+		for( local.i = 1; local.i <= local.ng; local.i++ ){
+			waitthread mgReport local.g[local.i] local.tur[local.i] local.p1 ( "t" + int( level.time - local.t0 ) )
+		}
+	}
+	if( local.c != NIL && local.c != NULL ){ println( "^~^~^ RSQT mg control end alive " + ( isAlive local.c ) + " surr " + ( waitthread nstr local.c.flags["coop_surrendered"] ) + " recruit " + ( waitthread nstr local.c.coop_converted ) + " sid " + ( waitthread nstr local.c.coop_psqSid ) ) }
+	waitthread dump "mg"
+	// the gun after its gunner: killed now, is the turret entity still there and free
+	for( local.i = 1; local.i <= local.ng; local.i++ ){
+		local.a = local.g[local.i]
+		if( local.a != NULL && isAlive local.a && local.a.coop_converted != 1 ){
+			local.a takedamage
+			local.a damage $world 30000 $world ( 0 0 0 ) ( 0 0 0 ) ( 0 0 0 ) 0 9 0 0
+		}
+	}
+	wait 2
+	for( local.i = 1; local.i <= local.ng; local.i++ ){
+		local.t = local.tur[local.i]
+		if( local.t == NULL || local.t == NIL ){ println( "^~^~^ RSQT mg gun " + local.i + " GONE" ); continue }
+		println( "^~^~^ RSQT mg gun " + local.i + " ent " + local.t.entnum + " class " + local.t.classname + " intact after its gunner" )
+	}
+}end
+
+mgIsGunner local.e local.g local.ng:{
+	for( local.j = 1; local.j <= local.ng; local.j++ ){
+		if( local.g[local.j] != NULL ){ if( local.g[local.j] == local.e ){ end (1) } }
+	}
+}end (0)
+
+mgReport local.a local.t local.p local.tag:{
+	if( local.a == NULL ){ println( "^~^~^ RSQT mg " + local.tag + " gunner removed" ); end }
+	if( !( isAlive local.a ) ){ println( "^~^~^ RSQT mg " + local.tag + " gunner ent " + local.a.entnum + " dead" ); end }
+	local.ct = "-"
+	local.cur = local.a.turret
+	if( local.cur != NIL && local.cur != NULL ){ local.ct = local.cur.entnum }
+	local.st = "-"
+	if( local.t != NIL && local.t != NULL ){ local.st = local.t.entnum }
+	local.dO = int( vector_length( local.a.origin - local.p.origin ) )
+	local.dG = 0 - 1
+	if( local.t != NIL && local.t != NULL ){ local.dG = int( vector_length( local.a.origin - local.t.origin ) ) }
+	println( "^~^~^ RSQT mg " + local.tag + " gunner ent " + local.a.entnum + " team " + local.a.team + " surr " + ( waitthread nstr local.a.flags["coop_surrendered"] ) + " recruit " + ( waitthread nstr local.a.coop_converted ) + " sid " + ( waitthread nstr local.a.coop_psqSid ) + " think " + ( waitthread nstr local.a.thinkstate ) + " idle " + ( waitthread nstr local.a.type_idle ) + " attack " + ( waitthread nstr local.a.type_attack ) + " turret " + local.ct + " (start " + local.st + ") dGun " + local.dG + " dPlayer " + local.dO + " hp " + ( waitthread nstr local.a.flags["coop_actorActualHealth"] ) + "/" + ( waitthread nstr local.a.flags["coop_woundedMaxHp"] ) )
 }end
