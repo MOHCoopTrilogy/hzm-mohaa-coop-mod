@@ -180,6 +180,11 @@ man local.g local.t local.yaw:{
 		self coop_mghandgun local.g
 		println( "^~^~^ FLMGHAND " + self.entnum + " gun " + local.g.targetname + " to his hand (mode " + ( getcvar "sv_hzmMgHand" ) + ") t " + level.time )
 	}
+	//[fl110 2026-12-22 bug-13801] the gun's mount as first manned, for the leave's RESETMMG (snapback)
+	if( local.g != NULL && local.g.flmg_ro == NIL ){
+		local.g.flmg_ro = local.g.origin
+		local.g.flmg_ra = local.g.angles
+	}
 	// b1 973 / 974: the mount (m29.f38 4)
 	local.id = 853
 	if( local.t == 2 ){ local.id = 2971 }
@@ -187,6 +192,7 @@ man local.g local.t local.yaw:{
 	if( local.a != NIL ){
 		self exec global/disable_ai.scr
 		self.angles = ( 0 local.yaw 0 )
+		if( self.flmg_pt != NIL && getcvar "coop_flMgAttach" != "0" ){ waitthread attach self.flmg_pt }		//[bug-13801]
 		//[fl110 2026-12-22 bug-13777] the mount runs straight into the gun clips, as the disc's b1 974 -> 975: noidle holds
 		//the mount's last frame until the machinegunner think takes over. Without it the anim think dropped to the idle
 		//think for the frames between the clip's end and type_idle machinegunner, and the gun, already riding his hand
@@ -197,6 +203,11 @@ man local.g local.t local.yaw:{
 		println( "^~^~^ FLMG " + self.entnum + " mount " + local.id + " type " + local.t + " t " + level.time )
 		wait ( waitthread len local.id 1 )
 		if( self == NULL || !( isalive self ) ){ end "dead" }
+		if( self.flmg_pin == 1 ){
+			self.flmg_pin = 0
+			local.v = self.origin - self.flmg_ptn
+			println( "^~^~^ FLMG " + self.entnum + " attach held: " + ( vector_length ( local.v[0] local.v[1] 0 ) ) + "u off the point, dz " + local.v[2] + " at the mount's end t " + level.time )
+		}
 		self exec global/enable_ai.scr
 	}
 	if( local.g == NULL ){ self.noidle = 0; self.flmg = 0; end "gone" }
@@ -349,8 +360,69 @@ man local.g local.t local.yaw:{
 		if( local.g != NULL ){ local.g coop_mghandreset }
 		println( "^~^~^ FLMGHAND " + self.entnum + " off his hand (" + local.r + ") t " + level.time )
 	}
-	if( self != NULL ){ self.flmg = 0 }
+	if( self != NULL ){ self.flmg = 0; self.flmg_pt = NIL; self.flmg_pin = 0 }
 }end local.r
+
+//=========================================================================
+// [fl110 2026-12-22 bug-13801] attach local.p: the disc's ATTACHTOWAYPOINT(bi_6f(), m22) - SoldierA_Roamer L09e4(1), run by
+// b0 on the event 246 / 1 that b1 973 / 974 post at the mount state's entry, before PLAYANIMATION(853 / 2971). The
+// gunner stands on the MMGPoint, not where his run stopped (the runner rule takes him within 120u; d13l gun 2: 36u off
+// point 559, the held gun 55u to the side). He goes onto the point at his own floor (a world trace there within 24u of
+// his z, his hull clear) and is held on it through the mount clip; from the clip's 0xc808 game.dll keeps the place he
+// had (actor_machinegunner: CoopHandSeat). The callers give the point (self.flmg_pt). coop_flMgAttach 0 = before
+//=========================================================================
+attach local.p:{
+	self.flmg_pin = 0
+	local.f = trace ( ( local.p[0] ) ( local.p[1] ) ( self.origin[2] + 40 ) ) ( ( local.p[0] ) ( local.p[1] ) ( self.origin[2] - 60 ) ) 0
+	local.dz = local.f[2] - self.origin[2]
+	if( local.dz > 24 || local.dz < ( 0 - 24 ) ){
+		println( "^~^~^ FLMG " + self.entnum + " attach: no floor at the point within 24u of his (" + local.dz + "): he mounts where he stands" )
+		end
+	}
+	local.n = ( ( local.p[0] ) ( local.p[1] ) ( local.f[2] + 0.25 ) )
+	local.c = trace ( local.n + ( 0 0 1 ) ) ( local.n + ( 0 0 2 ) ) 0 ( -15 -15 0 ) ( 15 15 72 )
+	if( ( vector_length ( local.c - ( local.n + ( 0 0 2 ) ) ) ) > 0.5 ){
+		println( "^~^~^ FLMG " + self.entnum + " attach: his hull is blocked on the point " + local.n + ": he mounts where he stands" )
+		end
+	}
+	local.v = local.n - self.origin
+	println( "^~^~^ FLMG " + self.entnum + " attach to the point " + local.n + " from " + self.origin + " (" + ( vector_length ( local.v[0] local.v[1] 0 ) ) + "u, dz " + local.v[2] + ") t " + level.time )
+	self.origin = local.n
+	self.flmg_ptn = local.n
+	self.flmg_pin = 1
+	self thread pin local.n
+}end
+
+// held on the point while the mount clip plays (the clip's own root motion does not walk him off it)
+pin local.n:{
+	while( self != NULL && ( isalive self ) && self.flmg_pin == 1 ){
+		local.v = self.origin - local.n
+		if( ( vector_length ( local.v[0] local.v[1] 0 ) ) > 1 ){ self.origin = ( ( local.n[0] ) ( local.n[1] ) ( self.origin[2] ) ) }
+		waitframe
+	}
+}end
+
+//=========================================================================
+// [fl110 2026-12-22 bug-13801] snapback local.g: the disc's L09e4(0) at the leave's start (b1 987 posts b0 246 / 0 in the
+// same entry block as PLAYANIMATION(865)): DETACHFROMWAYPOINT, bi_fe (off his hand) and RESETMMG (the gun on its
+// mount) in one call with no wait between - the gun is back on its mount as he starts the leave clip. Ours let go at
+// 865's 0xc809 and game.dll eased the gun from his hands to the mount over 0.5 s (m_fCoopHandSettle, our own: d13l gun
+// 2 crossed ~125u of open air, t 174.27 - 174.77). A release with no grip set starts no ease, and a gun already on its
+// mount makes RESETMMG a snap. coop_flMgSnap 0 = before. A dead gunner's carried gun (handdrop) still eases
+//=========================================================================
+snapback local.g:{
+	if( local.g == NULL || local.g.flmg_ro == NIL ){
+		self coop_mghandgun
+		if( local.g != NULL ){ local.g coop_mghandreset }
+		end
+	}
+	local.g coop_mghandgrip
+	self coop_mghandgun
+	local.g.origin = local.g.flmg_ro
+	local.g.angles = local.g.flmg_ra
+	local.g coop_mghandreset
+	println( "^~^~^ FLMGHAND " + self.entnum + " off his hand at the leave's start, the gun on its mount (RESETMMG) t " + level.time )
+}end
 
 // the ordinary soldier's think types again (the leave)
 leavetypes:{
@@ -375,6 +447,7 @@ leave:{
 		wait 0.1
 		if( self == NULL || !( isalive self ) ){ end }
 	}
+	if( self.flmg_hand == 1 && getcvar "coop_flMgSnap" != "0" ){ waitthread snapback self.flmg_hg }		//[bug-13801]
 	local.a = waitthread clip 865
 	if( local.a != NIL ){
 		self exec global/disable_ai.scr
