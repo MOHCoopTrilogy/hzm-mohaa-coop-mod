@@ -72,6 +72,11 @@ REGIONS = [
     (-2480, -6600, -2240, -5300, 260, .3),
 ]
 BUSHES = [(-2160, -6700, -2010, -5250, 130), (-1455, -6900, -1290, -5250, 130), (1300, -5700, 3000, -5290, 260), (2050, -5300, 2700, -2500, 420)]
+# undergrowth and three trees before the end of the retail treeline cards beside the road (-2544 -6272): from the wall across the road
+# their edge was a straight upright line against the sky (x, y, kind, scale, yaw)
+VERGE = [(-2420, -6190, "bush", 2.1, 40), (-2330, -6240, "bush", 1.7, 130), (-2455, -6330, "bush", 2.2, 220), (-2370, -6420, "bush", 1.9, 300),
+         (-2250, -6330, "bush", 1.4, 15), (-2300, -6130, "bush", 1.5, 85), (-2395, -6270, "commontree", 1.2, 60), (-2280, -6470, "oak", 1.0, 200),
+         (-2470, -6480, "commontree", 1.35, 310)]
 # standing treeline panels: polylines, 600 u a panel
 CARDS = [
     [(1170, -6120), (1480, -6380), (1800, -6420)],
@@ -219,6 +224,7 @@ def main(out_pak, preview=None):
             if z is not None:
                 bs.append((x, y, z + 4, "bush", rnd.uniform(*TREES["bush"][1]), rnd.uniform(0, 360), sp))
         pts += bs
+    pts += [(x, y, zf(x, y) - 6.0, k, sc, yaw, 0) for x, y, k, sc, yaw in VERGE]
     defs, col, n = bytearray(), bytearray(), 0
     for i, (name, e, c) in enumerate(st):
         if i in OUT_STATICS:
