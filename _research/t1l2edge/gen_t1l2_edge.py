@@ -14,6 +14,12 @@ WHAT. A mod copy of maps/t1l2_sml.bsp (the file server and clients load), three 
   * lump 12: their clip brushes (893-936) get the map's non-solid nodraw shader. The invisible wall there (brush 4007,
     common/clip = player + monster clip: no vehicle, bullet or rocket) stays.
 Static models are render-only: nothing here can be walked into, blocks a shot or an enemy's path.
+  * collision models for the convoy (bug-13821), added at the end of lumps 1, 11, 12, 13 and 14: the stock recipe for a solid
+    vehicle is a brush model given to it as its collisionent (retail e1l3 truck_hull, t2l1 halftrack_mask; t1l2 has none), so
+    those two are copied brush by brush, and the PaK 40 gets one built on its mesh. No surfaces: they are never drawn. The three
+    script_objects that carry them (cv_col_truck, cv_col_ht, cv_col_gun) stand under the ground.
+    The truck's side boards and cab stop players and men but not a bullet (common/clip): rounds go through planks and thin
+    sheet, and the crew behind them stays hittable, as before. Chassis, bed, engine, wheels and the halftrack stop bullets.
 
   python gen_t1l2_edge.py <out.pk3> [preview.png]      (TREES_BASE = game root, read only)
 """
@@ -40,6 +46,16 @@ TREES = {"commontree": ("static/tree_commontree.tik", (1.15, 1.7)), "oak": ("sta
 OUT_STATICS = range(150, 158)
 OUT_BRUSHES = range(893, 937)
 NONSOLID = 32                    # textures/common/nodraw, contents 0x28000000
+# collision models: targetname -> (map, targetname there, indexes of its brushes that let a bullet through)
+METAL, CLIP = 6, 30              # t1l2_sml shaders: common/metalclip 0x28000001, common/clip 0x30000 (players and monsters)
+COL_STOCK = {"cv_col_truck": ("maps/e1l3.bsp", "truck_hull", (0, 1, 6, 7, 15)), "cv_col_ht": ("maps/t2l1.bsp", "halftrack_mask", ())}
+# models/milkshape/pak40 at scale 2.5 (measured on the mesh; +x = the trails): convex prisms, xy outline + z range
+COL_GUN = [
+    ([(-58, -66), (4, -66), (4, 67), (-58, 67)], -40, 45),                       # wheels and shield
+    ([(-173, -10), (65, -10), (65, 13), (-173, 13)], 12, 36),                    # barrel, breech
+    ([(4, 20), (152, 94), (138, 114), (4, 46)], -40, -8),    # trails, spread
+    ([(4, -44), (138, -106), (152, -88), (4, -20)], -40, -8),
+]
 
 # (x0, y0, x1, y1, spacing, share of oaks)
 REGIONS = [
@@ -95,6 +111,54 @@ def panel_files():
     return out
 
 
+def collision(b, L):
+    """lumps 1, 11, 12, 13, 14 with the convoy's collision models appended"""
+    g = {i: bytearray(b[L[i][0]:L[i][0] + L[i][1]]) for i in (1, 11, 12, 13)}
+    sh = b[L[0][0]:L[0][0] + L[0][1]]
+    assert sh[METAL * 140:].startswith(b"textures/common/metalclip\0") and sh[CLIP * 140:].startswith(b"textures/common/clip\0")
+    ents = b[L[14][0]:L[14][0] + L[14][1]].rstrip(b"\0")
+
+    def add(name, brushes, lo, hi, at):
+        nonlocal ents
+        first = len(g[12]) // 12
+        for shader, sides in brushes:
+            g[12] += struct.pack("<3i", len(g[11]) // 12, len(sides), shader)
+            for pl in sides:
+                g[11] += struct.pack("<3i", len(g[1]) // 16, shader, 0)
+                g[1] += struct.pack("<4f", *pl)
+        n = len(g[13]) // 40
+        g[13] += struct.pack("<6f4i", *lo, *hi, 0, 0, first, len(brushes))
+        ents += ('{\n"classname" "script_object"\n"targetname" "%s"\n"model" "*%d"\n"origin" "%d %d %d"\n}\n' % (name, n, *at)).encode()
+
+    for k, (name, (mp, tn, soft)) in enumerate(COL_STOCK.items()):
+        s = T.pak_read(mp)
+        SL = T.lumps_of(s)
+        m = [e for e in s[SL[14][0]:SL[14][0] + SL[14][1]].decode("latin1").split("}") if '"targetname" "%s"' % tn in e][0]
+        n = int(m.split('"model" "*')[1].split('"')[0])
+        *box, _, _, fb, nb = struct.unpack_from("<6f4i", s, SL[13][0] + n * 40)
+        out = []
+        for i in range(nb):
+            fs, ns, _ = struct.unpack_from("<3i", s, SL[12][0] + (fb + i) * 12)
+            out.append((CLIP if i in soft else METAL,
+                        [struct.unpack_from("<4f", s, SL[1][0] + struct.unpack_from("<i", s, SL[11][0] + (fs + j) * 12)[0] * 16) for j in range(ns)]))
+        add(name, out, box[:3], box[3:], (0, -2000 - 600 * k, -900))
+    out = []
+    for poly, z0, z1 in COL_GUN:
+        xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+        sides = [(-1, 0, 0, -min(xs)), (1, 0, 0, max(xs)), (0, -1, 0, -min(ys)), (0, 1, 0, max(ys)), (0, 0, -1, -z0), (0, 0, 1, z1)]
+        for p, q in zip(poly, poly[1:] + poly[:1]):        # counter-clockwise: the outside is on the right
+            nx, ny = q[1] - p[1], p[0] - q[0]
+            r = math.hypot(nx, ny)
+            nx, ny = nx / r, ny / r
+            d = nx * p[0] + ny * p[1]
+            assert all(nx * x + ny * y < d + .01 for x, y in poly), poly
+            if abs(nx) < .999 and abs(ny) < .999:
+                sides.append((nx, ny, 0, d))
+        out.append((METAL, sides))
+    add("cv_col_gun", out, (-173, -106, -40), (152, 114, 45), (0, -3200, -900))
+    return {**{i: bytes(v) for i, v in g.items()}, 14: ents + b"\0"}
+
+
 def main(out_pak, preview=None):
     b = T.pak_read("maps/t1l2_sml.bsp")
     L, zf, st = T.lumps_of(b), G.terrain_height(b), G.statics(b)
@@ -109,6 +173,9 @@ def main(out_pak, preview=None):
         box = [pl[struct.unpack_from("<i", b, L[11][0] + (fs + k) * 12)[0]][3] for k in range(6)]
         assert -box[0] > -2180 and box[1] < -1300 and -box[2] > -5160 and box[3] < -5025, (i, box)
         struct.pack_into("<i", br, i * 12 + 8, NONSOLID)
+    col_lumps = collision(b, L)
+    br += col_lumps[12][len(br):]
+    col_lumps[12] = bytes(br)
     roads = G.roads(b)
     orig = [(e[1], e[2]) for n, e, c in st if "tree" in n]
     road_line = [(-1740, -5000), (-1740, -6350), (-1860, -6780), (-2150, -7060), (-3500, -7128)]
@@ -184,7 +251,7 @@ def main(out_pak, preview=None):
     for x, y, z, yaw, h, sc, g in panels:
         defs += struct.pack("<128s3f3ffii", ("static/coop_t1l2/card_%s.tik" % "ab"[h]).encode(), x, y, z, 0., yaw, 0., 1.0, len(col), 12)
         col += bytes([int(g), int(g), int(g * 1.2)]) * 12
-    nb = T.write_bsp(b, {12: bytes(br), 24: bytes(col), 25: bytes(defs)})
+    nb = T.write_bsp(b, {**col_lumps, 24: bytes(col), 25: bytes(defs)})
     files = panel_files()
     files["maps/t1l2_sml.bsp"] = nb
     with zipfile.ZipFile(out_pak + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
