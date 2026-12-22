@@ -177,11 +177,21 @@ convert local.actor local.player:{
 	if( level.coop_convertedAlive == NIL ){ level.coop_convertedAlive = 0 }
 	level.coop_convertedAlive = level.coop_convertedAlive + 1
 	thread convertedWatch local.actor
-	thread convertedKick local.actor
 	println( "^~^~^ CONVERT_DONE ent=" + local.actor.entnum + " team=" + local.actor.team + " weapon=" + local.actor.weapon )
+	//[user 2026-12-20 "when i recruit any enemies i should be able to command them just like paratroopers"] he joins
+	//his recruiter's squad (squadJoin below); a recruit with no place in it stays the loose ally convertedKick runs
+	local.actor.coop_recruitBy = local.player
+	local.joined = waitthread squadJoin local.actor local.player
+	thread convertedKick local.actor
 
 	thread coop_mod/aibehav.scr::behav_bump "convert"
-	if( local.player != NULL ){ waitthread coop_mod/feed.scr::feed_player local.player 2 "recruit" "Recruited - he fights for you now" }
+	if( local.player != NULL ){
+		if( local.joined == 1 ){
+			waitthread coop_mod/feed.scr::feed_player local.player 2 "recruit" "Recruited - he joins your squad"
+		} else {
+			waitthread coop_mod/feed.scr::feed_player local.player 2 "recruit" "Recruited - he fights for you now"
+		}
+	}
 	//a german line on the way up reads as him talking himself into it
 	thread coop_mod/aivoice.scr::aivoice_request local.actor "banter" 8
 }end
@@ -216,6 +226,17 @@ convertedKick local.actor:{
 	while( local.actor != NULL && isAlive local.actor ){
 		wait 1
 		if( local.actor == NULL || !isAlive local.actor ){ end }
+		//[recruit squad 2026-12-20] ONE BRAIN: once he is in a recruit squad, parasquad.scr::brain and squadcmd.scr own
+		//his moves - this loop's idle kick and walk-to-the-nearest-player stop for good. A recruit who found the squad
+		//full keeps this loop and takes the first place that frees up (a squadmate dies). Only the empty-hand re-arm
+		//stays (squadArm), it moves nobody
+		if( local.actor.coop_psqSid == NIL ){
+			if( ( waitthread squadJoin local.actor NIL ) == 1 ){ local.lastOrg = local.actor.origin }
+		}
+		if( local.actor.coop_psqSid != NIL ){
+			thread squadArm local.actor
+			end
+		}
 		local.moved = vector_length( local.actor.origin - local.lastOrg )
 		local.lastOrg = local.actor.origin
 		local.hasEnemy = 0
@@ -275,6 +296,88 @@ convertedKick local.actor:{
 				println( "^~^~^ CONVERT_KICK ent=" + local.actor.entnum + " why=" + local.why )
 				local.idle = 0
 			}
+		}
+	}
+}end
+
+//=========================================================================
+// squadJoin <actor> <player> - [user 2026-12-20 "when i recruit any enemies i should be able to command them just like
+// paratroopers"] A RECRUIT SQUAD PER PLAYER: a coop_mod/parasquad.scr squad whose caller is the recruiter (the brain's
+// anchor while his owner is down), members 1-4 only, so squadcmd.scr commands it exactly like a paratrooper stick
+// (follow, TAP hold, HOLD-marker send, recall, the compass stars, the HUD count). A stick's members are never touched:
+// their slots are roles (3 = the .30 cal man, 5 = the medic), a recruit squad is its own. A recruit takes the first
+// free or dead slot; with all four alive he stays a loose ally (convertedKick, which retries every second and takes
+// the first place that frees up). Owner (squadcmd.scr::assign): the player who recruited him (coop_sqWant) while that
+// player is in the game, else the deal / the player with the fewest. local.player NIL = his recruiter, else the
+// nearest player. 1 = he is in a squad. coop_squadCmd 0 = no squad: the old loose ally.
+//=========================================================================
+squadJoin local.actor local.player:{
+	if( local.actor == NULL || local.actor == NIL ){ end 0 }
+	if( !( isAlive local.actor ) ){ end 0 }
+	if( local.actor.coop_psqSid != NIL ){ end 1 }
+	if( getcvar( "coop_squadCmd" ) == "0" ){ end 0 }
+	if( local.player == NIL || local.player == NULL ){ local.player = local.actor.coop_recruitBy }
+	local.ok = 1
+	if( local.player == NIL || local.player == NULL ){ local.ok = 0 }
+	else if( local.player.dmteam == "spectator" ){ local.ok = 0 }
+	local.want = NIL
+	if( local.ok == 1 ){ local.want = local.player }
+	if( local.ok == 0 ){
+		local.player = waitthread coop_mod/replace.scr::player_closestTo local.actor
+		if( local.player == NIL || local.player == NULL ){ end 0 }
+	}
+	// his player's recruit squad, or a new one (none yet, its brain has ended, or the slot's player is someone else now)
+	local.sid = level.coop_rsqSid[local.player.entnum]
+	local.new = 1
+	if( local.sid != NIL ){
+		if( level.coop_psqCaller[local.sid] == local.player && level.coop_psqEnd[local.sid] != 1 ){ local.new = 0 }
+	}
+	local.k = 0
+	if( local.new == 0 ){
+		for( local.i = 1; local.i <= 4; local.i++ ){
+			local.m = level.coop_psqM[local.sid][local.i]
+			if( local.m == NIL || local.m == NULL ){ local.k = local.i; break }
+			if( !( isAlive local.m ) ){ local.k = local.i; break }
+		}
+		if( local.k == 0 ){
+			if( local.actor.coop_rsqFullLog != 1 ){
+				local.actor.coop_rsqFullLog = 1
+				println( "^~^~^ RECRUIT_SQUAD full ent=" + local.actor.entnum + " sid=" + local.sid + " p=" + local.player.entnum + " (a loose ally until a place frees up)" )
+			}
+			end 0
+		}
+	} else {
+		local.sid = waitthread coop_mod/parasquad.scr::newSquad local.player
+		level.coop_psqRecruit[local.sid] = 1
+		level.coop_rsqSid[local.player.entnum] = local.sid
+		local.k = 1
+	}
+	// the stick member setup (leash post, cover think, scripted grenades only); NIL sid = no .30 cal for slot 3
+	local.actor waitthread coop_mod/parasquad.scr::member local.k NIL
+	if( local.actor == NULL ){ end 0 }
+	if( !( isAlive local.actor ) ){ end 0 }
+	local.actor.coop_psqSid = local.sid
+	local.actor.coop_sqWant = local.want
+	level.coop_psqM[local.sid][local.k] = local.actor
+	if( local.new == 1 ){ thread coop_mod/parasquad.scr::brain local.sid }
+	local.w = "none"
+	if( local.want != NIL ){ local.w = local.want.entnum }
+	println( "^~^~^ RECRUIT_SQUAD join ent=" + local.actor.entnum + " sid=" + local.sid + " slot=" + local.k + " p=" + local.player.entnum + " owner=" + local.w + " new=" + local.new )
+}end 1
+
+//=========================================================================
+// squadArm <actor> - a squad recruit's empty hand (the one part of convertedKick that stays: it moves nobody)
+//=========================================================================
+squadArm local.actor:{
+	while( local.actor != NULL && isAlive local.actor ){
+		wait 2
+		if( local.actor == NULL ){ end }
+		if( !( isAlive local.actor ) ){ end }
+		if( local.actor.weapongroup == "unarmed" && local.actor.coop_psqBusy != 1 ){
+			local.actor waitthread coop_mod/aihandler.scr::coop_actorArm "models/weapons/kar98.tik"
+			if( local.actor == NULL ){ end }
+			local.actor unholster
+			println( "^~^~^ CONVERT_KICK ent=" + local.actor.entnum + " why=unarmed-squad" )
 		}
 	}
 }end
