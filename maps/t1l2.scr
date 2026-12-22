@@ -9,6 +9,11 @@
 
 level.script="maps/t1l2.scr"
 level.music="t1l2"
+level.t1l2_held = 0			//HZM coop - 1 while the players stand still for the radio briefing (coop_briefHold below)
+level.t1l2_released = 0		//HZM coop - 1 once they may move; the convoy sets off after it
+level.t1l2_briefOver = 0	//HZM coop - set by gags/t1l2_cappy.scr when the captain has said "over and out"
+level.t1l2_briefSkip = 0
+level.t1l2_briefBeat = 0
 
 waitthread coop_mod/main.scr::main         //HZM coop - start coop mod extensions (first frame, before prespawn)
 	level.coop_weatherTheme = "rain"		//HZM coop - dynamic weather: Dutch town
@@ -182,10 +187,11 @@ $lastgate_lockedtrigger thread global/door_locked.scr::door_locked_barn
 
 exec coop_mod/replace.scr::fullheal // HZM coop - heal all players (SP-only in shim; coop spawns full health)
 
-	// HZM coop - per-player intro freeze (was global freezeplayer/releaseplayer + singular viewangles)
-	waitthread coop_introFreeze "0 160 0"
+	// HZM coop [user 2026-12-22 "at the beginning of the level players should be held still until the british radio
+	// dialogue finishes"]: everybody stands where he spawned until the captain has said "over and out" (was: 3 s).
+	level.t1l2_held = 1		// before the thread starts: the convoy waits on it
+	thread coop_briefHold "0 160 0"
 	wait 3
-	waitthread coop_introRelease "0 160 0"
 
 	// HZM coop - captain escorts the team via the framework follow-player (canonical AA pattern, cf.
 	// m3l2/m5l1a: <friendly> exec coop_mod/main.scr::destination). Called AFTER the base gag's early
@@ -196,30 +202,88 @@ exec coop_mod/replace.scr::fullheal // HZM coop - heal all players (SP-only in s
 end
 
 //-------------------------------------------------------------------
-// HZM coop - per-player intro freeze helpers (replace global freezeplayer/cuecamera)
+// HZM coop - players held for the radio briefing (retail did the same with $player physics_off; gags/t1l2_cappy.scr)
+//
+// physics_off = no walking, jumping or shooting, the view stays free. level.coop_physicsOff makes player.scr::manage hold
+// late joiners and respawns too, for what remains. Nobody can be hurt while he cannot move.
+// Over when the captain has said "over and out" (level.t1l2_briefOver), when the squad votes to skip it (USE,
+// replace.scr::skip), or on a failsafe: captain gone, the briefing silent for longer than its current line
+// (level.t1l2_briefBeat, set by every line), or 75 s in all.
 //-------------------------------------------------------------------
-coop_introFreeze local.ang:
+coop_briefHold local.ang:
+	println ( "^~^~^ T1L2HOLD on t=" + level.time )
 	exec coop_mod/replace.scr::physics_off
 	exec coop_mod/replace.scr::viewangles local.ang
-	for ( local.i = 1; local.i <= $player.size; local.i++ )
-	{
-		local.player = $player[local.i]
-		if ( local.player.dmteam != "spectator" )
-			local.player freezecontrols 1
+	level.coop_skip = 0
+	if( level.gametype != 0 ){
+		thread coop_briefSkip
 	}
+	local.t0 = level.time
+	local.faded = 0
+	local.why = ""
+	while( local.why == "" )
+	{
+		for( local.i = 1; local.i <= $player.size; local.i++ )
+		{
+			local.p = $player[local.i]
+			if( local.p == NULL || local.p == NIL ){ continue }
+			if( local.p.dmteam == "spectator" || !isAlive local.p ){ continue }
+			// every pass: spawn protection running out gives damage back
+			local.p nodamage
+			if( local.p.flags["t1l2_heldSince"] == NIL ){
+				local.p.flags["t1l2_heldSince"] = level.time
+				println ( "^~^~^ T1L2HOLD player " + local.p.entnum + " held from t=" + level.time )
+			}
+		}
+		// FAILSAFE: guarantee the screen comes back from the map's spawn fadeout
+		if( local.faded == 0 && ( level.time - local.t0 ) > 3 ){
+			local.faded = 1
+			fadein 1 0 0 0 1
+		}
+		if( level.t1l2_briefOver == 1 ){ local.why = "briefing over" }
+		if( level.t1l2_briefSkip == 1 ){ local.why = "skipped" }
+		if( local.why == "" && ( level.cappy == NULL || !isAlive level.cappy ) ){ local.why = "FAILSAFE no captain" }
+		if( local.why == "" && ( level.time - local.t0 ) > 8 && level.time > level.t1l2_briefBeat ){ local.why = "FAILSAFE briefing stopped" }
+		if( local.why == "" && ( level.time - local.t0 ) > 75 ){ local.why = "FAILSAFE 75 s" }
+		if( local.why == "" ){ wait 0.1 }
+	}
+	level.coop_skip = 0
+	level.t1l2_held = 0
+	exec coop_mod/replace.scr::physics_on
+	for( local.i = 1; local.i <= $player.size; local.i++ )
+	{
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		local.p.flags["coop_wantsToSkip"] = 0
+		if( local.p.flags["t1l2_heldSince"] == NIL || !isAlive local.p ){ continue }
+		// spawn protection still running gives damage back itself (player.scr::spawnProtection)
+		if( local.p.flags["coop_spawnProtOn"] != 1 && local.p.flags["coop_adminGod"] != 1 ){ local.p takedamage }
+	}
+	level.t1l2_released = 1
+	println ( "^~^~^ T1L2HOLD released (" + local.why + ") after " + ( level.time - local.t0 ) + " s t=" + level.time )
 end
 
-coop_introRelease local.ang:
-	for ( local.i = 1; local.i <= $player.size; local.i++ )
+// the mod's vote to skip a scripted scene (USE only: a player trying his gun must not cut the briefing short)
+coop_briefSkip:
+	thread coop_briefSkipHint
+	waitexec coop_mod/replace.scr::skip 1
+	if( level.t1l2_held == 1 ){ level.t1l2_briefSkip = 1 }
+end
+
+// once the vote listens (replace.scr::skip: 10 s after the first player came in), every held player is told once
+coop_briefSkipHint:
+	while( level.t1l2_held == 1 )
 	{
-		local.player = $player[local.i]
-		if ( local.player.dmteam != "spectator" )
-			local.player freezecontrols 0
+		wait 0.5
+		if( level.coop_gameStartedAt == NIL || level.time < level.coop_gameStartedAt + 11 ){ continue }
+		for( local.i = 1; local.i <= $player.size; local.i++ )
+		{
+			local.p = $player[local.i]
+			if( local.p == NULL || local.p.flags["t1l2_heldSince"] == NIL || local.p.flags["t1l2_skipHint"] == 1 ){ continue }
+			local.p.flags["t1l2_skipHint"] = 1
+			local.p iprint "Press USE to skip the briefing" 1
+		}
 	}
-	exec coop_mod/replace.scr::physics_on
-	if ( local.ang != NIL )
-		exec coop_mod/replace.scr::viewangles local.ang
-	fadein 1 0 0 0 1	// HZM coop - FAILSAFE: guarantee the screen comes back from the map's spawn fadeout (line 21)
 end
 
 
