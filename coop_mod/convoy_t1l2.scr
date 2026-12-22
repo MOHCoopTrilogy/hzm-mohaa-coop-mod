@@ -21,6 +21,10 @@
 // RULES (user): nothing is ever created where a living player can see it; men and vehicles are grounded;
 // no instant-death spots (the blast here is 200 at the centre, coop players have 750); never a soft-lock -
 // the convoy parks at its roadblock, it never drives off the map.
+// DESTROYING THEM [bug-13813, user .110 playtest "explosive marker placements on all of the convoy vehicles or ... if we blow them
+// up with anything else it should work and count"]: a pulsing charge spot on every stopped vehicle (cv_charge), and every explosion
+// takes from the hull what cv_hp allows for: one rocket or shell a truck, two the half-track, three grenades a truck, two the
+// ammunition truck - the same with one player or a full server. Bullets do nothing; shooting at a vehicle stops the column (cv_shot).
 // Debug: coop_t1l2ConvoyDebug 1 prints ^~^~^ T1L2CV lines (the important ones always print). A player with
 // flags["coop_cvCam"] 1 is a camera the convoy ignores (test filming only; nothing in the mod sets it).
 //=========================================================================
@@ -206,6 +210,18 @@ cv_chain local.from local.to:{
 // ---------------------------------------------------------------------------------------------------------------------
 // objective
 // ---------------------------------------------------------------------------------------------------------------------
+// hull points, fixed: what a player's explosive takes off does not grow with the player count (they were 300-1000 by player
+// count: a truck took two to three rockets). Measured in game: a direct rocket takes 280, the PIAT 200.
+cv_hp local.kind:{
+	if( local.kind == "ht" ){ end 390 }
+	if( local.kind == "ammo" ){ end 140 }
+}end 190
+
+// what never hurts a hull: bullets, shot, blows
+cv_armour local.v:{
+	local.v immune "bullet" "fast_bullet" "shotgun" "bash" "impact"
+}end
+
 cv_objective_init:{
 	waitthread cv_route
 	level.cv_obj = 1
@@ -276,6 +292,7 @@ cv_convoy:{
 	level.cv_kind[3] = "ammo"
 	level.cv_kind[4] = "tow"
 	thread cv_watch
+	thread cv_shot
 	thread cv_throttle
 	for( local.k = 1; local.k <= 4; local.k++ ){
 		if( level.cv_halted == 1 ){
@@ -346,18 +363,20 @@ cv_spawn local.k:{
 	local.v rendereffects "-shadow"
 	local.pc = exec coop_mod/officer.scr::coop_reinf_pc
 	if( local.kind == "ht" ){
-		local.hp = exec coop_mod/officer.scr::coop_reinf_count 450 "coop_t1l2ConvoyHtHpPer" 150 750
+		local.hp = waitthread cv_hp "ht"
 		waitthread coop_mod/alarmveh.scr::av_halftrack_setup local.v local.hp
 		// open-topped: a grenade in the troop compartment counts; bullets still do not
 		local.v removeimmune grenade
+		waitthread cv_armour local.v
 		local.v.health = local.hp
 		thread cv_flagGunner local.v
 	} else {
-		local.hp = exec coop_mod/officer.scr::coop_reinf_count 700 "coop_t1l2ConvoyTruckHpPer" 150 1000
+		local.hp = waitthread cv_hp local.kind
 		// truck_INIT makes the hull solid: it runs to its end here and the hull is hidden again after it
 		local.v waitthread global/vehicles_thinkers.scr::truck_INIT
 		local.v hide
 		local.v notsolid
+		waitthread cv_armour local.v
 		local.v.health = local.hp
 		local.n = 2
 		if( local.kind == "troop" ){ local.n = exec coop_mod/officer.scr::coop_reinf_count 5 "coop_t1l2ConvoyTroopPer" 1 6 }
@@ -405,6 +424,7 @@ cv_spawn local.k:{
 	local.v.cv_driving = 1
 	local.v thread cv_wait_drive
 	thread cv_closeup local.v
+	thread cv_charge local.v
 	if( local.kind == "ht" ){ thread coop_mod/alarmveh.scr::av_gun local.v }
 	level.cv_last = local.v
 	waitthread cv_log ( "SPAWNED " + local.k + " " + local.kind + " " + local.model + " hp=" + local.hp + " players=" + local.pc + " at " + local.v.origin )
@@ -502,6 +522,129 @@ cv_crewpain:{
 cv_pain local.v:{
 	local.v waittill damage
 	thread cv_halt ( "vehicle " + local.v.cv_k + " hit" )
+}end
+
+// hulls feel no bullets, so the column must notice them some other way: a player firing at a vehicle he can see stops it
+cv_shot:{
+	while( level.cv_halted != 1 && level.cv_done != 1 ){
+		waitframe
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			if( local.p == NULL || local.p == NIL ){ continue }
+			if( local.p.flags["coop_isActive"] != 1 || local.p.dmteam == "spectator" || !isAlive local.p ){ continue }
+			if( !local.p.fireheld || local.p.flags["coop_cvCam"] == 1 ){ continue }
+			local.eye = local.p.origin + ( 0 0 82 )
+			local.fw = angles_toforward local.p.viewangles
+			for( local.k = 1; local.k <= 4; local.k++ ){
+				local.v = level.cv_veh[local.k]
+				if( local.v == NULL || local.v == NIL || level.cv_dead[local.k] == 1 || local.v.cv_driving != 1 ){ continue }
+				local.to = ( local.v.origin + ( 0 0 50 ) ) - local.eye
+				local.d = vector_length local.to
+				if( local.d > 3000 ){ continue }
+				// the shot passes within 110 u of the hull's middle
+				local.al = vector_dot local.to local.fw
+				if( local.al < 1 ){ continue }
+				if( ( ( local.d * local.d ) - ( local.al * local.al ) ) > 12100 ){ continue }
+				if( ( waitthread cv_seen ( local.v.origin + ( 0 0 90 ) ) 3000 ) != 1 ){ continue }
+				thread cv_halt ( "vehicle " + local.k + " fired at" )
+				end
+			}
+		}
+	}
+}end
+
+// ---------------------------------------------------------------------------------------------------------------------
+// a charge planted by hand: the usual pulsing spot on the hull's side once the vehicle stands still, Use plants it, the map's
+// usual fuse (10 s, as its two flak guns) with the ticking and the planter's stopwatch, then the same way out as any other kill
+// ---------------------------------------------------------------------------------------------------------------------
+cv_charge local.v:{
+	local.k = local.v.cv_k
+	while( local.v != NULL && level.cv_dead[local.k] != 1 && local.v.cv_stopped != 1 ){ wait 0.25 }
+	if( local.v == NULL || level.cv_dead[local.k] == 1 ){ end }
+	wait 1
+	if( local.v == NULL || level.cv_dead[local.k] == 1 ){ end }
+	local.m = spawn script_model model "models/items/pulse_explosive.tik"
+	local.t = spawn trigger_use
+	if( local.m == NULL || local.t == NULL ){
+		if( local.m != NULL ){ local.m remove }
+		if( local.t != NULL ){ local.t remove }
+		end
+	}
+	local.m notsolid
+	local.t setsize ( -30 -30 -34 ) ( 30 30 30 )
+	local.t notsolid
+	local.t.cv_by = NULL
+	local.t thread cv_charge_used
+	waitthread cv_charge_at local.v local.m local.t
+	waitthread cv_log ( "charge spot on vehicle " + local.k + " at " + local.m.origin )
+	while( local.v != NULL && level.cv_dead[local.k] != 1 && local.t.cv_by == NULL ){
+		waitthread cv_charge_at local.v local.m local.t
+		wait 0.1
+	}
+	local.by = local.t.cv_by
+	local.t remove
+	if( local.v == NULL || level.cv_dead[local.k] == 1 ){
+		local.m remove
+		waitthread cv_log ( "charge spot on vehicle " + local.k + " gone with it" )
+		end
+	}
+	// planted
+	waitthread cv_log ( "charge planted on vehicle " + local.k + " by e" + local.by.entnum + " t=" + level.time )
+	thread cv_halt ( "charge on vehicle " + local.k )
+	local.m model "models/items/explosive.tik"
+	local.m playsound plantbomb
+	local.m loopsound bombtick
+	local.by stopwatch 10
+	local.w = 0
+	while( local.v != NULL && level.cv_dead[local.k] != 1 && local.w < 100 ){
+		waitthread cv_charge_at local.v local.m NULL
+		wait 0.1
+		local.w++
+	}
+	local.m stoploopsound
+	local.org = local.m.origin
+	local.m remove
+	if( local.v == NULL || level.cv_dead[local.k] == 1 ){
+		// something else was quicker: the charge goes up with the hull
+		if( local.by != NULL && local.by != NIL ){ local.by stopwatch 0 }
+		waitthread cv_log ( "charge on vehicle " + local.k + " went up with it" )
+		end
+	}
+	if( local.by == NULL || local.by == NIL ){ local.by = $world }
+	waitthread cv_log ( "charge on vehicle " + local.k + " goes off t=" + level.time )
+	local.v damage local.by 5000 local.by local.org ( 0 0 0 ) ( 0 0 1 ) 0 0 9 0
+}end
+
+cv_charge_used:{
+	while( self != NULL && self.cv_by == NULL ){
+		self waittill trigger
+		local.o = parm.other
+		if( local.o == NULL || local.o == NIL ){ continue }
+		if( local.o.classname != "Player" || !isAlive local.o || local.o.dmteam == "spectator" ){ continue }
+		self.cv_by = local.o
+	}
+}end
+
+// the spot on the hull: the east side (the field the ambush comes from), low on the side by the rear wheel
+cv_charge_at local.v local.m local.t:{
+	local.a = local.v.angles
+	if( local.m.cv_at == local.v.origin ){ end }
+	local.m.cv_at = local.v.origin
+	local.fw = angles_toforward local.a
+	local.lf = angles_toleft local.a
+	local.up = angles_toup local.a
+	local.x = -62
+	local.y = 50
+	local.z = 38
+	if( local.v.cv_kind == "ht" ){
+		local.x = -40
+		local.y = 66
+		local.z = 40
+	}
+	local.p = local.v.origin + ( local.fw * local.x ) + ( local.lf * local.y ) + ( local.up * local.z )
+	local.m.origin = local.p
+	local.m.angles = ( local.a[0] ( local.a[1] - 90 ) local.a[2] )
+	if( local.t != NULL ){ local.t.origin = local.p + ( local.lf * 14 ) }
 }end
 
 cv_flagGunner local.v:{
@@ -687,7 +830,8 @@ cv_reinforce:{
 	local.v waitthread global/vehicles_thinkers.scr::truck_INIT
 	local.v hide
 	local.v notsolid
-	local.v.health = 700
+	waitthread cv_armour local.v
+	local.v.health = waitthread cv_hp "troop"
 	local.n = exec coop_mod/officer.scr::coop_reinf_count 5 "coop_t1l2ConvoyReinfPer" 1 6
 	local.gt = exec coop_mod/officer.scr::coop_model_for "infantry"
 	local.v waitthread global/vehicles_thinkers.scr::truck_load local.n local.gt NIL NIL NIL
@@ -814,6 +958,7 @@ cv_boom local.v local.col:{
 		local.fx thread cv_remove_after 10
 	}
 	radiusdamage local.eng 200 300
+	thread cv_chain_blast local.org local.kind
 	thread coop_mod/fxwreck.scr::wreck local.org
 	// the crew still aboard dies with it
 	for( local.s = 1; local.s <= 6; local.s++ ){
@@ -860,6 +1005,21 @@ cv_boom local.v local.col:{
 		local.wr thread cv_wrecksolid
 	}
 	waitthread cv_log ( "wreck " + local.wm + " at " + local.org )
+}end
+
+// the next vehicle in the column (370-400 u off) feels one going up beside it: a third of a truck, two thirds from
+// the ammunition truck. Only the vehicles: the blast that reaches people stays the one in cv_boom.
+cv_chain_blast local.org local.kind:{
+	local.amt = 120
+	if( local.kind == "ammo" ){ local.amt = 250 }
+	wait 0.35
+	for( local.k = 1; local.k <= 4; local.k++ ){
+		local.o = level.cv_veh[local.k]
+		if( local.o == NULL || local.o == NIL || level.cv_dead[local.k] == 1 || local.o.cv_driving != 1 ){ continue }
+		if( vector_length ( local.o.origin - local.org ) > 450 ){ continue }
+		waitthread cv_log ( "blast reaches vehicle " + local.k + ": " + local.amt + " of " + local.o.health )
+		local.o damage $world local.amt $world local.org ( 0 0 0 ) ( 0 0 1 ) 0 0 9 0
+	}
 }end
 
 // a wreck goes solid once nobody stands where it is
