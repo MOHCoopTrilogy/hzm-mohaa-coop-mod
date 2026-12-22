@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""gen_t1l2_edge.py - t1l2 (Spearhead, night): the map's edge as woods, and the south end of the convoy road opened.
+
+WHY. User: "the outskirts of this map seem to just cut off, make it into woods" / "I can still see where the next map cuts off
+near spawn" / "the back side of the convoy ... maybe remove the barbed wire/tank traps". The retail map closes its south, west and
+north with 1024 u tall treeline cards (textures/misc_outside/treeline_center) behind hedges; the whole EAST side (x ~3300, from
+the start to the north end) and the south-east corner have none: the ground ends against the sky.
+
+WHAT. A mod copy of maps/t1l2_sml.bsp (the file server and clients load), three kinds of change:
+  * lump 25/24 (static models + their baked colours): the map's own two trees and bush in woods outside the clip walls, and the
+    map's own treeline picture on standing panels (models/static/coop_t1l2/card_*.tik) closing the east side and the gaps;
+    colours are copied from the nearest original tree, panels take the light the retail cards are baked with;
+  * the 4 barbwire + 4 hedgehog models across the road at y -5093 are taken out (not the ones at y 1514, 5796, 7700);
+  * lump 12: their clip brushes (893-936) get the map's non-solid nodraw shader. The invisible wall there (brush 4007,
+    common/clip = player + monster clip: no vehicle, bullet or rocket) stays.
+Static models are render-only: nothing here can be walked into, blocks a shot or an enemy's path.
+
+  python gen_t1l2_edge.py <out.pk3> [preview.png]      (TREES_BASE = game root, read only)
+"""
+import json
+import math
+import os
+import random
+import struct
+import sys
+import zipfile
+
+MAIN = r"C:\mohaa-coop-dev"
+sys.path[:0] = [MAIN + r"\docs\tools", MAIN + r"\docs\proposals\t1l2woods_110", MAIN + r"\hzm-mohaa-coop-mod\_research\nohat"]
+os.environ.setdefault("TREES_BASE", r"G:\GOG\Medal of Honor - Allied Assault War Chest")
+import numpy as np  # noqa: E402
+import gen_t1l2_woods as G  # noqa: E402
+import gen_t1l1_ring2 as R2  # noqa: E402
+
+T, SEA = G.T, R2.SEA
+STAMP = (2026, 12, 22, 0, 0, 0)
+rnd = random.Random(1112)
+TREES = {"commontree": ("static/tree_commontree.tik", (1.15, 1.7)), "oak": ("static/tree_oak.tik", (0.95, 1.4)),
+         "bush": ("static/bush_regularbush.tik", (0.9, 1.4))}
+OUT_STATICS = range(150, 158)
+OUT_BRUSHES = range(893, 937)
+NONSOLID = 32                    # textures/common/nodraw, contents 0x28000000
+
+# (x0, y0, x1, y1, spacing, share of oaks)
+REGIONS = [
+    (-1150, -5690, 1000, -5290, 270, .3),      # south, in front of the retail hedge and cards
+    (1000, -6900, 3380, -5300, 215, .4),       # south-east corner, what the start looks at
+    (2080, -5300, 2560, -2440, 400, .4),       # east of the start: a field with a few trees ...
+    (2560, -5300, 3020, -2440, 255, .4),       # ... thickening ...
+    (3020, -5300, 3420, -2440, 165, .4),       # ... into the wood's edge
+    (3130, -2440, 3420, -640, 175, .4),
+    (3080, 160, 3420, 1180, 190, .4),
+    (2860, 2150, 3420, 7600, 215, .4),
+    (-2150, -6750, -2020, -5330, 250, .15),    # both verges of the convoy road, on to the bend
+    (-1440, -6950, -1240, -5330, 235, .15),
+    (-2480, -6600, -2240, -5300, 260, .3),
+]
+BUSHES = [(-2160, -6700, -2010, -5250, 130), (-1455, -6900, -1290, -5250, 130), (1300, -5700, 3000, -5290, 260), (2050, -5300, 2700, -2500, 420)]
+# standing treeline panels: polylines, 600 u a panel
+CARDS = [
+    [(1170, -6120), (1480, -6380), (1800, -6420)],
+    [(2800, -5960), (3300, -5760), (3560, -5250), (3620, -4500), (3600, -3000), (3640, -1500), (3640, 900), (3700, 1250)],
+    [(3700, 2050), (3650, 2600), (3640, 4500), (3560, 6400), (3150, 7500), (2300, 7900), (1380, 7930)],
+    [(-4660, -2150), (-4540, -2720)],
+]
+
+
+def panel_files():
+    """two halves of the treeline picture (1200 u a repeat, v 0.13-0.91 = 1024 u, both measured on the retail cards)"""
+    ref_skd = open(os.path.join(R2.MAINMOD, "models", "coop_helmets", "us_helmetfit.skd"), "rb").read()
+    ref_skc = open(os.path.join(R2.MAINMOD, "models", "coop_helmets", "us_helmetfit.skc"), "rb").read()
+    ft = SEA.selftest_skc_writer(ref_skc)
+    out = {}
+    for name, u0 in (("card_a", 0.0), ("card_b", 0.5)):
+        vl, tl = [], []
+        for i in range(4):
+            for j in range(3):
+                x, z = -310 + 620 * i / 3.0, 1024 * j / 2.0
+                vl.append(((0.0, -1.0, 0.0), (u0 + (x + 310) / 1240 * .517, .91 - .78 * j / 2.0), (x, 0.0, z)))
+        for i in range(3):
+            for j in range(2):
+                a = i * 3 + j
+                tl += [(a, a + 3, a + 4), (a, a + 4, a + 1)]
+        skd = SEA.build_skd(name + ".skd", [("card", b"".join(struct.pack("<3i", *t) for t in tl), vl)], ref_skd[148:264], tail_from_ref=True)
+        skc = SEA.build_skc(ft, (-311., -1., -1.), (311., 1., 1025.), 1070.0, SEA.CHANNELS, [(0.,) * 4, (0., 0., 0., 1.)])
+        d = "models/static/coop_t1l2/"
+        out[d + name + ".skd"], out[d + name + ".skc"] = skd, skc
+        out[d + name + ".tik"] = ("TIKI\n// GENERATED by _research/t1l2edge/gen_t1l2_edge.py\nsetup\n{\n\tscale 1\n\tpath models/static/coop_t1l2\n"
+                                  "\tskelmodel %s.skd\n\tsurface card shader coop_t1l2_edgecard\n\tlod_scale 100\n}\n\nanimations\n{\n\tidle %s.skc\n}\n"
+                                  % (name, name)).replace("\n", "\r\n").encode()
+    out["scripts/zz_coop_t1l2_edge.shader"] = (
+        "// GENERATED by _research/t1l2edge/gen_t1l2_edge.py: textures/misc_outside/treeline_center for a static model\n"
+        "coop_t1l2_edgecard\n{\n\tsurfaceparm nolightmap\n\tcull none\n\t{\n\t\tmap textures/misc_outside/treeline_cntr.tga\n"
+        "\t\tdepthWrite\n\t\talphaFunc GE128\n\t\trgbGen static\n\t}\n}\n").replace("\n", "\r\n").encode()
+    return out
+
+
+def main(out_pak, preview=None):
+    b = T.pak_read("maps/t1l2_sml.bsp")
+    L, zf, st = T.lumps_of(b), G.terrain_height(b), G.statics(b)
+    segs = [s for s in G.cards(b) if abs(s[0] - s[2]) + abs(s[1] - s[3]) > 1]
+    for i in OUT_STATICS:
+        assert ("barbwire" in st[i][0] or "hedgehog" in st[i][0]) and abs(st[i][1][2] + 5093) < 12, st[i][0]
+    # clip brushes of the wire and the traps
+    br = bytearray(b[L[12][0]:L[12][0] + L[12][1]])
+    pl = np.frombuffer(b[L[1][0]:L[1][0] + L[1][1]], "<f4").reshape(-1, 4)
+    for i in OUT_BRUSHES:
+        fs, ns, sn = struct.unpack_from("<3i", br, i * 12)
+        box = [pl[struct.unpack_from("<i", b, L[11][0] + (fs + k) * 12)[0]][3] for k in range(6)]
+        assert -box[0] > -2180 and box[1] < -1300 and -box[2] > -5160 and box[3] < -5025, (i, box)
+        struct.pack_into("<i", br, i * 12 + 8, NONSOLID)
+    roads = G.roads(b)
+    orig = [(e[1], e[2]) for n, e, c in st if "tree" in n]
+    road_line = [(-1740, -5000), (-1740, -6350), (-1860, -6780), (-2150, -7060), (-3500, -7128)]
+    allcards = segs + [(*p, *q) for pl_ in CARDS for p, q in zip(pl_, pl_[1:])]
+
+    def ok(x, y, r):
+        foot = [zf(x + dx, y + dy) for dx, dy in ((0, 0), (40, 0), (-40, 0), (0, 40), (0, -40))]
+        if any(f is None for f in foot) or max(foot) - min(foot) > 45:
+            return None
+        if any((x - a) ** 2 + (y - c) ** 2 < 180 ** 2 for a, c in orig):
+            return None
+        if min(G._seg_dist(x, y, (*p, *q)) for p, q in zip(road_line, road_line[1:])) < r:
+            return None
+        if min(G._seg_dist(x, y, s) for s in allcards) < 60:
+            return None
+        # nothing behind a card as seen from the nearest spot a player can stand on
+        vx, vy = min(max(x, -1290.), 1930.), max(y, -5190.)
+        if y < -5200 and any(G._cross((vx, vy), (x, y), s[:2], s[2:]) for s in allcards):
+            return None
+        return min(foot) - 8.0
+
+    pts = []
+    for x0, y0, x1, y1, sp, oak in REGIONS:
+        for _ in range(int((x1 - x0) * (y1 - y0) / sp ** 2 * 14) + 40):
+            x, y = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+            if any((x - p[0]) ** 2 + (y - p[1]) ** 2 < min(sp, p[6]) ** 2 for p in pts):
+                continue
+            z = ok(x, y, 285)
+            if z is None:
+                continue
+            k = "oak" if rnd.random() < oak else "commontree"
+            pts.append((x, y, z, k, rnd.uniform(*TREES[k][1]), rnd.uniform(0, 360), sp))
+    nt = len(pts)
+    for x0, y0, x1, y1, sp in BUSHES:
+        bs = []
+        for _ in range(int((x1 - x0) * (y1 - y0) / sp ** 2 * 10) + 30):
+            x, y = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
+            if any((x - p[0]) ** 2 + (y - p[1]) ** 2 < sp ** 2 for p in bs):
+                continue
+            z = ok(x, y, 275)
+            if z is not None:
+                bs.append((x, y, z + 4, "bush", rnd.uniform(*TREES["bush"][1]), rnd.uniform(0, 360), sp))
+        pts += bs
+    defs, col, n = bytearray(), bytearray(), 0
+    for i, (name, e, c) in enumerate(st):
+        if i in OUT_STATICS:
+            continue
+        defs += struct.pack("<128s3f3ffii", e[0], *e[1:7], e[7], len(col), e[9])
+        col += c
+    src = {k: [(e[1], e[2], c, e[9]) for nme, e, c in st if nme == v[0]] for k, v in TREES.items()}
+    for x, y, z, k, sc, yaw, sp in pts:
+        near = min(src[k], key=lambda t: (t[0] - x) ** 2 + (t[1] - y) ** 2)
+        defs += struct.pack("<128s3f3ffii", TREES[k][0].encode(), x, y, z, 0., yaw, 0., sc, len(col), near[3])
+        col += near[2]
+    panels = []
+    for line in CARDS:
+        P = [np.array(p, float) for p in line]
+        cum = np.cumsum([0] + [np.linalg.norm(q - p) for p, q in zip(P, P[1:])])
+
+        def at(s):
+            k = min(int(np.searchsorted(cum, s, "right")) - 1, len(P) - 2)
+            return P[k] + (P[k + 1] - P[k]) * (s - cum[k]) / (cum[k + 1] - cum[k])
+        m = max(1, int(round(cum[-1] / 590)))
+        for k in range(m):
+            p, q = at(cum[-1] * k / m), at(cum[-1] * (k + 1) / m)
+            c = (p + q) / 2
+            yaw = math.degrees(math.atan2(q[1] - p[1], q[0] - p[0]))
+            zs = [zf(*(c + (d, e))) for d in range(-700, 701, 50) for e in (-150, 0, 150)]
+            crest = max([z for z in zs if z is not None] or [0.])
+            base = min(24., crest - 70) if c[0] > 3000 else 24.
+            g = 9 + 5 * math.sin(k * 1.7) + 2 * math.sin(k * .6)
+            panels.append((c[0], c[1], base, yaw, k % 2, np.linalg.norm(q - p) / 600.0, g))
+    for x, y, z, yaw, h, sc, g in panels:
+        defs += struct.pack("<128s3f3ffii", ("static/coop_t1l2/card_%s.tik" % "ab"[h]).encode(), x, y, z, 0., yaw, 0., 1.0, len(col), 12)
+        col += bytes([int(g), int(g), int(g * 1.2)]) * 12
+    nb = T.write_bsp(b, {12: bytes(br), 24: bytes(col), 25: bytes(defs)})
+    files = panel_files()
+    files["maps/t1l2_sml.bsp"] = nb
+    with zipfile.ZipFile(out_pak + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
+        for k in sorted(files):
+            zi = zipfile.ZipInfo(k, STAMP)
+            zi.external_attr, zi.compress_type = 0o644 << 16, zipfile.ZIP_DEFLATED
+            z.writestr(zi, files[k])
+    os.replace(out_pak + ".tmp", out_pak)
+    kinds = {k: sum(1 for p in pts if p[3] == k) for k in TREES}
+    print("statics %d -> %d: %s, %d treeline panels, 8 wire/trap models out, 44 clip brushes off; pak %d bytes"
+          % (len(st), len(defs) // 164, kinds, len(panels), os.path.getsize(out_pak)))
+    json.dump({"pts": pts, "panels": [tuple(map(float, p)) for p in panels]}, open(os.path.splitext(out_pak)[0] + ".json", "w"))
+    if preview:
+        from PIL import Image, ImageDraw
+        S, X0, Y0, X1, Y1 = 8., -3800., -8100., 4500., 8200.
+        im = Image.new("RGB", (int((X1 - X0) / S), int((Y1 - Y0) / S)))
+        dr, P = ImageDraw.Draw(im), lambda x, y: ((x - X0) / S, (Y1 - y) / S)
+        for gx in range(int(X0), int(X1), 64):
+            for gy in range(int(Y0), int(Y1), 64):
+                z = zf(gx + 32, gy + 32)
+                if z is not None:
+                    g, q = max(30, min(200, int(90 + z / 3))), P(gx, gy + 64)
+                    dr.rectangle([q[0], q[1], q[0] + 8, q[1] + 8], fill=(g // 3, g // 2, g // 3))
+        for x0, y0, x1, y1 in roads:
+            dr.rectangle([*P(x0, y1), *P(x1, y0)], outline=(150, 110, 60))
+        for s in segs:
+            dr.line([P(*s[:2]), P(*s[2:])], fill=(255, 255, 255), width=2)
+        for x, y, z, yaw, h, sc, g in panels:
+            c, s_ = math.cos(math.radians(yaw)) * 300, math.sin(math.radians(yaw)) * 300
+            dr.line([P(x - c, y - s_), P(x + c, y + s_)], fill=(0, 255, 255) if h else (255, 0, 255), width=3)
+        for x, y in orig:
+            q = P(x, y); dr.ellipse([q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4], fill=(255, 255, 0))
+        for p in pts:
+            q, r = P(p[0], p[1]), 2 if p[3] == "bush" else 4
+            dr.ellipse([q[0] - r, q[1] - r, q[0] + r, q[1] + r], outline=(120, 255, 120) if p[3] != "oak" else (255, 160, 60))
+        im.save(preview)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None) if len(sys.argv) > 1 else print(__doc__)
