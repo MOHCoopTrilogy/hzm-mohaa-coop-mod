@@ -11,7 +11,8 @@ no cloud emitters). All in model space: +x = nose, +y = left wing? (stock: wings
 import sys, os, numpy as np
 sys.path.insert(0, r"H:\hzm_work\t1l1crash"); sys.path.insert(0, "H:/hzm_work/sh_drop/root/docs/proposals/c96_model_2026-10-18/tools")
 import rast, skx
-W = r"H:\hzm_work\wt_t1l1crash"
+W = os.environ.get("WACO_OUT", r"H:\hzm_work\wt_t1l1crash")
+MIR = np.array([1.0, float(os.environ.get("WACO_SIDE", "-1")), 1.0])   # [.111] -1: the wing that met the trees is -y, the right one (the new line meets them there); 1 = as in .106
 SH = {'interior': 'Sc_V_CG4Alit', 'glider_body_M': 'coop_wc_out', 'glider_gauges': 'Sc_V_CG4Agauge', 'glider_body_glass': 'coop_wc_glass'}
 def shader_of(s):
     for k, v in SH.items():
@@ -187,7 +188,7 @@ def deform(P):
 # the rips: side (+1 = right, the trees' side), centre x z, radii (cabin box: |y| 54, z -55..53, x -40..105)
 RIPS = ((1, 30, -8, 62, 36), (1, -20, 25, 22, 16), (-1, 50, -15, 34, 24))
 def keep_tri(Pt, surf):
-    c = Pt.mean(0)
+    c = Pt.mean(0) * MIR
     if surf == 'glider_body_glass': return rng.random() < 0.22                     # the Plexiglas: a few shards stay in the frame
     if c[1] > RTIP: return False                                                   # the tip: its own piece
     # fabric torn away on the fuselage sides, two rips each side
@@ -198,15 +199,15 @@ def keep_tri(Pt, surf):
 for s, g in o.items():
     sh = shader_of(s)
     for P, N, UV, T in g:
-        P2 = deform(P)
+        P2 = deform(P * MIR) * MIR
         kt = [t for t in T if keep_tri(P[t], s)]
-        tt = [t for t in T if s != 'glider_body_glass' and P[t].mean(0)[1] > RTIP]
+        tt = [t for t in T if s != 'glider_body_glass' and P[t].mean(0)[1] * MIR[1] > RTIP]
         if kt:
             for sh2, PP, NN, UU, TT in remap(P2, N, UV, np.array(kt), sh): wreck.setdefault(sh2, []).append((PP, NN, UU, TT))
         if tt:
-            Q = P[:, :].copy(); Q[:, 1] -= RTIP   # tip piece about its own root
-            for sh2, PP, NN, UU, TT in remap(Q + np.array([0, RTIP, 0]), N, UV, np.array(tt), sh):
-                tip.setdefault(sh2, []).append((PP - np.array([0, RTIP, 0]), NN, UU, TT))
+            Q = P[:, :].copy(); Q[:, 1] -= RTIP * MIR[1]   # tip piece about its own root
+            for sh2, PP, NN, UU, TT in remap(Q + np.array([0, RTIP * MIR[1], 0]), N, UV, np.array(tt), sh):
+                tip.setdefault(sh2, []).append((PP - np.array([0, RTIP * MIR[1], 0]), NN, UU, TT))
         for sh2, PP, NN, UU, TT in remap(P, N, UV, np.array(T), sh): fly.setdefault(sh2, []).append((PP, NN, UU, TT))
 
 # the steel tubes that show where the fabric is gone: longerons and diagonals, 2.2 u square, in the interior's olive paint
@@ -229,7 +230,7 @@ for sd, cx, cz, rx, rz in RIPS:
         xa = x0 + (x1 - x0) * k / nb; xb = x0 + (x1 - x0) * (k + 1) / nb
         segs += [((xb, side, z0), (xb, side, z1)), ((xa, side, z0), (xb, side, z1))]
     for a, b in segs:
-        P, N, UV, T = tube(a, b); P = deform(P)
+        P, N, UV, T = tube(a, b); P = deform(P) * MIR; N = N * MIR; T = T[:, ::-1] if MIR[1] < 0 else T
         wreck.setdefault('Sc_V_CG4Alit', []).append((P, N, UV, T))
 
 # [ref swm_0074] debris everywhere: torn fabric, loose tubes, the load's crates and kit, flat on the grass round the hull
@@ -245,20 +246,24 @@ def box(c, sx, sy, sz, yaw):
         half = np.array([sx, sy, sz]); a = np.zeros(3); b = np.zeros(3); a[o2[0]] = half[o2[0]]; b[o2[1]] = half[o2[1]]
         P, N, U, T = quad(np.array(c) + R @ (e * half), R @ a, R @ b, (0.1, 0.2), (0.6, 0.6)); G.append((P, N, U, T[:2] if sg > 0 else T[2:]))
     return G
-for i in range(18):
-    ang = rng.uniform(0, 2 * np.pi); r = rng.uniform(140, 380); c = np.array([np.cos(ang) * r * 1.3 + 40, np.sin(ang) * r, GZ + rng.uniform(0, 3)])
-    yaw = rng.uniform(0, np.pi); tilt = rng.uniform(-0.25, 0.25)
-    a = rot((0, 0, 1), yaw) @ np.array([rng.uniform(10, 34), 0, 0]); b = rot((0, 0, 1), yaw) @ np.array([0, rng.uniform(6, 22), tilt * 15])
-    u0 = rng.uniform(0.02, 0.8); v0 = rng.uniform(0.02, 0.4)
-    P, N2, U, T = quad(c, a, b, (u0, v0), (u0 + 0.06, v0 + 0.08)); P[2] += (P[1] - P[2]) * rng.uniform(0.2, 0.7)   # torn: no square sheets
-    wreck.setdefault('coop_wc_wing', []).append((P, N2, U, T))     # fabric, some striped
-for i in range(14):
-    ang = rng.uniform(0, 2 * np.pi); r = rng.uniform(120, 340); c = np.array([np.cos(ang) * r * 1.3 + 40, np.sin(ang) * r, GZ + 1.5])
-    d = rot((0, 0, 1), rng.uniform(0, np.pi)) @ np.array([rng.uniform(25, 70), 0, rng.uniform(-6, 10)])
-    wreck.setdefault('Sc_V_CG4Alit', []).append(tube(c - d / 2, c + d / 2))
-for i in range(5):
-    ang = rng.uniform(-1.2, 1.2) + (np.pi if i % 2 else 0); r = rng.uniform(150, 300); c = (np.cos(ang) * r + 60, np.sin(ang) * r, GZ + 12)
-    for g in box(c, rng.uniform(14, 24), rng.uniform(10, 16), 12, rng.uniform(0, np.pi)): wreck.setdefault('coop_hs_wood', []).append(g)
+# [bug-13513, 2026-12-22] user: "looks a bit ugly" - flat square sheets and plain boxes at one height, hanging over the creek. The pieces
+# are no longer part of the wreck: torn fabric (jagged outline, crumpled, three of them) is its own model, and coop_t1l1_waco.scr::debris
+# lays those, stock crates and stock splintered planks one by one on the real ground, none over the water
+def torn(name, seed, rx, ry, u0, v0):
+    g = np.random.default_rng(seed); n = 22; C = []; U = []
+    for ring, f in ((0, 0.0), (1, 0.45), (2, 1.0)):
+        for k in range(1 if ring == 0 else n):
+            a = 2 * np.pi * k / n; q = f * (g.uniform(0.55, 1.12) if ring == 2 else 1.0)
+            x, y = np.cos(a) * rx * q, np.sin(a) * ry * q
+            C.append((x, y, 1.0 + g.uniform(0, 5.5) * (1.3 - f) + (g.uniform(0, 4) if ring == 1 else 0))); U.append((u0 + x / rx * 0.05, v0 + y / ry * 0.07))
+    T = []
+    for k in range(n):
+        k2 = (k + 1) % n; a, b, c, d = 1 + k, 1 + k2, 1 + n + k, 1 + n + k2
+        T += [(0, a, b), (a, c, d), (a, d, b)]
+    T += [t[::-1] for t in T]
+    C = np.array(C, float); N = np.tile((0, 0, 1.0), (len(C), 1)) + np.random.default_rng(seed + 1).normal(0, 0.28, (len(C), 3)); N /= np.linalg.norm(N, axis=1)[:, None]
+    write(name, {'coop_wc_wing': [(C, N, np.array(U), np.array(T))]}, 'a torn piece of the Waco\'s fabric')
+torn('coop_gl_wacofab1', 11, 34, 20, 0.12, 0.20); torn('coop_gl_wacofab2', 12, 22, 17, 0.55, 0.30); torn('coop_gl_wacofab3', 13, 44, 14, 0.80, 0.15)
 write('coop_gl_waco_wreck', wreck, 'the Waco CG-4A wreck (stock mesh, crumpled nose, torn fabric, broken right wing)')
 write('coop_gl_wacotip', tip, 'the torn-off right wing tip of the Waco')
 # in flight: the stock mesh and skeleton as they are, without the stock tik's cloud emitters
