@@ -71,32 +71,3 @@ coop_t1l1_wm_hand_b
 		rgbGen lightingSpherical
 	}
 }
-coop_t1l1_wm_long
-{
-	cull none
-	{
-		map textures/coop_t1l1_wm/long.tga
-		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
-		alphaGen vertex
-	}
-}
-coop_t1l1_wm_drop
-{
-	spriteGen parallel_oriented
-	{
-		map textures/coop_t1l1_wm/drop.tga
-		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
-		alphaGen vertex
-	}
-}
-coop_t1l1_wm_splat
-{
-	polygonOffset
-	{
-		map textures/coop_t1l1_wm/splat.tga
-		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
-		rgbGen identity
-	}
-}
