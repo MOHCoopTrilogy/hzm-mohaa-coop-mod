@@ -8,9 +8,9 @@ run: python mkblast.py <mod tree> <tree with models/fx/coop_blast_l.tik>
 """
 import re,sys,os
 #      delay count scale        spread z0  z1  up         colour            alpha life     (for a fireball of scale 3.97, centre 275 u up)
-WAVES=[(0.40,  7, (0.80,1.35), 150, 120,330,( 60,150),"0.24 0.15 0.09",0.55,(3.4,0.9)),
-       (0.80,  7, (1.05,1.70), 160, 230,300,( 80,190),"0.16 0.11 0.08",0.55,(4.0,1.0)),
-       (1.25,  7, (1.20,1.95), 140, 160,320,( 70,180),"0.12 0.095 0.08",0.50,(4.6,1.2))]
+WAVES=[(0.40,  7, (0.80,1.35), 150, 120,330,( 60,150),"0.24 0.16 0.11",0.55,(2.8,0.7)),
+       (0.80,  6, (1.00,1.60), 150, 250,300,( 90,200),"0.24 0.19 0.16",0.42,(3.2,0.8)),
+       (1.25,  5, (1.10,1.80), 130, 300,300,( 90,200),"0.24 0.20 0.18",0.34,(3.6,0.9))]
 def waves(k):
     o=""
     for dl,n,(s0,s1),sp,z0,dz,(u0,du),col,a,(l0,l1) in WAVES:
@@ -22,7 +22,7 @@ def waves(k):
 def puffs(b,k):
     """b: a coop_blast_* tik text; its big cloud and its puffs out, the waves in at their place"""
     pat=r"\t\tenter commanddelay [\d.]+ originspawn\n\t\t\(\n\t\t\tmodel cfx_(?:smoke_tk|puff)\.spr\n(?:(?!\t\t\)).*\n)*\t\t\)\n"
-    m=re.search(pat,b); assert m
+    m=re.search(pat,b); assert m   # also finds earlier waves: running it again replaces them
     i=m.start(); b=re.sub(pat,"",b); b=b[:i]+waves(k)+b[i:]
     b=re.sub(r"(?m)^\s*cache cfx_smoke_tk\.spr\n","",b); assert "smoke_tk" not in b
     return b
