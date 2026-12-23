@@ -1231,12 +1231,17 @@ gunner local.a local.sid:{
 	local.a.coop_psqProp = local.prop
 	local.a.coop_psqMgFails = 0
 	local.a.coop_psqMgFired = 0
+	// [squad gun 2026-12-22] ORDERS (squadcmd.scr): what he is doing with the gun, and the order that stops it (mgDisplace)
+	local.a.coop_psqMgMan = 1		// this man carries a gun of his own
+	local.a.coop_psqMgWork = 0		// 1 = looking for a place / walking to it / setting up / away from a grenade
+	local.a.coop_psqMgCan = 0		// 1 = an order: drop that at the next step
+	local.a.coop_psqMgCool = 0
+	local.a.coop_psqMgRes = 0
 	local.fired = 0
 	local.gun = NIL
 	local.crate = NIL
 	local.sup = NIL
 	local.bag = NIL
-	local.cool = 0
 	while( local.a != NULL ){
 		// what he has set up (mgSetup writes it, mgPackup and mgGiveUp clear it)
 		local.gun = local.a.coop_psqGun
@@ -1244,17 +1249,36 @@ gunner local.a local.sid:{
 		local.sup = local.a.coop_psqSup
 		local.bag = local.a.coop_psqBag
 		if( !isAlive local.a ){ break }
-		wait 1
+		// once a second; at once when an order has just brought him to his place (squadcmd.scr sendMove)
+		for( local.i = 0; local.i < 4; local.i++ ){
+			wait 0.25
+			if( local.a == NULL ){ break }
+			if( local.a.coop_psqMgGo == 1 ){ break }
+		}
 		if( local.a == NULL ){ break }
+		local.a.coop_psqMgGo = 0
 		if( local.a.coop_psqMounted != 1 ){
-			local.near = 1
-			if( level.coop_psqApos[local.sid] != NIL ){
-				if( vector_length( local.a.origin - level.coop_psqApos[local.sid] ) > 700 ){ local.near = 0 }	// the search is round him: not while he is elsewhere
+			local.ord = waitthread mgOrdered local.a
+			local.go = 0
+			if( local.a.coop_psqBusy != 1 && local.a.coop_sqMoving != 1 && level.time >= local.a.coop_psqMgCool && local.a.coop_psqBeltOut != 1 ){
+				if( local.ord == 1 ){
+					local.go = 1
+				} else if( level.coop_psqHolding[local.sid] == 1 ){
+					local.go = 1
+					if( level.coop_psqApos[local.sid] != NIL ){
+						if( vector_length( local.a.origin - level.coop_psqApos[local.sid] ) > 700 ){ local.go = 0 }	// the search is round him: not while he is elsewhere
+					}
+					if( local.go == 1 ){ local.go = waitthread mgFollowOk local.a local.sid }
+				}
 			}
-			if( level.coop_psqHolding[local.sid] == 1 && local.a.coop_psqBusy != 1 && level.time >= local.cool && local.near == 1 && local.a.coop_psqBeltOut != 1 ){
+			if( local.go == 1 ){
+				local.a.coop_psqMgCan = 0
+				local.a.coop_psqMgWork = 1
 				local.f = waitthread mgPlan local.a local.sid
 				if( local.a == NULL ){ break }
-				if( local.f == 1 ){
+				if( local.a.coop_psqMgCan == 1 ){
+					// an order came while he was looking: he has put nothing down, squadcmd.scr takes him from here
+				} else if( local.f == 1 ){
 					local.a.coop_psqMgFails = 0
 					waitthread mgSetup local.a local.sid
 					if( local.a == NULL ){ break }
@@ -1262,11 +1286,22 @@ gunner local.a local.sid:{
 					local.crate = local.a.coop_psqCrate
 					local.sup = local.a.coop_psqSup
 					local.bag = local.a.coop_psqBag
-					if( local.a.coop_psqMounted != 1 ){ local.cool = level.time + 12 }
+					if( local.a.coop_psqMounted != 1 ){
+						if( local.a.coop_psqMgCan != 1 ){ local.a.coop_psqMgCool = level.time + 12; local.a.coop_psqMgRes = 2 }
+					} else {
+						local.a.coop_psqMgRes = 1
+						if( local.ord == 1 ){
+							// he holds HERE now (squadcmd.scr's upkeep sends a man back to his spot)
+							local.a.coop_sqHold = local.a.origin
+							local.a.coop_sqTries = 0
+						}
+					}
 				} else {
 					local.a.coop_psqMgFails++
-					local.cool = level.time + 10
+					local.a.coop_psqMgCool = level.time + 10
+					local.a.coop_psqMgRes = 2
 				}
+				local.a.coop_psqMgWork = 0
 			}
 		} else {
 			local.why = waitthread mgTend local.a local.sid
@@ -1279,7 +1314,7 @@ gunner local.a local.sid:{
 				local.crate = NIL
 				local.sup = NIL
 				local.bag = NIL
-				local.cool = level.time + 4
+				local.a.coop_psqMgCool = level.time + 4
 			}
 		}
 	}
@@ -1295,6 +1330,164 @@ gunner local.a local.sid:{
 		if( local.sup != NIL && local.sup != NULL ){ local.sup remove }
 		if( local.bag != NIL && local.bag != NULL ){ local.bag remove }
 	}
+}end
+
+
+// [squad gun 2026-12-22, bug-13823] ORDERS AND THE GUN. User: "my 30 cal guy doesnt like to follow orders after hes placed
+// the gun, so he should always displace when I command him, pack up his 30 and move to whatever location I told him to".
+// Every order that takes him somewhere calls mgDisplace first (squadcmd.scr sendMove / gunBack / gunAtk): whatever he is
+// doing with the gun stops at its next step, what he has put down goes back onto him, and he is free to run - well under a
+// second. Where he was sent he sets it up again: the search (mgPlan) is then centred on the ordered place
+// (coop_psqOrdAt, valid while squadcmd.scr's coop_sqHold is set) and needs no standing player.
+
+// 1 while he is under an order that names a place
+mgOrdered local.a:{
+	if( local.a.coop_sqHold == NIL || local.a.coop_psqOrdAt == NIL ){ end 0 }
+}end 1
+
+
+// he was called off a gun and follows: he does not dig in again until the player has gone somewhere (160u from where he
+// called him), or there is an enemy and he has been back for 12s
+mgFollowOk local.a local.sid:{
+	if( local.a.coop_psqMgRecO == NIL ){ end 1 }
+	local.o = waitthread coop_mod/squadcmd.scr::ownerOf local.a
+	if( local.o != NIL ){
+		if( ( waitthread flatDist local.o.origin local.a.coop_psqMgRecO ) > 160 ){
+			local.a.coop_psqMgRecO = NIL
+			end 1
+		}
+	}
+	if( level.coop_psqThreat[local.sid] != NIL && ( level.time - local.a.coop_psqMgRecT ) > 12 ){
+		local.a.coop_psqMgRecO = NIL
+		end 1
+	}
+}end 0
+
+
+// an order has him: 1 = drop what you are doing with the gun
+mgCan local.a:{
+	if( local.a == NIL || local.a == NULL ){ end 0 }
+	if( local.a.coop_psqMgCan == 1 && local.a.coop_psqMgWork == 1 ){ end 1 }
+}end 0
+
+
+// off the gun (or off whatever he was doing with it) for an order. Returns when he is free: 1 = he can go, 0 = dead.
+// local.here 1 = he stays about here and only turns the gun: his old place is not ruled out for the next search.
+mgDisplace local.a local.here:{
+	if( local.a == NIL || local.a == NULL ){ end 0 }
+	if( !isAlive local.a ){ end 0 }
+	if( local.a.coop_psqMgMan != 1 ){ end 1 }
+	local.t0 = level.time
+	local.was = "free"
+	if( local.a.coop_psqMounted == 1 ){ local.was = "on_gun" }
+	else if( local.a.coop_psqMgWork == 1 ){ local.was = "working" }
+	else if( local.a.coop_psqPacking == 1 ){ local.was = "packing" }
+	if( local.was == "on_gun" ){
+		// the place he leaves is not a place for the next minute (mgPlan)
+		local.a.coop_psqMgOldGun = local.a.coop_psqMgGun
+		local.a.coop_psqMgOldT = level.time + 60
+	}
+	if( local.here == 1 ){ local.a.coop_psqMgOldT = 0 }
+	local.t = 0
+	if( local.a.coop_psqMgWork == 1 ){
+		local.a.coop_psqMgCan = 1
+		while( local.t < 3 ){
+			if( local.a.coop_psqMgWork != 1 ){ break }
+			wait 0.05
+			local.t = local.t + 0.05
+			if( local.a == NULL ){ end 0 }
+			if( !isAlive local.a ){ end 0 }
+		}
+	}
+	while( local.a.coop_psqPacking == 1 && local.t < 4 ){
+		wait 0.05
+		local.t = local.t + 0.05
+		if( local.a == NULL ){ end 0 }
+		if( !isAlive local.a ){ end 0 }
+	}
+	local.gun = local.a.coop_psqGun
+	if( local.gun != NIL ){
+		local.used = 0
+		if( local.gun != NULL && local.a.coop_psqMounted != 1 ){
+			for( local.i = 1; local.i <= $player.size; local.i++ ){
+				local.p = $player[local.i]
+				if( local.p == NULL ){ continue }
+				if( local.p.turret == local.gun ){ local.used = 1 }
+			}
+		}
+		if( local.used == 1 ){ waitthread mgGiveUp local.a local.gun } else { waitthread mgStow local.a }
+		if( local.a == NULL ){ end 0 }
+		if( !isAlive local.a ){ end 0 }
+	}
+	local.a.coop_psqMgCool = 0
+	local.a.coop_psqMgRes = 0
+	if( local.was != "free" ){
+		local.a.enableEnemy = 1
+		local.a.coop_psqBusy = 0
+		waitthread dbg ( "mg displace k=" + local.a.coop_psqK + " was=" + local.was + " secs=" + ( level.time - local.t0 ) )
+	}
+}end 1
+
+
+// everything he has put down goes back onto him, quickly: hands off, then gun, mount, bags and can are gone and the gun is
+// on his back in one and the same frame, he still down at it (lifted for a quarter second they shone bright in the air and
+// popped behind a man already up: filmed on m3l2, 2026-12-22). From the first line on nothing on the ground is his any more, so
+// nothing can be left behind whatever happens to him next.
+mgStow local.a:{
+	if( local.a == NIL || local.a == NULL ){ end }
+	if( local.a.coop_psqPacking == 1 ){ end }
+	local.a.coop_psqPacking = 1
+	local.a.coop_psqBusy = 1
+	local.gun = local.a.coop_psqGun
+	local.on = 0
+	if( local.a.coop_psqMounted == 1 ){ local.on = 1 }
+	if( local.gun != NIL && local.gun != NULL ){
+		local.gun targettype "none"
+		local.gun stopFiring
+		local.gun clearAimTarget
+		local.gun.coop_psqPivot = 0
+		if( local.a.coop_psqMgKeys == 1 ){
+			local.am = waitthread coop_mod/parasquad_gun.scr::ammo local.gun
+			if( local.am != NIL ){ local.a.coop_psqBelt = local.am }
+		}
+	}
+	if( local.a.coop_psqReload == 1 ){
+		// the belt he was putting in goes along (mgReload has already taken it off his count)
+		local.a.coop_psqBelt = 250
+		local.a.coop_psqReload = 0
+	}
+	if( local.on == 1 ){ waitthread mgOff local.a }
+	local.a.enableEnemy = 0
+	if( local.on == 1 ){
+		wait 0.15		// hands off the gun
+		if( local.a == NULL ){ end }
+		if( !isAlive local.a ){ local.a.coop_psqPacking = 0; end }	// (dead at the gun: it stays, the gunner thread hands it over)
+	}
+	local.gun = local.a.coop_psqGun
+	local.sup = local.a.coop_psqSup
+	local.bag = local.a.coop_psqBag
+	local.can = local.a.coop_psqCrate
+	local.a.coop_psqGun = NIL
+	local.a.coop_psqSup = NIL
+	local.a.coop_psqBag = NIL
+	local.a.coop_psqCrate = NIL
+	local.prop = local.a.coop_psqProp
+	if( local.gun != NIL && local.gun != NULL ){ local.gun.coop_psqStow = 1 }
+	if( local.gun != NIL && local.gun != NULL ){ local.gun hide; thread mgGone local.gun }
+	if( local.sup != NIL && local.sup != NULL ){ local.sup hide; thread mgGone local.sup }
+	if( local.bag != NIL && local.bag != NULL ){ local.bag hide; thread mgGone local.bag }
+	if( local.can != NIL && local.can != NULL ){ local.can hide; thread mgGone local.can }
+	if( local.prop != NIL && local.prop != NULL ){ local.prop show }
+	if( local.on == 1 ){ thread mgRearm local.a }	// (a thread: he runs while the weapon changes)
+	local.a.coop_psqPacking = 0
+}end
+
+
+// a hidden piece is taken out of the world a frame later (mgPivot lets go of it first)
+mgGone local.e:{
+	waitframe
+	waitframe
+	if( local.e != NIL && local.e != NULL ){ local.e remove }
 }end
 
 
@@ -1391,7 +1584,21 @@ mgOpen local.sg local.yaw local.strict:{
 
 // where the fire is wanted: the enemy the squad knows now, else where one was last known (up to
 // 15s ago), else 1200u down the squad's line of advance. The kind goes into level.coop_psqAimKind.
-mgAim local.sid:{
+// [squad gun] local.a under an order: the enemy he was told to attack; else a known enemy as ever; else the way his
+// player looked when he gave the order (coop_sqThr), from the ordered place.
+mgAim local.sid local.a:{
+	local.ord = 0
+	if( local.a != NIL ){ local.ord = waitthread mgOrdered local.a }
+	if( local.ord == 1 ){
+		local.t = local.a.coop_psqOrdTgt
+		if( local.t != NIL && local.t != NULL ){
+			if( isAlive local.t ){
+				level.coop_psqAimKind = "enemy"
+				local.r = local.t.origin
+				end local.r
+			}
+		}
+	}
 	local.t = level.coop_psqThreat[local.sid]
 	if( local.t != NIL ){
 		level.coop_psqAimKind = "enemy"
@@ -1405,6 +1612,14 @@ mgAim local.sid:{
 		}
 	}
 	level.coop_psqAimKind = "advance"
+	if( local.ord == 1 && local.a.coop_sqThr != NIL ){
+		local.v = local.a.coop_sqThr - local.a.coop_psqOrdAt
+		local.v[2] = 0
+		if( vector_length local.v > 32 ){
+			local.r = local.a.coop_psqOrdAt + ( vector_scale ( vector_normalize local.v ) 1200 )
+			end local.r
+		}
+	}
 	local.r = level.coop_psqApos[local.sid] + ( vector_scale ( angles_toforward ( 0 level.coop_psqAyaw[local.sid] 0 ) ) 1200 )
 }end local.r
 
@@ -1712,6 +1927,7 @@ mgSite local.a local.sid local.mode local.g local.gun local.sup local.bag local.
 	if( waitthread playerInFront local.gun local.dir local.sid ){ waitthread mgNo "player_in_front" local.g; end 0 }
 	if( waitthread mateInFront local.gun local.dir local.sid local.a ){ waitthread mgNo "squad_in_front" local.g; end 0 }
 	local.walk = waitthread flatDist local.a.origin local.seat
+	if( waitthread mgOrdered local.a ){ local.walk = waitthread flatDist local.a.coop_psqOrdAt local.seat }	// [squad gun] nearest to where he was sent
 	if( local.a.coop_rmgOn == 1 ){ local.walk = waitthread coop_mod/reinf_mg.scr::rmg_score local.a local.sid local.seat local.gun local.fyaw local.fof }	// [mgteam]
 	waitthread mgKeep local.mode local.gun local.sup local.bag local.seat local.fyaw local.arc local.top local.fof local.walk
 }end 1
@@ -1850,7 +2066,9 @@ mgPlan local.a local.sid:{
 	local.a.coop_psqBusy = 1
 	local.t0 = level.time
 	local.apos = level.coop_psqApos[local.sid]
-	local.aim = waitthread mgAim local.sid
+	local.ord = waitthread mgOrdered local.a
+	if( local.ord == 1 ){ local.apos = local.a.coop_psqOrdAt }		// [squad gun] round the place he was sent to
+	local.aim = waitthread mgAim local.sid local.a
 	local.kind = level.coop_psqAimKind
 	local.mp = level.coop_mapname
 	local.bags = 1
@@ -1866,6 +2084,7 @@ mgPlan local.a local.sid:{
 	}
 	local.ctr = local.a.origin
 	if( level.coop_psqCtr[local.sid] != NIL ){ local.ctr = level.coop_psqCtr[local.sid] }	// [mgteam]
+	if( local.ord == 1 ){ local.ctr = local.a.coop_psqOrdAt }
 	local.n = 0
 	for( local.r = 0; local.r <= 432; local.r = local.r + 72 ){
 		for( local.j = 0; local.j < 12; local.j++ ){
@@ -1888,6 +2107,7 @@ mgPlan local.a local.sid:{
 				waitframe
 				if( local.a == NULL ){ level.coop_psqPlanBusy = 0; end 0 }
 				if( !isAlive local.a ){ level.coop_psqPlanBusy = 0; end 0 }
+				if( waitthread mgCan local.a ){ level.coop_psqPlanBusy = 0; end 0 }
 			}
 		}
 	}
@@ -1920,6 +2140,7 @@ mgPlan local.a local.sid:{
 						waitframe
 						if( local.a == NULL ){ level.coop_psqPlanBusy = 0; end 0 }
 						if( !isAlive local.a ){ level.coop_psqPlanBusy = 0; end 0 }
+						if( waitthread mgCan local.a ){ level.coop_psqPlanBusy = 0; end 0 }
 					}
 				}
 			}
@@ -1943,10 +2164,17 @@ mgPlan local.a local.sid:{
 				if( vector_length( level.coop_psqCt[local.bi] - local.a.coop_psqMgBadSeat ) < 48 ){ continue }
 			}
 		}
+		// [squad gun] nor the place an order has just taken him from
+		if( local.a.coop_psqMgOldT != NIL && local.a.coop_psqMgOldGun != NIL ){
+			if( level.time < local.a.coop_psqMgOldT ){
+				if( vector_length( level.coop_psqCg[local.bi] - local.a.coop_psqMgOldGun ) < 64 ){ continue }
+			}
+		}
 		local.tried++
 		local.how = waitthread mgReach local.a level.coop_psqCt[local.bi]
 		if( local.a == NULL ){ level.coop_psqPlanBusy = 0; end 0 }
 		if( !isAlive local.a ){ level.coop_psqPlanBusy = 0; end 0 }
+		if( waitthread mgCan local.a ){ level.coop_psqPlanBusy = 0; end 0 }
 		local.wd = waitthread flatDist local.a.origin level.coop_psqCt[local.bi]
 		local.line = "mode=" + level.coop_psqCm[local.bi] + " gun=" + level.coop_psqCg[local.bi] + " yaw=" + level.coop_psqCy[local.bi] + " top=" + level.coop_psqCh[local.bi] + " fire=" + local.kind + ":" + level.coop_psqCf[local.bi] + " arc=" + level.coop_psqCx[local.bi] + " seat=" + level.coop_psqCt[local.bi] + " walk=" + local.wd + " path=" + level.coop_psqPd
 		if( local.how == 0 ){
@@ -2028,6 +2256,7 @@ mgLeg local.a local.pos local.straight local.rad local.tmo:{
 		local.t = local.t + 0.25
 		if( local.a == NULL ){ break }
 		if( !isAlive local.a ){ break }
+		if( waitthread mgCan local.a ){ break }		// [squad gun] an order
 		local.d = waitthread flatDist local.a.origin local.pos
 		if( local.d < ( local.rad + 6 ) ){ break }
 		// stalled = he is not moving (NOT 'the straight distance is not shrinking': a path round a building grows it)
@@ -2063,6 +2292,7 @@ mgWalk local.a local.pos local.how local.via:{
 	}
 	if( local.a == NULL ){ end 0 }
 	if( !isAlive local.a ){ end 0 }
+	if( waitthread mgCan local.a ){ end 0 }
 	// the last steps
 	if( local.left > 14 && local.left < 110 ){
 		if( waitthread mgLine local.a.origin local.pos ){
@@ -2112,6 +2342,7 @@ mgSetup local.a local.sid:{
 	local.got = waitthread mgWalk local.a local.a.coop_psqMgStand local.a.coop_psqMgHow local.a.coop_psqMgVia
 	if( local.a == NULL ){ end }
 	if( !isAlive local.a ){ end }
+	if( waitthread mgCan local.a ){ end }
 	if( local.got != 1 ){
 		local.wd = waitthread flatDist local.a.origin local.a.coop_psqMgStand
 		// not planned again for a minute (mgPlan)
@@ -2140,6 +2371,7 @@ mgSetup local.a local.sid:{
 	local.look remove
 	if( local.a == NULL ){ end }
 	if( !isAlive local.a ){ waitthread mgAbort local.a "died"; end }
+	if( waitthread mgCan local.a ){ waitthread mgStow local.a; end }	// [squad gun] an order: it all goes back onto him
 	// [mgteam] the MG42 team unpacks in plain sight first (coop_reinfMgSetup seconds, a window to punish)
 	if( local.a.coop_rmgOn == 1 ){
 		waitthread coop_mod/reinf_mg.scr::rmg_unpack local.a
@@ -2172,6 +2404,7 @@ mgSetup local.a local.sid:{
 		if( local.bag != NIL && local.bag != NULL ){ local.bag remove }
 		end
 	}
+	if( waitthread mgCan local.a ){ waitthread mgStow local.a; end }	// [squad gun] an order: it all goes back onto him
 	// 2. the mount: the tripod on the ground, the bipod on anything else
 	local.sup = spawn script_model
 	if( local.mode == "B" ){
@@ -2191,6 +2424,7 @@ mgSetup local.a local.sid:{
 		if( local.sup != NULL ){ local.sup remove }
 		end
 	}
+	if( waitthread mgCan local.a ){ waitthread mgStow local.a; end }	// [squad gun] an order: it all goes back onto him
 	// 3. the ammo can on the ground at his right hand (he sits to the left of the gun): clear of
 	// his knees over the whole traverse
 	local.rgt = angles_toforward ( 0 ( local.yaw - 90 ) 0 )
@@ -2217,6 +2451,7 @@ mgSetup local.a local.sid:{
 		end
 	}
 	if( !isAlive local.a ){ waitthread mgAbort local.a "died"; end }
+	if( waitthread mgCan local.a ){ waitthread mgStow local.a; end }	// [squad gun] an order: it all goes back onto him
 	// 4. the gun, off his back and onto the mount
 	local.gm = "models/statweapons/coop_30cal_para.tik"
 	if( local.a.coop_rmgOn == 1 ){ local.gm = "models/statweapons/mg42_gun.tik" }	// [mgteam] the German team's own gun
@@ -2278,6 +2513,7 @@ mgSetup local.a local.sid:{
 		end
 	}
 	if( local.gun == NULL ){ waitthread mgAbort local.a "no_gun"; end }
+	if( waitthread mgCan local.a ){ waitthread mgStow local.a; end }	// [squad gun] an order: it all goes back onto him
 	local.gun.origin = local.a.coop_psqMgGun
 	// remember his own thinks for the pack-up, then onto the gun
 	local.a.coop_psqT1 = local.a.type_idle
@@ -2288,6 +2524,9 @@ mgSetup local.a local.sid:{
 	thread mgPivot local.gun local.sup local.mode local.yaw
 	local.ok = waitthread mgMount local.a local.gun local.sid
 	if( local.a == NULL ){ end }
+	if( isAlive local.a ){
+		if( waitthread mgCan local.a ){ waitthread mgStow local.a; end }
+	}
 	if( local.ok != 1 ){
 		// (a man who died in these last moments leaves it where it stands: the gunner thread hands it to the players)
 		if( isAlive local.a ){
@@ -2308,7 +2547,8 @@ mgTend local.a local.sid:{
 	local.gun = local.a.coop_psqGun
 	if( local.gun == NIL || local.gun == NULL ){ end "gun_gone" }
 	local.apos = level.coop_psqApos[local.sid]
-	if( level.coop_psqHolding[local.sid] != 1 ){
+	local.ord = waitthread mgOrdered local.a	// [squad gun] posted here by his player: he does not go after the squad
+	if( level.coop_psqHolding[local.sid] != 1 && local.ord != 1 ){
 		if( vector_length( local.apos - local.gun.origin ) > 560 ){ end "squad_moved_on" }
 	}
 	// the belt: out = the second belt goes in (4s with the gun silent), and when that is gone too he packs up
@@ -2521,7 +2761,8 @@ mgHold local.a local.gun local.sid:{
 						local.gun targettype "none"
 						local.gun setAimTarget local.tgt
 						wait 0.5
-						if( local.gun == NULL ){ break }
+						if( local.gun == NULL || local.a == NULL ){ break }
+						if( local.a.coop_psqMounted != 1 ){ break }		// [squad gun] an order took him off it
 						local.gun startFiring
 						local.a.coop_psqMgFireT = level.time
 						waitthread dbg ( "mg suppress at=" + local.tgt.origin + " age=" + ( level.time - level.coop_psqLastThrT[local.sid] ) )
@@ -2534,6 +2775,7 @@ mgHold local.a local.gun local.sid:{
 							wait 0.25
 							local.t = local.t - 0.25
 							if( local.gun == NULL || local.a == NULL ){ break }
+							if( local.a.coop_psqMounted != 1 ){ break }
 							local.dir = angles_toforward ( 0 local.gun.angles[1] 0 )
 							if( waitthread playerInFront local.gun.origin local.dir local.sid ){ break }
 							if( waitthread mateInFront local.gun.origin local.dir local.sid local.a ){ break }
@@ -2680,6 +2922,8 @@ mgWatch local.a local.gun local.sid:{
 			local.a.coop_psqMounted = 0
 			local.a.coop_psqBusy = 1		// (the gunner thread must not plan a new site over the old gun)
 			waitthread mgRearm local.a
+			if( local.a == NULL ){ end }
+			if( local.a.coop_psqGun != local.gun ){ end }	// [squad gun] an order has already taken it up (mgStow)
 			local.a.enableEnemy = 1
 			local.a forceactivate
 			waitthread mgPackup local.a
@@ -2736,6 +2980,7 @@ mgMount local.a local.gun local.sid:{
 		wait 0.05
 		local.t = local.t + 0.05
 		if( local.gun == NULL || local.a == NULL ){ end 0 }
+		if( waitthread mgCan local.a ){ end 0 }
 		local.gp = local.gun.angles[0]
 		if( local.gp > 180 ){ local.gp = local.gp - 360 }
 		if( local.gp > ( 0 - 1.5 ) && local.gp < 1.5 ){ break }
@@ -2766,9 +3011,12 @@ mgMount local.a local.gun local.sid:{
 	thread mgWatch local.a local.gun local.sid
 	// is he AT the gun? Where the engine cannot seat him it leaves him where he stopped, hands on
 	// nothing. Then there is no gun.
-	wait 0.6
-	if( local.a == NULL || local.gun == NULL ){ end 0 }
-	if( !isAlive local.a ){ end 0 }
+	for( local.t = 0; local.t < 6; local.t++ ){
+		wait 0.1
+		if( local.a == NULL || local.gun == NULL ){ end 0 }
+		if( !isAlive local.a ){ end 0 }
+		if( waitthread mgCan local.a ){ end 0 }
+	}
 	local.base = local.gun.origin
 	if( local.gun.coop_psqBase != NIL ){ local.base = local.gun.coop_psqBase }
 	local.seat = waitthread mgSeat local.base local.gun.angles[1] local.a.coop_psqMgStand[2]
@@ -2866,6 +3114,9 @@ mgPivot local.gun local.sup local.mode local.yaw0:{
 			waitframe
 		}
 	}
+	if( local.gun != NULL ){
+		if( local.gun.coop_psqStow == 1 ){ end }		// [squad gun] already on its way up (mgStow)
+	}
 	// the pack-up takes everything from where it was set down
 	if( local.gun != NULL ){ local.gun.origin = local.base }
 	if( local.sb != NIL && local.sup != NULL ){
@@ -2961,6 +3212,8 @@ nadeRun local.a local.nade:{
 mgFlee local.a local.gun local.sid local.nade:{
 	local.np = local.nade.origin
 	local.seat = local.a.origin
+	local.a.coop_psqMgCan = 0
+	local.a.coop_psqMgWork = 1
 	local.a.coop_psqBusy = 1
 	waitthread dbg ( "mg nade at=" + local.np + " d=" + ( vector_length( local.np - local.seat ) ) )
 	waitthread mgOff local.a
@@ -2975,15 +3228,20 @@ mgFlee local.a local.gun local.sid local.nade:{
 	} else {
 		waitthread dbg "mg nade nowhere_to_go"
 	}
+	if( local.a == NULL ){ end }
+	if( !isAlive local.a ){ end }
+	if( waitthread mgCan local.a ){ local.a.coop_psqMgWork = 0; end }	// [squad gun] an order: mgDisplace takes the gun up
 	// until it has gone off
 	local.t = 0
 	while( local.nade != NULL && local.t < 6 ){
 		wait 0.25
 		local.t = local.t + 0.25
+		if( waitthread mgCan local.a ){ break }
 	}
-	wait 0.8
+	if( !( waitthread mgCan local.a ) ){ wait 0.8 }
 	if( local.a == NULL ){ end }
 	if( !isAlive local.a ){ end }
+	if( waitthread mgCan local.a ){ local.a.coop_psqMgWork = 0; end }	// [squad gun] an order: mgDisplace takes the gun up
 	// back to the gun, if it is still his to take
 	local.ok = 0
 	if( local.gun != NULL ){
@@ -3006,6 +3264,7 @@ mgFlee local.a local.gun local.sid local.nade:{
 				local.left = waitthread mgLeg local.a local.seat local.straight local.rad 8
 				if( local.a == NULL ){ end }
 				if( !isAlive local.a ){ end }
+				if( waitthread mgCan local.a ){ local.a.coop_psqMgWork = 0; end }
 				waitthread dbg ( "mg nade walkback straight=" + local.straight + " left=" + local.left )
 				if( local.left < 110 ){ break }
 			}
@@ -3020,16 +3279,19 @@ mgFlee local.a local.gun local.sid local.nade:{
 				}
 				if( local.a == NULL ){ end }
 				if( !isAlive local.a ){ end }
+				if( waitthread mgCan local.a ){ local.a.coop_psqMgWork = 0; end }
 				if( local.left < 30 && local.gun != NULL ){
 					local.ok = waitthread mgMount local.a local.gun local.sid
 					if( local.a == NULL ){ end }
 					if( !isAlive local.a ){ end }
+					if( waitthread mgCan local.a ){ local.a.coop_psqMgWork = 0; end }
 					if( local.ok != 1 ){ waitthread mgOff local.a }
 				}
 			}
 		}
 	}
 	waitthread dbg ( "mg nade back=" + local.ok )
+	local.a.coop_psqMgWork = 0
 	if( local.ok != 1 ){
 		if( local.gun != NULL ){
 			local.rp = local.gun.coop_psqRest
