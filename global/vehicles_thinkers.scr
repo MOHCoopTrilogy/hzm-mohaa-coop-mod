@@ -1148,13 +1148,24 @@ enemy_tank_think local.notattacking local.type:
 		level.sightdistance = 16000
 	if (local.notattacking != 1)
 	{
-		while ( (level.playertanktarget == 0) || (level.playertanktarget == NIL) )
-			wait 1
-		self.gun setAimTarget level.playertanktarget
-		thread enemy_tank_attack_loop self.gun
-		self.attack_thread = parm.previousthread
-		thread tank_pain self.gun
-		self.pain_thread = parm.previousthread
+		//[bug-13893] coop, maps that set level.coop_tankReact (seconds): the gun finds its own player and needs that long to react
+		if ( level.gametype != 0 && level.coop_tankReact != NIL )
+		{
+			thread coop_tank_react_loop self.gun
+			self.attack_thread = parm.previousthread
+			thread tank_pain self.gun 0
+			self.pain_thread = parm.previousthread
+		}
+		else
+		{
+			while ( (level.playertanktarget == 0) || (level.playertanktarget == NIL) )
+				wait 1
+			self.gun setAimTarget level.playertanktarget
+			thread enemy_tank_attack_loop self.gun
+			self.attack_thread = parm.previousthread
+			thread tank_pain self.gun
+			self.pain_thread = parm.previousthread
+		}
 	}
 
 	if ( self.playerstop==NIL || self.playerstop!=0 )
@@ -1897,6 +1908,119 @@ enemy_tank_attack_loop local.gun:    //self is the tank
 		}
 	}
 end
+
+
+//[bug-13893] COOP TANK GUN WITH A REACTION TIME (opt-in: level.coop_tankReact = seconds, set by the map script).
+//Player report, Berlin: "it kills us the same second we peak the corner". enemy_tank_attack_loop keeps the gun on
+//level.playertanktarget through walls and polls the sight line once a second, so the shell left 0.25 - 1 s after a
+//player showed himself, every time. Here:
+//  - the gun follows a player only while the tank has a clear line to him. When he hides it stays on the place where
+//    he was last seen (self.coop_tankMark, a script_origin, is the aim target - never a player reference);
+//  - the shot needs coop_tankReact seconds of clear line first. Out of sight for 0.4 s or more starts that over, a
+//    lamp post in between (less than 0.4 s) does not;
+//  - any player the tank can see is a target, not only the first one on the server;
+//  - the line is checked in the frame of the shot. Reload (5 s) and the stun after a hit are as before.
+//=========================================================================
+coop_tank_react_loop local.gun:{
+//=========================================================================
+	if ( self.paused == NIL ){ self.paused = 0 }
+	local.mark = spawn script_origin
+	local.mark.origin = local.gun.origin + ( ( angles_toforward local.gun.angles ) * 1000 )
+	self.coop_tankMark = local.mark
+	level thread global/vehicles_thinkers.scr::coop_tank_mark_clean self local.mark
+	local.gun turnspeed 45	//HideTank set 20: the gun no longer follows through walls, so it needs the speed to come round
+	local.gun setAimTarget local.mark
+	self thread coop_tank_ontarget local.gun
+
+	local.who = NULL
+	local.clear = 0
+	local.hidden = 0
+	local.nextShot = 0
+	local.react = level.coop_tankReact + ( randomfloat 0.5 )
+
+	while ( isAlive self ){
+		wait 0.1
+		if ( !( isAlive self ) || local.gun == NIL || local.gun == NULL ){ end }
+		if ( self.stunned == 1 || self.paused == 1 ){
+			//a hit tank has lost its man (tank_pain took the aim target away), a hidden one sees nobody
+			local.who = NULL
+			local.clear = 0
+			local.off = 1
+			continue
+		}
+		if ( local.off == 1 ){
+			local.off = 0
+			local.gun setAimTarget local.mark
+		}
+
+		local.sees = 0
+		if ( local.who != NULL ){
+			local.sees = waitthread coop_tank_sees local.gun local.who
+		}
+		if ( local.sees == 1 ){
+			local.hidden = 0
+			local.clear += 0.1
+		}
+		else{
+			local.hidden += 0.1
+			if ( local.who == NULL || local.hidden >= 0.4 ){
+				local.clear = 0
+				local.hidden = 0
+				local.react = level.coop_tankReact + ( randomfloat 0.5 )
+				local.who = waitthread coop_tank_pick local.gun
+				if ( local.who != NULL ){ local.sees = 1 }
+			}
+		}
+		if ( local.sees != 1 ){ continue }
+		local.mark.origin = local.who.origin	//the origin, like the old loop: the engine takes the gun's pitch from it (the centroid puts the shell into the wall behind him)
+
+		if ( local.clear < local.react || level.time < local.nextShot ){ continue }
+		if ( local.gun.coop_onTime == NIL || ( level.time - local.gun.coop_onTime ) > 0.15 ){ continue }
+		local.gun anim fire
+		local.gun.coop_shotTime = level.time
+		local.nextShot = level.time + 5.25
+	}
+}end
+
+//the engine's own ontarget notify (yaw within 2 degrees of the aim target), kept as a time
+coop_tank_ontarget local.gun:{
+	while ( isAlive self && local.gun != NULL ){
+		local.gun waittill ontarget
+		if ( local.gun == NULL ){ end }
+		local.gun.coop_onTime = level.time
+		waitframe
+	}
+}end
+
+//same line, same range and same point on the player as enemy_tank_attack_loop: a wall that hid him still hides him
+coop_tank_sees local.gun local.who:{
+	if ( local.who == NULL || !( isAlive local.who ) || local.who.dmteam == "spectator" ){ end 0 }
+	local.from = local.gun.origin + ( 0 0 48 )
+	if !( vector_within local.who.origin local.from level.sightdistance ){ end 0 }
+	if ( sighttrace local.who.origin local.from 1 ){ end 1 }
+}end 0
+
+//the nearest player the tank has a clear line to, or NULL
+coop_tank_pick local.gun:{
+	local.best = NULL
+	local.bestDist = 999999
+	for ( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if ( local.p == NULL ){ continue }
+		if ( local.p.flags["coopDevNoclip"] != NIL ){ continue }
+		if ( ( waitthread coop_tank_sees local.gun local.p ) != 1 ){ continue }
+		local.d = vector_length ( local.p.origin - local.gun.origin )
+		if ( local.d < local.bestDist ){
+			local.best = local.p
+			local.bestDist = local.d
+		}
+	}
+}end local.best
+
+coop_tank_mark_clean local.tank local.mark:{
+	while ( local.tank != NULL && isAlive local.tank ){ wait 1 }
+	if ( local.mark != NULL ){ local.mark remove }
+}end
 
 
 //local.collision = thread damaged_collision local.angles local.origin local.brushmodel
