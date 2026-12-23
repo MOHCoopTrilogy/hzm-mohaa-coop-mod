@@ -8,22 +8,26 @@ run: python mkblast.py <mod tree> <tree with models/fx/coop_blast_l.tik>
 """
 import re,sys,os
 #      delay count scale        spread z0  z1  up         colour            alpha life     (for a fireball of scale 3.97, centre 275 u up)
-WAVES=[(0.40,  7, (0.80,1.35), 150, 120,330,( 60,150),"0.24 0.16 0.11",0.55,(2.8,0.7)),
-       (0.80,  6, (1.00,1.60), 150, 250,300,( 90,200),"0.24 0.19 0.16",0.42,(3.2,0.8)),
-       (1.25,  5, (1.10,1.80), 130, 300,300,( 90,200),"0.24 0.20 0.18",0.34,(3.6,0.9))]
-def waves(k):
+WAVES=[(0.40,  6, (0.80,1.35), 150, 130,330,( 60,150),"0.24 0.16 0.11",0.52,(1.9,0.5)),
+       (0.85,  4, (1.00,1.60), 140, 330,260,(110,210),"0.24 0.19 0.16",0.34,(2.8,0.8)),
+       (1.30,  3, (1.10,1.80), 120, 380,240,(110,210),"0.24 0.20 0.18",0.28,(3.4,0.9))]
+# a tank blast's smoke hangs on, as the stock one does
+HANG=[(0.40,  7, (0.80,1.35), 150, 120,330,( 60,150),"0.24 0.16 0.11",0.55,(3.0,0.7)),
+      (0.80,  7, (1.05,1.70), 160, 200,330,( 60,140),"0.27 0.23 0.20",0.50,(7.0,1.5)),
+      (1.25,  7, (1.20,1.95), 150, 160,360,( 50,130),"0.29 0.26 0.24",0.48,(9.0,2.0))]
+def waves(k,W=WAVES):
     o=""
-    for dl,n,(s0,s1),sp,z0,dz,(u0,du),col,a,(l0,l1) in WAVES:
+    for dl,n,(s0,s1),sp,z0,dz,(u0,du),col,a,(l0,l1) in W:
         L=["model cfx_puff.spr","count %d"%n,"color "+col,"alpha %.2f"%a,"life %.1f %.1f"%(l0,l1),"scalemin %.2f"%(s0*k),"scalemax %.2f"%(s1*k),"scalerate 0.42",
            "offset crandom %d crandom %d range %d %d"%(sp*k,sp*k,z0*k,dz*k),"randvel crandom %d crandom %d range %d %d"%(70*k**.5,70*k**.5,u0*k**.5,du*k**.5),"friction 0.5","accel 0 0 10",
-           "angles 0 0 crandom 180","avelocity 0 0 crandom 22","fadein 0.35","fadedelay 1.0","fade"]
+           "angles 0 0 crandom 180","avelocity 0 0 crandom 22","fadein 0.35","fadedelay %.1f"%(l0*.3),"fade"]
         o+="\t\tenter commanddelay %.2f originspawn\n\t\t(\n\t\t\t%s\n\t\t)\n"%(dl,"\n\t\t\t".join(L))
     return o
-def puffs(b,k):
+def puffs(b,k,W=WAVES):
     """b: a coop_blast_* tik text; its big cloud and its puffs out, the waves in at their place"""
     pat=r"\t\tenter commanddelay [\d.]+ originspawn\n\t\t\(\n\t\t\tmodel cfx_(?:smoke_tk|puff)\.spr\n(?:(?!\t\t\)).*\n)*\t\t\)\n"
     m=re.search(pat,b); assert m   # also finds earlier waves: running it again replaces them
-    i=m.start(); b=re.sub(pat,"",b); b=b[:i]+waves(k)+b[i:]
+    i=m.start(); b=re.sub(pat,"",b); b=b[:i]+waves(k,W)+b[i:]
     b=re.sub(r"(?m)^\s*cache cfx_smoke_tk\.spr\n","",b); assert "smoke_tk" not in b
     return b
 if __name__=="__main__":
