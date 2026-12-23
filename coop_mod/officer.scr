@@ -704,7 +704,11 @@ coop_officer_spawn local.pos:{
 	thread coop_officer_reinforcements local.officer
 	thread coop_officer_death_monitor local.officer
 	thread coop_officer_hp_logger local.officer
-	thread coop_officer_guard_radio local.officer
+	if( level.coop_officer_post == 1 ){
+		thread coop_officer_post_think local.officer
+	} else {
+		thread coop_officer_guard_radio local.officer
+	}
 	thread coop_officer_brain local.officer
 	thread coop_officer_marker
 	thread coop_mod/objectives.scr::coop_obj_register
@@ -851,6 +855,16 @@ coop_spawn_bodyguard local.pos local.idx:{
 		local.guard runto level.coop_radio.origin
 		local.guard waittill movedone
 	}
+	//[user 2026-12-22] the officer keeps his post: his guards keep to the house
+	if( level.coop_officer_post == 1 && local.guard != NULL && isAlive local.guard ){
+		if( level.coop_officer_postGuardEnt == NIL || level.coop_officer_postGuardEnt == NULL ){
+			level.coop_officer_postGuardEnt = spawn script_origin origin level.coop_officer_postGuardHome
+		}
+		local.guard.leash = level.coop_officer_postGuardLeash
+		local.guard.fixedleash = 1
+		local.guard.flags["coop_personality_set"] = 1	// no flank / cover-run role: those lengthen the leash and run him outside
+		local.guard tether level.coop_officer_postGuardEnt
+	}
 	//[user 2026-10-04] held until the officer has real contact: a force-attacking guard would share the player
 	//with him (squad enemy sharing) and make the officer "aware" with no visual. The guard's own sight/hearing
 	//still works while he waits (enableEnemy 1), so a guard who sees a player fights normally.
@@ -867,7 +881,91 @@ coop_spawn_bodyguard local.pos local.idx:{
 	if( local.guard == NULL || !isAlive local.guard ){ end }
 	local.guard exec coop_mod/replace.scr::attackplayer
 	//[airealism step1] released guards join the squad layer (flag 2 = never breaks on morale)
-	if( getcvar( "coop_reinfSmart" ) != "0" && getcvar( "coop_reinfLayers" ) != "0" ){ local.guard.flags["coop_reinfSquad"] = 2 }
+	if( level.coop_officer_post != 1 && getcvar( "coop_reinfSmart" ) != "0" && getcvar( "coop_reinfLayers" ) != "0" ){ local.guard.flags["coop_reinfSquad"] = 2 }
+}end
+
+
+// STAY AT THE POST [user .110 playtest 2026-12-22], instead of coop_officer_guard_radio on a map that sets level.coop_officer_post 1
+// (officer_positions.scr: postHome / postLeash / postSpot[1..4] / postGuardHome / postGuardLeash). The engine's own leash does the
+// holding: tethered to a point, he fights, takes cover and dodges grenades, but no path takes him further from it, and he walks
+// back when something did. On top: he watches from stand 1 (the window), steps out of its line for a few seconds when he is hit
+// there, and waits by the radio (stand 4) when there is nobody to see.
+coop_officer_post_think local.officer:{
+	local.home = spawn script_origin origin level.coop_officer_postHome
+	local.officer.leash = level.coop_officer_postLeash
+	local.officer.fixedleash = 1
+	local.officer tether local.home
+	local.at = 4
+	local.moved = level.time
+	local.keep = 0
+	local.seen = 0
+	while( isAlive local.officer && level.coop_officer_alive == 1 ){
+		wait 0.25
+		if( local.officer == NULL || !isAlive local.officer ){ break }
+		if( level.coop_officer_busy == 1 ){ continue }
+		local.contact = waitthread coop_officer_contact local.officer
+		local.sees = 0
+		if( exec coop_mod/replace.scr::player_anyCanBeSeen local.officer 3000 ){ local.sees = 1; local.seen = level.time }
+		local.keep++
+		if( local.keep >= 8 ){
+			local.keep = 0
+			local.officer forceactivate
+			local.officer.enableEnemy = 1
+			local.officer.leash = level.coop_officer_postLeash
+			// only at a player he sees: with nobody in sight this order is what used to send him after them
+			if( local.contact && local.sees == 1 ){ local.officer exec coop_mod/replace.scr::attackplayer }
+		}
+		local.stood = level.time - local.moved
+		local.off = vector_length ( local.officer.origin - level.coop_officer_postHome )
+		local.to = 0
+		if( local.off > ( level.coop_officer_postLeash + 60 ) && local.stood > 3 ){
+			// a grenade, a blast or a push took him off: straight back
+			local.to = 4
+		} else if( local.at == 1 && local.stood > 1.5 && level.coop_officer_lastHit != NIL && ( level.time - level.coop_officer_lastHit ) < 0.8 ){
+			// hit at the window: out of its line
+			local.to = 2 + ( randomint 2 )
+		} else if( ( local.at == 2 || local.at == 3 ) && local.stood > ( 2.5 + ( randomint 20 ) * 0.1 ) ){
+			local.to = 1
+			// somebody is in the room or the hall: he deals with him from where he is
+			if( local.sees == 1 && ( waitthread coop_officer_post_near local.officer 400 ) == 1 ){ local.to = 0; local.moved = level.time }
+		} else if( local.at == 4 && local.contact && local.sees == 0 && local.stood > 4 && ( level.time - local.seen ) < 20 ){
+			local.to = 1
+		} else if( local.at != 4 && local.contact && ( level.time - local.seen ) > 12 && local.stood > 6 ){
+			local.to = 4
+		}
+		if( local.to != 0 ){
+			waitthread coop_officer_post_move local.officer level.coop_officer_postSpot[local.to] 4
+			local.at = local.to
+			local.moved = level.time
+		}
+	}
+	if( local.home != NULL ){ local.home remove }
+}end
+
+
+// 1 when a living player is within local.r of him
+coop_officer_post_near local.officer local.r:{
+	local.np = exec coop_mod/officer.scr::coop_nearest_player_pos
+	if( local.np == NIL ){ end 0 }
+	if( vector_length ( local.np - local.officer.origin ) < local.r ){ end 1 }
+}end 0
+
+
+// a few steps to one of his stands (local.cap seconds at most), then he fights on
+coop_officer_post_move local.officer local.spot local.cap:{
+	if( local.spot == NIL ){ end }
+	local.officer.enableEnemy = 0
+	local.officer.movedoneradius = 24
+	local.officer forceactivate
+	local.officer runto local.spot
+	local.t = level.time + local.cap
+	while( local.officer != NULL && isAlive local.officer && level.time < local.t && vector_length ( local.officer.origin - local.spot ) > 40 ){ wait 0.1 }
+	if( local.officer == NULL || !isAlive local.officer ){ end }
+	local.officer.enableEnemy = 1
+	local.officer forceactivate
+	if( waitthread coop_officer_contact local.officer ){
+		if( exec coop_mod/replace.scr::player_anyCanBeSeen local.officer 3000 ){ local.officer exec coop_mod/replace.scr::attackplayer }
+	}
 }end
 
 
@@ -950,7 +1048,7 @@ coop_officer_brain local.officer:{
 				}
 				if( local.wantheal == 1 ){
 					local.retreat_rolled = 1
-					waitthread coop_mod/feed.scr::feed_all 1 "off_heal" "The Officer slipped away to find a health post"
+					if( level.coop_officer_post != 1 ){ waitthread coop_mod/feed.scr::feed_all 1 "off_heal" "The Officer slipped away to find a health post" }
 					thread coop_officer_medkit_retreat local.officer
 				} else {
 					// Canteen sip: guaranteed once per unseen episode when under 50% HP, small heal, max 3
@@ -1124,6 +1222,11 @@ coop_officer_medkit_retreat local.officer:{
 		end
 	}
 	level.coop_officer_busy = 1					// claim BUSY now so threshold/brain calls can't interrupt the heal
+
+	if( level.coop_officer_post == 1 ){
+		thread coop_officer_post_heal local.officer
+		end
+	}
 
 	// Scan for nearest health item on this map
 	local.maxent = int(getcvar "maxentities")
@@ -1299,6 +1402,44 @@ coop_officer_medkit_retreat local.officer:{
 	local.officer.enableEnemy = 1
 	local.officer forceactivate
 	local.officer exec coop_mod/replace.scr::attackplayer
+}end
+
+
+// the heal retreat of an officer who keeps his post: to the corner out of the window's line, beside his radio, never out of the
+// house. Same price as the walk to a health post: a full minute, from the lifetime budget, and he shoots back meanwhile.
+coop_officer_post_heal local.officer:{
+	waitthread coop_mod/feed.scr::feed_all 1 "off_heal" "The Officer is falling back to his radio - stop him"
+	level.coop_xp_heal_pending = 1
+	waitthread coop_officer_post_move local.officer level.coop_officer_postSpot[2] 5
+	local.per = ( level.coop_officerMaxHp - local.officer.health ) / 60.0
+	if( local.per < 1 ){ local.per = 1 }
+	local.t = 0
+	while( local.officer != NULL && isAlive local.officer && level.coop_officer_alive == 1 && local.t < 60 ){
+		wait 1
+		local.t++
+		if( local.officer == NULL || !isAlive local.officer ){ break }
+		local.h = local.officer.health + local.per
+		if( local.h > level.coop_officerMaxHp ){ local.h = level.coop_officerMaxHp }
+		local.officer.health = local.h
+		if( ( local.t - ( int( local.t / 2 ) * 2 ) ) == 0 ){
+			local.officer forceactivate
+			if( exec coop_mod/replace.scr::player_anyCanBeSeen local.officer 3000 ){ local.officer exec coop_mod/replace.scr::attackplayer }
+		}
+		if( vector_length ( local.officer.origin - level.coop_officer_postHome ) > ( level.coop_officer_postLeash + 60 ) ){
+			waitthread coop_officer_post_move local.officer level.coop_officer_postSpot[2] 5
+		}
+	}
+	if( local.officer == NULL || !isAlive local.officer || level.coop_officer_alive != 1 ){ end }
+	local.officer.health = level.coop_officerMaxHp
+	local.officer gore_reset
+	if( level.coop_officer_heals == NIL ){ level.coop_officer_heals = 0 }
+	level.coop_officer_heals++
+	exec coop_mod/officer.scr::coop_officer_healdiag "full_heal"
+	if( (exec coop_mod/officer.scr::coop_officer_healsLeft) == 0 ){ exec coop_mod/officer.scr::coop_officer_healdiag "budget_exhausted" }
+	waitthread coop_mod/feed.scr::feed_all 1 "off_healed" "The Officer is fully healed"
+	level.coop_xp_heal_pending = 0
+	level.coop_officer_threshold_reset = 1
+	level.coop_officer_busy = 0
 }end
 
 
