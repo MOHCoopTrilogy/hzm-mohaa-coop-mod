@@ -42,10 +42,10 @@ def spots(l):
 def lay(img, field, cut, soft=0.035):
     a = np.asarray(img.convert("RGB").resize((N, N), Image.LANCZOS)).astype("f4")
     lum = a.mean(2); b = np.asarray(Image.fromarray(lum.astype("u1")).filter(ImageFilter.GaussianBlur(40))).astype("f4")
-    det = np.clip(lum / np.maximum(b, 12), 0.6, 1.3)[..., None]
+    det = np.clip(lum / np.maximum(b, 12), 0.45, 1.45)[..., None]
     k = np.clip((field - cut) / soft, 0, 1); thick = np.clip((field - cut) / 0.45, 0, 1)
-    col = np.stack([142 - 36 * thick, 13 - 6 * thick, 10 - 5 * thick], 2) * det
-    k = np.maximum(k * 0.94, np.clip((field - cut + 0.07) / 0.07, 0, 1) * 0.4)[..., None]     # a thin stain round the wet part
+    col = np.stack([80 - 32 * thick, 8 - 4 * thick, 7 - 3 * thick], 2) * det
+    k = np.maximum(k * 0.90, np.clip((field - cut + 0.07) / 0.07, 0, 1) * 0.4)[..., None]     # a thin stain round the wet part
     return Image.fromarray(np.clip(a * (1 - k) + col * k, 0, 255).astype("u1")), float((field > cut).mean())
 
 
