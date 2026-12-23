@@ -9,7 +9,7 @@ textures/coop_t1l1/legbag_canvas_g
 	{
 		map textures/coop_t1l1/legbag_canvas.jpg
 		blendFunc GL_ONE GL_ONE
-		rgbGen constant 0.42 0.42 0.38
+		rgbGen constant 0.80 0.80 0.70
 	}
 }
 textures/coop_t1l1/legbag_end_g
@@ -21,7 +21,7 @@ textures/coop_t1l1/legbag_end_g
 	{
 		map textures/coop_t1l1/legbag_end.jpg
 		blendFunc GL_ONE GL_ONE
-		rgbGen constant 0.42 0.42 0.38
+		rgbGen constant 0.80 0.80 0.70
 	}
 }
 textures/coop_t1l1/legbag_web_g
@@ -33,7 +33,7 @@ textures/coop_t1l1/legbag_web_g
 	{
 		map textures/coop_t1l1/legbag_web.jpg
 		blendFunc GL_ONE GL_ONE
-		rgbGen constant 0.40 0.40 0.36
+		rgbGen constant 0.85 0.85 0.76
 	}
 }
 textures/coop_t1l1/legbag_metal_g
@@ -45,7 +45,7 @@ textures/coop_t1l1/legbag_metal_g
 	{
 		map textures/coop_t1l1/legbag_metal.jpg
 		blendFunc GL_ONE GL_ONE
-		rgbGen constant 0.30 0.30 0.30
+		rgbGen constant 0.50 0.50 0.50
 	}
 }
 textures/coop_t1l1/legbag_rope_g
@@ -57,6 +57,6 @@ textures/coop_t1l1/legbag_rope_g
 	{
 		map textures/coop_t1l1/legbag_rope.jpg
 		blendFunc GL_ONE GL_ONE
-		rgbGen constant 0.40 0.40 0.36
+		rgbGen constant 0.85 0.85 0.76
 	}
 }
