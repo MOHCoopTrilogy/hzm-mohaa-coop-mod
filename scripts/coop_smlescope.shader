@@ -231,13 +231,20 @@ coop_smlescope_p14_foley
 	}
 }
 
+// [bug-14036] body.JPG in this folder is another gun's picture (one shared file name in the author's pack); the picture of
+// the same rifle with the grenade cup is laid out for this mesh. Drawn 1.8 times as bright, like the pack's other sheets.
 coop_smlescope_SMLEbody
 {
-	qer_editorimage textures/coop_smlescope/body.JPG
+	qer_editorimage textures/coop_smlescope/body-grenade.jpg
 	cull none
 	{
-		map textures/coop_smlescope/body.JPG
+		map textures/hzm/east/smle_body.jpg
 		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ONE
+		rgbGen const 0.80 0.80 0.80
 	}
 }
 
@@ -251,12 +258,13 @@ coop_smlescope_SMLEbolt
 	}
 }
 
+// [bug-14036] stuff.JPG is another gun's beige picture too: blued steel (docs/tools/weapon_hd/smle_steel.py)
 coop_smlescope_SMLEstuff
 {
 	qer_editorimage textures/coop_smlescope/stuff.JPG
 	cull none
 	{
-		map textures/coop_smlescope/stuff.JPG
+		map textures/hzm/east/smle_steel.jpg
 		rgbGen lightingSpherical
 	}
 }
@@ -611,13 +619,13 @@ coop_smlescope_flame_stuff2
 	}
 }
 
+// [bug-14036] the sacking wrapped round the front looked like bark: not drawn, the wooden fore-end under it shows
 coop_smlescope_cloth
 {
 	qer_editorimage textures/coop_smlescope/cloth.jpg
-	cull none
 	{
-		map textures/coop_smlescope/cloth.jpg
-		rgbGen lightingSpherical
+		map $whiteimage
+		blendFunc GL_ZERO GL_ONE
 	}
 }
 
