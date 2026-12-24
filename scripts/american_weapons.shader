@@ -1,17 +1,12 @@
 // HZM coop [bug-14028] mod copy of the xw weapon pack's file: the drum Thompson's pictures (s93_Thompson, clip50) are
-// nearly black, so brighter copies in the tone of the normal Thompson are used (docs/tools/weapon_hd/thompson50_tone.py). The rest is unchanged.
+// nearly black, so brighter copies in the tone of the normal Thompson are used (docs/tools/weapon_hd/thompson50_tone.py).
+// [bug-14082] The same for the scoped and the silenced M1 Garand (s93_garand, m1d2: garand_tone.py); the gloss under s93_garand is gone (its share was under 3 %). The rest is unchanged.
 s93_garand
 {
 	qer_editorimage textures/models/weapons/m1garand/s93_garand.tga
 	{
-		map textures/effects/s93_gloss1.tga
+		map textures/hzm/garand/s93_garand.jpg
 		rgbGen lightingSpherical
-		tcgen environmentmodel
-	}
-	{
-		map textures/models/weapons/m1garand/s93_garand.tga
-		rgbGen lightingSpherical
-		blendfunc gl_one_minus_src_alpha gl_src_alpha 
 	}
 }
 m1d
@@ -26,7 +21,7 @@ m1d2
 {
 	qer_editorimage textures/models/weapons/m1garand/M1D2.tga
 	{
-		map textures/models/weapons/m1garand/M1D2.tga
+		map textures/hzm/garand/m1d2.jpg
 		rgbGen lightingSpherical
 	}
 }
