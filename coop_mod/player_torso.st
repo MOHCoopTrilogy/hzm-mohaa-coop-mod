@@ -4953,6 +4953,69 @@ state COOP_SELFHEAL
 	}
 }
 
+// HZM coop [getup 2026-12-25] the upper body while a revived player gets up (legs DBNO_GETUP / DBNO_GETUP_FREE): action none, so
+// the whole body follows the clip. The weapons are given back 0.1 s into it (dbno.scr / medkit.scr, order untouched) and the
+// pending one waits here: no NEW_WEAPON row, so the raise plays when he is up and not over a man on his back. Entered only by
+// dbno.scr::dbno_getup. ANIMDONE_LEGS ends it even if that thread is gone.
+state COOP_GETUP
+{
+	movetype legs
+
+	camera behind
+
+	entrycommands
+	{
+		viewmodelanim idle
+	}
+
+	action
+	{
+		none				: default
+	}
+
+	states
+	{
+		KILLED				: KILLED
+
+		VEHICLE_START			: IS_USING_VEHICLE
+		TURRET_START			: IS_USING_TURRET
+		LADDER_IDLE_LEFT		: ON_LADDER
+
+		STAND				: ANIMDONE_LEGS
+	}
+}
+
+// keep the exits the same as DBNO_GETUP_FREE's in player_legs.st
+state COOP_GETUP_FREE
+{
+	movetype legs
+
+	camera behind
+
+	action
+	{
+		none				: default
+	}
+
+	states
+	{
+		KILLED				: KILLED
+
+		VEHICLE_START			: IS_USING_VEHICLE
+		TURRET_START			: IS_USING_TURRET
+		LADDER_IDLE_LEFT		: ON_LADDER
+
+		STAND				: ANIMDONE_LEGS
+		STAND				: FORWARD HAS_VELOCITY
+		STAND				: BACKWARD HAS_VELOCITY
+		STAND				: STRAFE_LEFT HAS_VELOCITY
+		STAND				: STRAFE_RIGHT HAS_VELOCITY
+		STAND				: +JUMP
+		STAND				: ATTACK_PRIMARY_BUTTON
+		STAND				: COOP_ADS
+	}
+}
+
 // HZM coop [dbshotgun] routing state: the second shot of the double barrel while aiming (see ATTACK_SHOTGUN_PRIMARY_AIM)
 state COOP_DBS_REFIRE_AIM
 {

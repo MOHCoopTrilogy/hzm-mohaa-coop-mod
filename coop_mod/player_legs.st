@@ -3372,49 +3372,57 @@ state LIMP_RIGHT
 	}
 }
 
-// [user 2026-08-10] SELF-REVIVE GET-UP. Two states so the rise is staged the way the retail
-// animations were authored: struggle up onto the knees and HOLD there while the medkit is being
-// applied, then rise to the feet only when it actually completes.
-state DBNO_GETUP_KNEES
+// HZM coop [getup 2026-12-25, user "Really just the single getting up used after DBNO if you can make the animation smooth
+// from being down/injured to getting up"] ONE movement from the injured pose (DBNO_IDLE) to the feet, for every co-op revive.
+// While he is being treated he stays in DBNO_IDLE: the old rise to the knees (0.2 s, then a hold) is gone, so a cancelled
+// channel has nothing to undo. Two states, one clip: DBNO_GETUP holds while he is on the ground, dbno.scr::dbno_getup moves
+// him to DBNO_GETUP_FREE once he is in the crouch, where moving / firing / aiming leaves the clip through a normal blend.
+// The same alias in both, so the clip runs on (Player::SetPartAnim returns early). Torso: COOP_GETUP / COOP_GETUP_FREE.
+state DBNO_GETUP
 {
 	entrycommands
 	{
-		moveposflags "crouching"
+		moveposflags "standing"
 	}
 
 	legs
 	{
-		coop_dbno_floortoknees : default
+		coop_dbno_getup : default
 	}
 
 	states
 	{
-		DBNO_GETUP_HOLD : ANIMDONE_LEGS
+		STAND : ANIMDONE_LEGS
 	}
 }
 
-// Kneeling hold - loops for as long as the channel runs. The script forces the next state on
-// completion and forces DBNO_IDLE back if the player cancels or is knocked down again.
-state DBNO_GETUP_HOLD
+// keep the exits the same as COOP_GETUP_FREE's in player_torso.st, so both halves leave in one frame
+state DBNO_GETUP_FREE
 {
 	entrycommands
 	{
-		moveposflags "crouching"
+		moveposflags "standing"
 	}
 
 	legs
 	{
-		coop_dbno_kneesidle : default
+		coop_dbno_getup : default
 	}
 
 	states
 	{
-		DBNO_GETUP_HOLD : ANIMDONE_LEGS
+		STAND : ANIMDONE_LEGS
+		STAND : FORWARD HAS_VELOCITY
+		STAND : BACKWARD HAS_VELOCITY
+		STAND : STRAFE_LEFT HAS_VELOCITY
+		STAND : STRAFE_RIGHT HAS_VELOCITY
+		STAND : +JUMP
+		STAND : ATTACK_PRIMARY_BUTTON
+		STAND : COOP_ADS
 	}
 }
 
-// The actual rise. Exits to STAND on its own when the animation finishes, so the script does not
-// have to time it.
+// The multiplayer revive (coop_mod/mp_dbno.scr) only: from the ground straight to the feet with the stock clip.
 state DBNO_GETUP_STAND
 {
 	entrycommands
