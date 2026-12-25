@@ -64,6 +64,9 @@ DoIntro: {
 	//thread global/MaintainCamera.scr::StartMaintainCamera $starttruck //[202] Smithy - we do our own camera stuff now	
 	thread handleTruckGag
 		
+	//[btcoop 2026-12-25] co-op: remembers who shows papers, opens the first gate
+	if(level.gametype != 0){ thread coop_gatePapersWatch }
+
 	//wait until the briefing is done before we continue
 	waitframe
 	$starttruck waittill drive
@@ -223,34 +226,48 @@ GateGuardDialogue: {
 	}
 	//[200] chrissstrahl - show this also in coop
 	else{
-		local.string = (loc_convert_string ("Show your papers.")) //bitch! :D
+		local.string = (loc_convert_string ("Press fire to show your papers."))	//names the key, as the original text does
 		thread global/throbtext.scr::throbtext local.string 9999
 	}
 	//[200] chrissstrahl - allow player to show papers
 	exec coop_mod/replace.scr::physics_on
+	level.coop_gateHands = 1
 
 	$starttruck setcollisionentity $truckcollide2
 
 
-	//[202] chrissstrahl - make compatrible with coop
-	//local.placetospawn = $player.origin + (0 -1000 0)
-	local.placetospawn = ( -5585.637695 5091.588867 53.654541 )
-	local.person = spawn models/human/german_wehrmact_soldier.tik origin local.placetospawn "targetname" "mrinvisible2"
-	local.person hide
-	$mrinvisible2.shuddup = 1
-	$mrinvisible2 exec global/enable_ai.scr
-	$mrinvisible2 notsolid
-	$mrinvisible2 exec coop_mod/replace.scr::turnto //[202] chrissstrahl
-	$mrinvisible2.origin = $spy.origin + (0 0 -50)
-	$mrinvisible2 waitthread askForPapers
+	//[btcoop 2026-12-25] SINGLE PLAYER ONLY. The original checks the papers with this invisible soldier. In co-op he
+	//locked the mission: with several players he never started, and alone he took no papers any more once his 12 s were
+	//over - riders are no targets (bug-2060), so he could not shoot either. Co-op uses coop_gatePapersWatch below.
+	if(level.gametype == 0){
+		//[202] chrissstrahl - make compatrible with coop
+		//local.placetospawn = $player.origin + (0 -1000 0)
+		local.placetospawn = ( -5585.637695 5091.588867 53.654541 )
+		local.person = spawn models/human/german_wehrmact_soldier.tik origin local.placetospawn "targetname" "mrinvisible2"
+		local.person hide
+		$mrinvisible2.shuddup = 1
+		$mrinvisible2 exec global/enable_ai.scr
+		$mrinvisible2 notsolid
+		$mrinvisible2 exec coop_mod/replace.scr::turnto //[202] chrissstrahl
+		$mrinvisible2.origin = $spy.origin + (0 0 -50)
+		$mrinvisible2 waitthread askForPapers
+	}
 
 	thread KillPlayerIfFailPapers
 
 	//$1stgateguard playsound DFRGM_E1L4_CK3408 //use your uniform...
 	$1stgateguard turnto $spy
     //$1stgateguard waittill turntodone
-	$1stgateguard say A_14_GermATalk1    //I need to see papers for both of you
-	$1stgateguard waittill saydone
+	if(level.gametype == 0){
+		$1stgateguard say A_14_GermATalk1    //I need to see papers for both of you
+		$1stgateguard waittill saydone
+	}else{
+		//the ride must not hang on a guard who dies in the middle of his line
+		local.t = level.time
+		$1stgateguard thread coop_gateAsk
+		while(level.coop_gateAsked == NIL && level.time - local.t < 10){ wait 0.1 }
+		if(level.coop_gateAsked == NIL){ level.coop_gateAsked = level.time }
+	}
 
 	//[202] chrissstrahl - allow to show papers right away in coop (makes this a lil faster)
 	if(level.gametype == 0){
@@ -268,14 +285,77 @@ GateGuardDialogue: {
 	
 	//[202] Smithy - TODO: look into showing papers being pulled out
 	//[200] chrissstrahl - make sure players work fine with being glued again
+	level.coop_gateHands = 0
 	exec coop_mod/replace.scr::physics_off
 
-	$1stgateguard anim A_14_GermATalk4    //if you want to board the boat you will have to see the HM
-	$1stgateguard waittill animdone
+	if(level.gametype == 0){
+		$1stgateguard anim A_14_GermATalk4    //if you want to board the boat you will have to see the HM
+		$1stgateguard waittill animdone
+	}else{
+		local.t = level.time
+		$1stgateguard thread coop_gateAnswer
+		while(level.coop_gateAnswered != 1 && level.time - local.t < 15){ wait 0.1 }
+	}
 	$spy lookat NULL
 	//$spy waitthread global/LoopAnim.scr::LoopAnimStop
     //$spy anim jeep_idle_drive //00A004_driversitstill
-	$mrinvisible2 remove
+	if($mrinvisible2){ $mrinvisible2 remove }
+}end
+
+//[btcoop 2026-12-25] CO-OP GATE. The guard asks and answers as before; the gate itself looks at every player aboard.
+//Papers in anybody's hand open it once he has asked. Papers shown up to 10 s earlier count, no second press needed.
+//60 s without papers: it opens by itself, only so that the ride can never hang for good.
+//============================================================
+coop_gateAsk: {
+//============================================================
+	self say A_14_GermATalk1    //I need to see papers for both of you
+	self waittill saydone
+	if(level.coop_gateAsked == NIL){ level.coop_gateAsked = level.time }
+}end
+
+//============================================================
+coop_gateAnswer: {
+//============================================================
+	self anim A_14_GermATalk4    //if you want to board the boat you will have to see the HM
+	self waittill animdone
+	level.coop_gateAnswered = 1
+}end
+
+//============================================================
+coop_gatePapersWatch: {
+//============================================================
+	local.shownAt = NIL
+	local.who = 0
+	local.handsAt = 0
+	while(level.GatePapersAccepted != 1){
+		for(local.i = 1; local.i <= $player.size; local.i++){
+			local.p = $player[local.i]
+			if(local.p != NULL && isAlive local.p && local.p.dmteam != "spectator"){
+				//who boards while the truck waits here comes in with physics off (playerGlue): no papers possible
+				if(level.coop_gateHands == 1 && level.time - local.handsAt >= 1){ local.p physics_on }
+				local.w = local.p getactiveweap 0
+				if(local.w != NULL && local.w != NIL && local.w.model == level.coop_itemPapers){
+					local.shownAt = level.time
+					local.who = local.p.entnum
+				}
+			}
+		}
+		if(level.time - local.handsAt >= 1){ local.handsAt = level.time }
+		if(level.coop_gateAsked != NIL){
+			if(local.shownAt != NIL && level.time - local.shownAt < 10){
+				println("^~^~^ GATE papers of player ent " + local.who + " accepted, " + (level.time - level.coop_gateAsked) + " s after the question")
+				thread coop_mod/itemhandler.scr::coop_paperPassAll $1stgateguard	//the squad's "Papers Accepted" points, as before
+				thread papersAccepted
+				end
+			}
+			if(level.time - level.coop_gateAsked > 60){
+				println("^~^~^ GATE no papers for 60 s, opens by itself")
+				thread papersAccepted
+				end
+			}
+		}
+		wait 0.1
+	}
 }end
 
 //============================================================
