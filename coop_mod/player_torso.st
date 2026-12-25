@@ -149,6 +149,8 @@ state AIM
 	// Torso slot masks to upper bones; the legs keep their run/strafe anims underneath.
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		none	: COOP_DOWNED
 		// [user 2026-09-25] MOUNTED = THE RMB AIM POSE: "when you use brace/mount in third person, it should be just like
 		// aiming over shoulder and holding right mouse down (rifle aimed, arm steady)". The mount forces COOP_ADS, so the
 		// per-weapon rows below serve it exactly as they serve RMB; the 08-27 braced-only poses (aim-over-cover /
@@ -175,6 +177,7 @@ state AIM
 	states
 	{
 		KILLED				: KILLED
+		COOP_DOWNED_AIM			: COOP_DOWNED COOP_ADS
 
 		VEHICLE_START			: IS_USING_VEHICLE
 		TURRET_START			: IS_USING_TURRET
@@ -206,6 +209,33 @@ state AIM
 		// single frame between an anim finishing and the next ANIMDONE re-pitch.
 		AIM				: +CHECK_MOVEMENT_SPEED "mainhand"
 		AIM				: -CHECK_MOVEMENT_SPEED "mainhand"
+	}
+}
+
+//[downed 2026-12-25] a downed man aiming: his whole body follows the legs state (DBNO_AIM on his back, DBNO_BELLY on his belly).
+// A state of its own because AIM re-enters itself at the end of its torso clip: with "none" that is every frame, and each
+// entry restarts the first-person aim pose.
+state COOP_DOWNED_AIM
+{
+	movetype legs
+
+	action
+	{
+		none				: default
+	}
+
+	states
+	{
+		KILLED				: KILLED
+		AIM				: !COOP_DOWNED COOP_ADS
+		STAND				: !COOP_DOWNED
+		STAND				: !COOP_ADS
+		PUTAWAY_MAIN			: PUTAWAYMAIN
+		RAISE_WEAPON			: NEW_WEAPON
+		RELOAD_WEAPON			: RELOAD
+		ATTACK_PISTOL_PRIMARY_AIM	: +ATTACK_PRIMARY IS_WEAPONCLASS_READY_TO_FIRE "mainhand" "pistol"
+		CHECK_PRIMARY_ATTACK_SEMIAUTO	: +ATTACK_PRIMARY IS_WEAPON_SEMIAUTO "mainhand" IS_WEAPON_READY_TO_FIRE "mainhand"
+		CHECK_PRIMARY_ATTACK_FULLAUTO	: ATTACK_PRIMARY !IS_WEAPON_SEMIAUTO "mainhand" IS_WEAPON_READY_TO_FIRE "mainhand"
 	}
 }
 
@@ -504,6 +534,11 @@ state ATTACK_PISTOL_PRIMARY_AIM
 
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		coop_dbno_belly_shoot	: COOP_DOWNED LEGS "DBNO_BELLY"
+		coop_dbno_belly_shoot	: COOP_DOWNED LEGS "DBNO_DRAG"
+		coop_dbno_belly_shoot	: COOP_DOWNED LEGS "DBNO_OVER"
+		coop_dbno_shoot	: COOP_DOWNED
 		// HZM coop [user 2026-08-24] PRONE. These action blocks ALREADY select by stance via
 		// POSITION_TYPE "crouching"/"standing", and the prone legs state calls moveposflags "prone",
 		// so POSITION_TYPE "prone" is true for free. Listed FIRST because the first match wins - the
@@ -1076,6 +1111,11 @@ state ATTACK_PISTOL_PRIMARY
 
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		coop_dbno_belly_shoot	: COOP_DOWNED LEGS "DBNO_BELLY"
+		coop_dbno_belly_shoot	: COOP_DOWNED LEGS "DBNO_DRAG"
+		coop_dbno_belly_shoot	: COOP_DOWNED LEGS "DBNO_OVER"
+		coop_dbno_shoot	: COOP_DOWNED
 		// [user 2026-09-25] MOUNTED = THE RMB AIM POSE: "when you use brace/mount in third person, it should be just like
 		// aiming over shoulder and holding right mouse down (rifle aimed, arm steady)". The mount forces COOP_ADS, so the
 		// per-weapon rows below serve it exactly as they serve RMB; the 08-27 braced-only poses (aim-over-cover /
@@ -1296,6 +1336,11 @@ state ATTACK_PISTOL_SECONDARY
 
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		coop_butt_prone	: COOP_DOWNED LEGS "DBNO_BELLY"
+		coop_butt_prone	: COOP_DOWNED LEGS "DBNO_DRAG"
+		coop_butt_prone	: COOP_DOWNED LEGS "DBNO_OVER"
+		coop_butt_supine	: COOP_DOWNED
 		// [pass3, bug-2126] prone/supine rows - this state was missed by the 08-25 sweep
 		coop_butt_supine		: COOP_SUPINE
 		coop_butt_prone		: POSITION_TYPE "prone"
@@ -2033,6 +2078,11 @@ state PUTAWAY_PISTOL
 	
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		coop_prone_lower	: COOP_DOWNED LEGS "DBNO_BELLY"
+		coop_prone_lower	: COOP_DOWNED LEGS "DBNO_DRAG"
+		coop_prone_lower	: COOP_DOWNED LEGS "DBNO_OVER"
+		coop_dbno_lower	: COOP_DOWNED
 		coop_prone_lower		: POSITION_TYPE "prone"
             beretta_crouch_lower		: IS_WEAPON_ACTIVE "mainhand" "Beretta" POSITION_TYPE "crouching"
 		beretta_stand_lower	      : IS_WEAPON_ACTIVE "mainhand" "Beretta"
@@ -2405,6 +2455,11 @@ state RAISE_PISTOL
 	
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		coop_prone_raise	: COOP_DOWNED LEGS "DBNO_BELLY"
+		coop_prone_raise	: COOP_DOWNED LEGS "DBNO_DRAG"
+		coop_prone_raise	: COOP_DOWNED LEGS "DBNO_OVER"
+		coop_dbno_raise	: COOP_DOWNED
 		coop_prone_raise		: POSITION_TYPE "prone"
 		beretta_crouch_raise          : IS_NEW_WEAPON "mainhand" "Beretta" POSITION_TYPE "crouching"
 		beretta_stand_raise	      : IS_NEW_WEAPON "mainhand" "Beretta"
@@ -2873,6 +2928,27 @@ state RELOAD_PISTOL
 
 	action
 	{
+		//[downed 2026-12-25] a downed man lies on his back or his belly (player_legs.st DBNO_*): the torso only adds this on top
+		coop_prone_reload_beretta	: COOP_DOWNED LEGS "DBNO_BELLY" IS_WEAPON_ACTIVE "mainhand" "Beretta"
+		coop_prone_reload_beretta	: COOP_DOWNED LEGS "DBNO_DRAG" IS_WEAPON_ACTIVE "mainhand" "Beretta"
+		coop_prone_reload_beretta	: COOP_DOWNED LEGS "DBNO_OVER" IS_WEAPON_ACTIVE "mainhand" "Beretta"
+		coop_prone_reload_p38	: COOP_DOWNED LEGS "DBNO_BELLY" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
+		coop_prone_reload_p38	: COOP_DOWNED LEGS "DBNO_DRAG" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
+		coop_prone_reload_p38	: COOP_DOWNED LEGS "DBNO_OVER" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
+		coop_prone_reload_histandard	: COOP_DOWNED LEGS "DBNO_BELLY" IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
+		coop_prone_reload_histandard	: COOP_DOWNED LEGS "DBNO_DRAG" IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
+		coop_prone_reload_histandard	: COOP_DOWNED LEGS "DBNO_OVER" IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
+		coop_prone_reload_c96	: COOP_DOWNED LEGS "DBNO_BELLY" IS_WEAPON_ACTIVE "mainhand" "Mauser C96"
+		coop_prone_reload_c96	: COOP_DOWNED LEGS "DBNO_DRAG" IS_WEAPON_ACTIVE "mainhand" "Mauser C96"
+		coop_prone_reload_c96	: COOP_DOWNED LEGS "DBNO_OVER" IS_WEAPON_ACTIVE "mainhand" "Mauser C96"
+		coop_prone_reload_pistol	: COOP_DOWNED LEGS "DBNO_BELLY"
+		coop_prone_reload_pistol	: COOP_DOWNED LEGS "DBNO_DRAG"
+		coop_prone_reload_pistol	: COOP_DOWNED LEGS "DBNO_OVER"
+		coop_dbno_reload_beretta	: COOP_DOWNED IS_WEAPON_ACTIVE "mainhand" "Beretta"
+		coop_dbno_reload_p38	: COOP_DOWNED IS_WEAPON_ACTIVE "mainhand" "Walther P38"
+		coop_dbno_reload_histandard	: COOP_DOWNED IS_WEAPON_ACTIVE "mainhand" "Hi-Standard Silenced"
+		coop_dbno_reload_c96	: COOP_DOWNED IS_WEAPON_ACTIVE "mainhand" "Mauser C96"
+		coop_dbno_reload	: COOP_DOWNED
 		// HZM coop [prone pistol reload 2026-10-12] per pistol, each as long as its standing reload (anims_shared.txt); first match wins
 		coop_prone_reload_beretta	: POSITION_TYPE "prone" IS_WEAPON_ACTIVE "mainhand" "Beretta"
 		coop_prone_reload_p38	: POSITION_TYPE "prone" IS_WEAPON_ACTIVE "mainhand" "Walther P38"
@@ -2940,6 +3016,7 @@ state RELOAD_WEBLEY
 
 	action
 	{
+		coop_dbno_webley_start	: COOP_DOWNED
 		//[reload audit phase B 2026-10-05] user: "revolvers should also drop old shells" - the same torso clip, plus the
 		//star extractor throwing ALL fired cases at the break-open (anims_shared.txt coop_reload_webley_start)
 		coop_reload_webley_start	     	: default
@@ -2981,6 +3058,7 @@ state RELOAD_WEBLEY_SINGLE
 	}
 	action
 	{
+		coop_dbno_webley_fetch	: COOP_DOWNED
 		coop_reload_webley_fetch	: default
 	}
 	states
@@ -3015,6 +3093,7 @@ state RELOAD_WEBLEY_FETCH_FORCED
 	}
 	action
 	{
+		coop_dbno_webley_fetch	: COOP_DOWNED
 		coop_reload_webley_fetch	: default
 	}
 	states
@@ -3030,6 +3109,7 @@ state RELOAD_WEBLEY_SEAT
 	movetype legs
 	action
 	{
+		coop_dbno_webley_seat	: COOP_DOWNED
 		coop_reload_webley_seat	: default
 	}
 	states
@@ -3057,6 +3137,7 @@ state RELOAD_WEBLEY_SEAT_FORCED
 	movetype legs
 	action
 	{
+		coop_dbno_webley_seat	: COOP_DOWNED
 		coop_reload_webley_seat	: default
 	}
 	states
@@ -3076,6 +3157,7 @@ state RELOAD_WEBLEY_BREAK_END
 	}
 	action
 	{
+		coop_dbno_webley_end	: COOP_DOWNED
 		WEBLEY_reload_end	: default
 	}
 	states
@@ -3139,6 +3221,7 @@ state RELOAD_WEBLEY_END
 	
 	action
 	{
+		coop_dbno_webley_end	: COOP_DOWNED
 		WEBLEY_reload_end	        	: default
 	}
 
@@ -3163,6 +3246,7 @@ state RELOAD_M10
 
 	action
 	{
+		coop_dbno_m10_start	: COOP_DOWNED
 		//[reload audit phase B 2026-10-05] user: "revolvers should also drop old shells" - the same torso clip, plus the
 		//star extractor throwing ALL fired cases at the break-open (anims_shared.txt coop_reload_m10_start)
 		coop_reload_m10_start	     	: default
@@ -3204,6 +3288,7 @@ state RELOAD_M10_SINGLE
 	}
 	action
 	{
+		coop_dbno_m10_fetch	: COOP_DOWNED
 		coop_reload_m10_fetch	: default
 	}
 	states
@@ -3238,6 +3323,7 @@ state RELOAD_M10_FETCH_FORCED
 	}
 	action
 	{
+		coop_dbno_m10_fetch	: COOP_DOWNED
 		coop_reload_m10_fetch	: default
 	}
 	states
@@ -3253,6 +3339,7 @@ state RELOAD_M10_SEAT
 	movetype legs
 	action
 	{
+		coop_dbno_m10_seat	: COOP_DOWNED
 		coop_reload_m10_seat	: default
 	}
 	states
@@ -3280,6 +3367,7 @@ state RELOAD_M10_SEAT_FORCED
 	movetype legs
 	action
 	{
+		coop_dbno_m10_seat	: COOP_DOWNED
 		coop_reload_m10_seat	: default
 	}
 	states
@@ -3299,6 +3387,7 @@ state RELOAD_M10_BREAK_END
 	}
 	action
 	{
+		coop_dbno_m10_end	: COOP_DOWNED
 		coop_reload_m10_end	: default
 	}
 	states
@@ -3362,6 +3451,7 @@ state RELOAD_M10_END
 	
 	action
 	{
+		coop_dbno_m10_end	: COOP_DOWNED
 		coop_reload_m10_end	        	: default
 	}
 
@@ -3385,6 +3475,7 @@ state RELOAD_NAGANTREV
 
 	action
 	{
+		coop_dbno_nagant_start	: COOP_DOWNED
 		nagantrev_reload_start		: default
 	}
 
@@ -3426,6 +3517,7 @@ state RELOAD_NAGANTREV_SINGLE
 	}
 	action
 	{
+		coop_dbno_nagant_fetch	: COOP_DOWNED
 		coop_reload_nagantrev_fetch	: default
 	}
 	states
@@ -3460,6 +3552,7 @@ state RELOAD_NAGANTREV_FETCH_FORCED
 	}
 	action
 	{
+		coop_dbno_nagant_fetch	: COOP_DOWNED
 		coop_reload_nagantrev_fetch	: default
 	}
 	states
@@ -3475,6 +3568,7 @@ state RELOAD_NAGANTREV_SEAT
 	movetype legs
 	action
 	{
+		coop_dbno_nagant_seat	: COOP_DOWNED
 		coop_reload_nagantrev_seat	: default
 	}
 	states
@@ -3502,6 +3596,7 @@ state RELOAD_NAGANTREV_SEAT_FORCED
 	movetype legs
 	action
 	{
+		coop_dbno_nagant_seat	: COOP_DOWNED
 		coop_reload_nagantrev_seat	: default
 	}
 	states
@@ -3521,6 +3616,7 @@ state RELOAD_NAGANTREV_BREAK_END
 	}
 	action
 	{
+		coop_dbno_nagant_end	: COOP_DOWNED
 		nagantrev_reload_end	: default
 	}
 	states
@@ -3585,6 +3681,7 @@ state RELOAD_NAGANTREV_END
 	
 	action
 	{
+		coop_dbno_nagant_end	: COOP_DOWNED
 		nagantrev_reload_end	      : default
 	}
 

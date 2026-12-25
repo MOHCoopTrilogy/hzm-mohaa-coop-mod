@@ -2758,6 +2758,12 @@ state DBNO_COLLAPSE
 	}
 }
 
+//[downed 2026-12-25] A DOWNED PLAYER ON HIS BACK AND ON HIS BELLY. COOP_DOWNED (coop_setdbno, dbno.scr) picks this set; the PvP
+// revive (mp_dbno.scr) does not set it and keeps DBNO_IDLE <-> DBNO_CRAWL as before.
+// Back: IDLE (writhes), AIM (pistol up: COOP_DOWNED_ARMED = fired, aimed or reloaded in the last 1.5 s), SCOOT (backward).
+// Forward or sideways: OVER -> DRAG, and he stays on his BELLY when he stops, so tapping the key does not roll him to and fro.
+// ROLLBACK when he goes backward or has to be on his back (COOP_DOWNED_ONBACK: he is being revived, or loads a revolver).
+// All of them keep moveposflags "crouching": that is what sets his speed and his height, and neither changes here.
 state DBNO_IDLE
 {
 	entrycommands
@@ -2772,12 +2778,158 @@ state DBNO_IDLE
 
 	states
 	{
+		DBNO_SCOOT : COOP_DOWNED BACKWARD HAS_VELOCITY
+		DBNO_SCOOT : COOP_DOWNED_ONBACK HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED FORWARD HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_LEFT HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_RIGHT HAS_VELOCITY
+		DBNO_AIM : COOP_DOWNED_ARMED
+
 		DBNO_CRAWL : FORWARD HAS_VELOCITY
 		DBNO_CRAWL : BACKWARD HAS_VELOCITY
 		DBNO_CRAWL : STRAFE_LEFT HAS_VELOCITY
 		DBNO_CRAWL : STRAFE_RIGHT HAS_VELOCITY
 
 		DBNO_IDLE : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_AIM
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_aim : default
+	}
+
+	states
+	{
+		DBNO_SCOOT : COOP_DOWNED BACKWARD HAS_VELOCITY
+		DBNO_SCOOT : COOP_DOWNED_ONBACK HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED FORWARD HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_LEFT HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_RIGHT HAS_VELOCITY
+		DBNO_IDLE : !COOP_DOWNED_ARMED
+
+		DBNO_AIM : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_OVER
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_over : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_ROLLBACK : ANIMDONE_LEGS COOP_DOWNED_ONBACK
+		DBNO_ROLLBACK : ANIMDONE_LEGS BACKWARD HAS_VELOCITY
+		DBNO_DRAG : ANIMDONE_LEGS HAS_VELOCITY
+		DBNO_BELLY : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_DRAG
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_drag : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_ROLLBACK : COOP_DOWNED_ONBACK
+		DBNO_ROLLBACK : BACKWARD HAS_VELOCITY
+		DBNO_BELLY : !HAS_VELOCITY
+
+		DBNO_DRAG : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_BELLY
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_belly : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_ROLLBACK : COOP_DOWNED_ONBACK
+		DBNO_ROLLBACK : BACKWARD HAS_VELOCITY
+		DBNO_DRAG : HAS_VELOCITY
+
+		DBNO_BELLY : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_ROLLBACK
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_rollback : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_SCOOT : ANIMDONE_LEGS BACKWARD HAS_VELOCITY
+		DBNO_AIM : ANIMDONE_LEGS COOP_DOWNED_ARMED
+		DBNO_IDLE : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_SCOOT
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_scoot : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_AIM : !HAS_VELOCITY COOP_DOWNED_ARMED
+		DBNO_IDLE : !HAS_VELOCITY
+		DBNO_OVER : FORWARD !COOP_DOWNED_ONBACK
+		DBNO_OVER : STRAFE_LEFT !BACKWARD !COOP_DOWNED_ONBACK
+		DBNO_OVER : STRAFE_RIGHT !BACKWARD !COOP_DOWNED_ONBACK
+
+		DBNO_SCOOT : ANIMDONE_LEGS
 	}
 }
 
@@ -2811,6 +2963,24 @@ state DBNO_BLEEDOUT
 	legs
 	{
 		coop_dbno_bleedout : default
+	}
+
+	states
+	{
+	}
+}
+
+// [downed 2026-12-25] the end on his belly: he lies still, no way out but the respawn or a forced state (dbno.scr::dbno_slump)
+state DBNO_BELLY_LAST
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_belly : default
 	}
 
 	states
