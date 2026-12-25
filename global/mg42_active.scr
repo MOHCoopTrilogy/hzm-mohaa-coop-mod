@@ -215,6 +215,7 @@ mg42_gunner_start:{
 
 	self.gunner_thread = local
 	self.target_changed = 1
+	self.coop_mgLost = NIL
 
 //=========================================================================
 	mg42_main_fireloop:
@@ -243,7 +244,18 @@ mg42_gunner_start:{
 		}
 		
 		self.gunner reload_mg42
-		self.gunner waittill animdone
+		//[bug-13931] at most 6 s (the reload takes 4.4): a gunner who hears something meanwhile can lose the end of the
+		//animation, and the gun was silent from then on
+		if( self.coop_mgReload == NIL ){ self.coop_mgReload = 0 }
+		self.coop_mgReload++
+		self.coop_mgReloaded = 0
+		thread coop_mg42_reloaded self.coop_mgReload
+		local.rl = 0
+		while( self != NULL && self.gunner != NULL && self.coop_mgReloaded != self.coop_mgReload && local.rl < 60 ){
+			wait .1
+			local.rl++
+		}
+		if( self == NULL || self.gunner == NULL ){ end }
 		self.target_changed = 1
 	 
 		self.reload_counter = 0
@@ -268,6 +280,9 @@ mg42_gunner_start:{
 		self.isfiring = 0
 		self.target_changed = 1
 		self.player_enemy = 0 		//[200] Smithy - reset player_enemy var as we have multiple players now
+		self.coop_mgOwn = self.setaimtarget	//[bug-13916] chosen here, not given by a map script
+		self.coop_mgLost = NIL
+		self.coop_mgSwitched = 0
 	}
 	else if (self.setaimtarget != self.current_target)
 	{
@@ -309,15 +324,23 @@ mg42_gunner_start:{
 	}
 	
 	//*** check distance and line of sight to target, if outside distance or not visible, stop firing
-	if !(self.gunner cansee self.current_target (self.maxyawoffset * 2) self.max_range){
+	local.see = self.gunner cansee self.current_target (self.maxyawoffset * 2) self.max_range
+	//[bug-13916] that angle is measured from where he looks now: a target he switched to can stand at the other end of the arc
+	if( !local.see && self.coop_mgSwitched == 1 ){ local.see = waitthread coop_mg42_reach self.current_target }
+	if !( local.see ){
 	//		println self " can't see it's current target: " self.current_target
 		wait self.cover_time
 		self stopfiring
 		self setaimtarget NULL
 		self.isfiring = 2	// 2 to represent "wants to fire"
+		if( self.coop_mgLost == NIL ){ self.coop_mgLost = level.time - self.cover_time }
+		waitthread coop_mg42_switch
 		wait .5
+		//[bug-13916] asked twice a round: the rounds are up to 2 s long
+		if( self != NULL && self.gunner != NULL ){ waitthread coop_mg42_switch }
 		goto mg42_main_fireloop
 	}else{
+		self.coop_mgLost = NIL
 		//[200] Smithy - self.player_enemy reinstated
 		if (!self.player_enemy && self.current_target.targetname == "player"){	//chrissstrahl - make this coop compatible
 			//*** check to see if the player is disguised
@@ -520,6 +543,74 @@ disable:{
 }end
 
 
+
+//the number keeps a late signal of one reload from ending the next one
+coop_mg42_reloaded local.n:{
+	self.gunner waittill animdone
+	if( self != NULL ){ self.coop_mgReloaded = local.n }
+}end
+
+//=========================================================================
+// [bug-13916, user 2026-12-23] The gun kept its first target until he died: with that player behind a wall it did not fire at
+// anybody else standing in front of it. After 1.8 s without sight of him (the loop adds up to half a second) it takes the nearest
+// other player its gunner sees inside the gun's arc, pitch and range. Nobody else in sight: the old target stays, as before.
+// Never: a target given by a map script, Omaha (level.coop_mgNoSwitch), a gunner who is not German, single player, one player.
+// The turn itself is the engine's (turnspeed), the clock starts again with the new target.
+coop_mg42_switch:{
+//=========================================================================
+	if( level.gametype == 0 || level.coop_mgNoSwitch == 1 || $player.size < 2 ){ end }
+	if( self.coop_mgLost == NIL || level.time - self.coop_mgLost < 1.8 ){ end }
+	if( self.coop_mgOwn == NIL || self.coop_mgOwn == NULL || self.setaimtarget != self.coop_mgOwn ){ end }
+	if( !( isAlive self.gunner ) || self.gunner.team != "german" ){ end }
+	//nobody has given himself away yet: this gun does not find him either
+	if( self.gunner.flags["coop_isAttacking"] != 1 ){
+		if( level.coop_threatbias == "ignoreme" ){ end }
+		if( ( level.coop_stealthMap == 1 || level.coop_enableDisguises == 1 ) && level.alarm != 1 ){ end }
+	}
+	local.best = NULL
+	local.bestD = 999999
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || local.p == self.setaimtarget ){ continue }
+		local.d = vector_length( local.p.origin - self.origin )
+		if( local.d >= local.bestD ){ continue }
+		if( ( waitthread coop_mg42_canTake local.p ) != 1 ){ continue }
+		local.best = local.p
+		local.bestD = local.d
+	}
+	if( local.best == NULL ){ end }
+	self.setaimtarget = local.best
+	self.coop_mgOwn = local.best
+	self.coop_mgSwitched = 1
+	self.coop_mgLost = NIL
+	self.player_enemy = 0
+}end
+
+// 1 = a living player who may be shot at, seen by the gunner and inside what the gun can reach
+coop_mg42_canTake local.p:{
+	//isSpectator: a dead player who waits for the respawn is alive with full health and still in his team (bug-13928)
+	if( !( isAlive local.p ) || local.p.health <= 0 || local.p.dmteam == "spectator" || local.p.isSpectator ){ end 0 }
+	if( local.p.flags["coop_isActive"] != 1 || local.p.flags["coopDevNoclip"] != NIL ){ end 0 }
+	if( local.p.flags["coop_dbno_active"] == 1 || local.p.flags["coop_dbno_dead"] == 1 || local.p.flags["coop_busted"] == 1 ){ end 0 }
+	if( local.p.is_disguised == 1 || local.p.threatbias < ( 0 - 6000 ) ){ end 0 }	//ignoreme: spawn protection, scenes
+	local.r = waitthread coop_mg42_reach local.p
+}end local.r
+
+// 1 = the gunner sees him, wherever he looks now, and the gun can turn to him
+coop_mg42_reach local.p:{
+	if !( self.gunner cansee local.p 360 self.max_range ){ end 0 }
+	local.c = vector_toangles( self.center.origin - self.origin )
+	local.a = vector_toangles( ( local.p.origin + ( 0 0 48 ) ) - self.origin )
+	local.y = abs( local.a[1] - local.c[1] )
+	if( local.y > 180 ){ local.y = 360 - local.y }
+	if( local.y > self.maxyawoffset ){ end 0 }
+	local.x = local.a[0]
+	if( local.x > 180 ){ local.x = local.x - 360 }
+	if( local.x < ( 0 - 180 ) ){ local.x = local.x + 360 }	//vector_toangles gives -359.8 as well as 0.2
+	//3 degrees over the caps still hit a standing man
+	local.pc = vector_add self.pitchcaps ( 0 0 0 )		//a map's own key is a string
+	if( local.x < ( local.pc[0] - 3 ) || local.x > ( local.pc[1] + 3 ) ){ end 0 }
+}end 1
 
 // HZM coop [307] - AI MG42 accuracy spread multiplier by connected player count (bigger = wider aim
 // offset = less accurate). coop_mg42AiAccuracyScale 0 disables it (vanilla accuracy at every count).

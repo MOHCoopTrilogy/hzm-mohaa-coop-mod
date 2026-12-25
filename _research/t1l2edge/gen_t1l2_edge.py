@@ -18,8 +18,10 @@ Static models are render-only: nothing here can be walked into, blocks a shot or
     vehicle is a brush model given to it as its collisionent (retail e1l3 truck_hull, t2l1 halftrack_mask; t1l2 has none), so
     those two are copied brush by brush, and the PaK 40 gets one built on its mesh. No surfaces: they are never drawn. The three
     script_objects that carry them (cv_col_truck, cv_col_ht, cv_col_gun) stand under the ground.
-    The truck's side boards and cab stop players and men but not a bullet (common/clip): rounds go through planks and thin
-    sheet, and the crew behind them stays hittable, as before. Chassis, bed, engine, wheels and the halftrack stop bullets.
+    The truck's side boards and cab are common/paperclip: grenades and shells hit them, a round goes through and the crew behind
+    stays hittable. common/clip (v1.10.112) let the grenades through as well; common/woodclip stops the rounds too (BulletAttack
+    looks for the exit surface without the entity it has just entered, so wood on a brush model is never passed).
+    Chassis, bed, engine, wheels and the halftrack stop bullets.
 
   python gen_t1l2_edge.py <out.pk3> [preview.png]      (TREES_BASE = game root, read only)
 """
@@ -46,8 +48,8 @@ TREES = {"commontree": ("static/tree_commontree.tik", (1.15, 1.7)), "oak": ("sta
 OUT_STATICS = range(150, 158)
 OUT_BRUSHES = range(893, 937)
 NONSOLID = 32                    # textures/common/nodraw, contents 0x28000000
-# collision models: targetname -> (map, targetname there, indexes of its brushes that let a bullet through)
-METAL, CLIP = 6, 30              # t1l2_sml shaders: common/metalclip 0x28000001, common/clip 0x30000 (players and monsters)
+# collision models: targetname -> (map, targetname there, indexes of its brushes that let a round through)
+METAL, SOFT = 6, 20              # t1l2_sml shaders: common/metalclip and common/paperclip, both contents 0x28000001
 COL_STOCK = {"cv_col_truck": ("maps/e1l3.bsp", "truck_hull", (0, 1, 6, 7, 15)), "cv_col_ht": ("maps/t2l1.bsp", "halftrack_mask", ())}
 # models/milkshape/pak40 at scale 2.5 (measured on the mesh; +x = the trails): convex prisms, xy outline + z range
 COL_GUN = [
@@ -120,7 +122,7 @@ def collision(b, L):
     """lumps 1, 11, 12, 13, 14 with the convoy's collision models appended"""
     g = {i: bytearray(b[L[i][0]:L[i][0] + L[i][1]]) for i in (1, 11, 12, 13)}
     sh = b[L[0][0]:L[0][0] + L[0][1]]
-    assert sh[METAL * 140:].startswith(b"textures/common/metalclip\0") and sh[CLIP * 140:].startswith(b"textures/common/clip\0")
+    assert sh[METAL * 140:].startswith(b"textures/common/metalclip\0") and sh[SOFT * 140:].startswith(b"textures/common/paperclip\0")
     ents = b[L[14][0]:L[14][0] + L[14][1]].rstrip(b"\0")
 
     def add(name, brushes, lo, hi, at):
@@ -144,7 +146,7 @@ def collision(b, L):
         out = []
         for i in range(nb):
             fs, ns, _ = struct.unpack_from("<3i", s, SL[12][0] + (fb + i) * 12)
-            out.append((CLIP if i in soft else METAL,
+            out.append((SOFT if i in soft else METAL,
                         [struct.unpack_from("<4f", s, SL[1][0] + struct.unpack_from("<i", s, SL[11][0] + (fs + j) * 12)[0] * 16) for j in range(ns)]))
         add(name, out, box[:3], box[3:], (0, -2000 - 600 * k, -900))
     out = []
