@@ -631,6 +631,7 @@ state CROUCH_IDLE
 		// fire while the player is under something they cannot stand up into.
 		PRONE_IDLE				: COOP_PRONE
 
+		CROUCH_SPRINT			: COOP_CROUCH_SPRINT HAS_VELOCITY !BLOCKED "2"
 		CROUCH_RUN_FORWARD		: RUN FORWARD HAS_VELOCITY !BLOCKED "2"
 		CROUCH_RUN_BACKWARD		: RUN BACKWARD HAS_VELOCITY !BLOCKED "2"
 		CROUCH_RUN_LEFT			: RUN STRAFE_LEFT HAS_VELOCITY !BLOCKED "2"
@@ -687,6 +688,7 @@ state CROUCH_WALK_FORWARD
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
+		CROUCH_SPRINT			: COOP_CROUCH_SPRINT HAS_VELOCITY !BLOCKED "2"
 
 		FALL_DUCKED				: FALLING
 
@@ -932,6 +934,7 @@ state CROUCH_RUN_FORWARD
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
+		CROUCH_SPRINT			: COOP_CROUCH_SPRINT HAS_VELOCITY !BLOCKED "2"
 
 		FALL_DUCKED				: FALLING
 
@@ -954,6 +957,50 @@ state CROUCH_RUN_FORWARD
 		// restart if our weapon has changed
 		CROUCH_RUN_FORWARD	: +HAS_WEAPON
 		CROUCH_RUN_FORWARD	: -HAS_WEAPON
+	}
+}
+
+// HZM coop [crouch sprint 2026-12-25] already crouched, then sprint key + forward (Player::TickSprint, coop_crouchSprint). The
+// crouch hull stays and the stand-up rows are the crouch run's, so a low ceiling keeps him down. A slide is not this state.
+state CROUCH_SPRINT
+{
+	entrycommands
+	{
+		modheight "duck"
+		movementstealth "0.25"
+		moveposflags "crouching" "running"
+	}
+
+	legs
+	{
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "PIAT"
+		coop_crouchsprint_pistol : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		coop_crouchsprint_grenade : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		coop_crouchsprint_2h : default
+	}
+
+	states
+	{
+		CROUCH_RUN_FORWARD	: !COOP_CROUCH_SPRINT
+
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
+		PRONE_IDLE			: COOP_PRONE
+
+		FALL_DUCKED			: FALLING
+
+		STAND				: JUMP CHECK_HEIGHT "stand"
+		STAND				: +CROUCH CHECK_HEIGHT "stand"
+		STAND				: VIEW_IN_WATER CHECK_HEIGHT "stand"
+
+		CROUCH_IDLE			: !HAS_VELOCITY
+		CROUCH_IDLE			: BLOCKED "2"
+
+		CROUCH_SPRINT		: +HAS_WEAPON
+		CROUCH_SPRINT		: -HAS_WEAPON
 	}
 }
 
