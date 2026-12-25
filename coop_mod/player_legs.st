@@ -2565,12 +2565,23 @@ state SPRINT_FORWARD
 
 	legs
 	{
-		// [user 2026-08-18] "the thompson sprint should be used for all two handed weapons":
-		// one-handed classes keep the alert dash, everything else (rifle/smg/mg/heavy/items)
-		// runs the Omaha Thompson beach charge (coop_sprint_2h). Condition syntax copied
-		// verbatim from the STAND idle block - .st errors ERR_DROP the server at first spawn.
-		coop_sprint_forward : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
-		coop_sprint_forward : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		// HZM coop [sprint 2026-12-25] one sprint per weapon; replaces the shared Omaha charge [2026-08-18] for guns.
+		// The mine detectors (class grenade), binoculars, papers and empty hands keep the clip they had.
+		coop_sprint_forward : IS_WEAPON_ACTIVE "mainhand" "Minedetector"
+		coop_sprint_forward : IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat"
+		coop_sprint_mp44 : IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		coop_sprint_mp40 : IS_WEAPON_ACTIVE "mainhand" "MP40"
+		coop_sprint_shotgun : IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "PIAT"
+		coop_sprint_pistol : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		coop_sprint_grenade : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		coop_sprint_rifle : IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		coop_sprint_smg : IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		coop_sprint_mg : IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		coop_sprint_rifle : IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
 		coop_sprint_2h : default
 	}
 
@@ -2579,6 +2590,10 @@ state SPRINT_FORWARD
 		// exit the INSTANT sprint ends - checked before everything else. No ANIMDONE
 		// self-transition: alert_sprint.skc is a looping anim (re-entry is a stick hazard).
 		RUN_FORWARD : !COOP_SPRINTING
+
+		// the clip belongs to the weapon now: a change on the run picks the new one, as in RUN_FORWARD
+		SPRINT_FORWARD : +HAS_WEAPON
+		SPRINT_FORWARD : -HAS_WEAPON
 
 		FALL : FALLING
 
