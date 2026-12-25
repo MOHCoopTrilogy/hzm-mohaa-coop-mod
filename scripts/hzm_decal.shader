@@ -231,6 +231,58 @@ textures/hzm/decal/na_bomb_tally
 	}
 }
 
+textures/hzm/decal/fin_ab82
+{
+	qer_editorimage textures/hzm/decal/fin_ab82.tga
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/decal/fin_ab82.tga
+		blendFunc blend
+		rgbGen lightingSpherical
+	}
+}
+
+textures/hzm/decal/fin_ab101
+{
+	qer_editorimage textures/hzm/decal/fin_ab101.tga
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/decal/fin_ab101.tga
+		blendFunc blend
+		rgbGen lightingSpherical
+	}
+}
+
+textures/hzm/decal/fin_crest
+{
+	qer_editorimage textures/hzm/decal/fin_crest.tga
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/decal/fin_crest.tga
+		blendFunc blend
+		rgbGen lightingSpherical
+	}
+}
+
+textures/hzm/decal/fin_plaque
+{
+	qer_editorimage textures/hzm/decal/fin_plaque.tga
+	cull none
+	polygonOffset
+	sort decal
+	{
+		map textures/hzm/decal/fin_plaque.tga
+		blendFunc blend
+		rgbGen lightingSpherical
+	}
+}
+
 textures/hzm/decal/moh_aa_logo
 {
 	qer_editorimage textures/mohmenu/moh_logo.tga
