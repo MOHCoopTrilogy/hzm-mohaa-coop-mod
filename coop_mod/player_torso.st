@@ -2084,7 +2084,10 @@ state PUTAWAY_PISTOL
 		coop_prone_lower	: COOP_DOWNED LEGS "DBNO_BELLY"
 		coop_prone_lower	: COOP_DOWNED LEGS "DBNO_DRAG"
 		coop_prone_lower	: COOP_DOWNED LEGS "DBNO_OVER"
-		coop_dbno_lower	: COOP_DOWNED
+		coop_dbno_lower	: COOP_DOWNED LEGS "DBNO_IDLE"
+		coop_dbno_lower	: COOP_DOWNED LEGS "DBNO_AIM"
+		coop_dbno_lower	: COOP_DOWNED LEGS "DBNO_SCOOT"
+		coop_dbno_lower	: COOP_DOWNED LEGS "DBNO_ROLLBACK"
 		coop_prone_lower		: POSITION_TYPE "prone"
             beretta_crouch_lower		: IS_WEAPON_ACTIVE "mainhand" "Beretta" POSITION_TYPE "crouching"
 		beretta_stand_lower	      : IS_WEAPON_ACTIVE "mainhand" "Beretta"
@@ -2461,7 +2464,11 @@ state RAISE_PISTOL
 		coop_prone_raise	: COOP_DOWNED LEGS "DBNO_BELLY"
 		coop_prone_raise	: COOP_DOWNED LEGS "DBNO_DRAG"
 		coop_prone_raise	: COOP_DOWNED LEGS "DBNO_OVER"
-		coop_dbno_raise	: COOP_DOWNED
+		//not while he is still falling: this clip is for a man on his back and would bend him over backwards
+		coop_dbno_raise	: COOP_DOWNED LEGS "DBNO_IDLE"
+		coop_dbno_raise	: COOP_DOWNED LEGS "DBNO_AIM"
+		coop_dbno_raise	: COOP_DOWNED LEGS "DBNO_SCOOT"
+		coop_dbno_raise	: COOP_DOWNED LEGS "DBNO_ROLLBACK"
 		coop_prone_raise		: POSITION_TYPE "prone"
 		beretta_crouch_raise          : IS_NEW_WEAPON "mainhand" "Beretta" POSITION_TYPE "crouching"
 		beretta_stand_raise	      : IS_NEW_WEAPON "mainhand" "Beretta"
