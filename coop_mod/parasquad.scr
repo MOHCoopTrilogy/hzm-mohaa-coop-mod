@@ -217,6 +217,7 @@ brain local.sid:{
 	waitthread dbg ( "brain start sid=" + local.sid )
 	thread coop_mod/squadcmd.scr::run	// [squad commands 2026-11-15] once per level: send / recall, the co-op split, the compass stars
 	thread nadeWatch local.sid
+	thread asideWatch local.sid
 	while( 1 ){
 		wait 1
 		// ---- roster ----
@@ -388,6 +389,11 @@ brain local.sid:{
 							if( local.ds > 120 && level.fl_navcc != NIL ){
 								if( ( waitthread coop_mod/discnav.scr::offnet local.a local.slot ) == 1 ){ local.ds = 0 }
 							}
+							// [bug-14162] a place he can reach, and none where he would stand in the way
+							if( local.ds > 120 && getcvar( "coop_sqAside" ) != "0" ){
+								local.slot = waitthread followSpot local.a local.slot local.mpos
+								if( local.slot == NIL ){ local.ds = 0 } else { local.ds = waitthread flatDist local.a.origin local.slot }
+							}
 							if( local.ds > 120 ){
 								local.a.movedoneradius = 64
 								// A man standing in a map cell that holds no pathnode has no path to anywhere
@@ -409,11 +415,13 @@ brain local.sid:{
 								} else {
 									waitthread post local.a local.slot 320
 									local.a runto local.slot
+									local.a.coop_psqOrdP = local.slot
 								}
 							}
 						}
 					}
 				}
+				if( getcvar( "coop_sqAside" ) != "0" ){ waitthread stillCheck local.a local.da }	// [bug-14162]
 				continue
 			}
 
@@ -830,6 +838,275 @@ tight local.g:{
 		if( local.w1 < 55 && local.w2 < 55 ){ end 1 }
 	}
 }end 0
+
+
+//=========================================================================
+// [bug-14162 2026-12-25] ROOM FOR THE PLAYER. A comrade whose follow order led to a place off the walk graph kept that
+// goal and stood where he was, once in a narrow passage and once on a staircase (Their Dying Breath, cellar): the player
+// could not pass for up to 65 s. Two rules, both on foot, no order lost:
+//   1. follow places: reachable, level, and not in a doorway or a passage narrower than two men (followSpot); a man who
+//      stands still in such a place, or whose goal has no path, gets a new place near him (stillCheck)
+//   2. a player who walks against an idle comrade for 3/4 s (player.coop_pushing, engine) makes him step aside
+//      (asideWatch), the way the stock friendlies do it (global/friendly.scr::repulsar: straight away from the player),
+//      but to a checked place. A man with an order (send, hold, cover) goes back to it once the player is past. A man at
+//      a gun, down, or in a scene (coop_psqBusy) is left alone.
+// coop_sqAside 0 = off. Without the engine getter rule 2 does nothing.
+//=========================================================================
+
+// level ground, no stair: 26u to every side within 14u of its height (rubble and slopes count as level). A drop of more than
+// 30u is a ledge beside him and no stair
+flat local.g:{
+	for( local.j = 0; local.j < 4; local.j++ ){
+		local.q = local.g + ( vector_scale ( angles_toforward ( 0 ( local.j * 90 ) 0 ) ) 26 )
+		local.tr = traced ( local.q + ( 0 0 30 ) ) ( local.q - ( 0 0 30 ) ) 1023 ( 0 0 0 ) ( 0 0 0 ) 1
+		if( local.tr["startSolid"] == 1 ){ continue }	// a wall beside him is no stair
+		if( local.tr["fraction"] >= 1.0 ){ continue }
+		local.e = local.tr["endpos"]
+		local.dz = local.e[2] - local.g[2]
+		if( local.dz > 14 || local.dz < ( 0 - 14 ) ){ end 0 }
+	}
+}end 1
+
+// a doorway or a passage narrower than two men (68u), whichever way it runs
+narrow local.g:{
+	local.c = local.g + ( 0 0 40 )
+	for( local.j = 0; local.j < 4; local.j++ ){
+		local.d = angles_toforward ( 0 ( local.j * 45 ) 0 )
+		local.w = waitthread mgFree local.c local.d 70
+		if( local.w >= 68 ){ continue }
+		local.w2 = waitthread mgFree local.c ( ( 0 0 0 ) - local.d ) 70
+		if( ( local.w + local.w2 ) < 68 ){ end 1 }
+	}
+}end 0
+
+// may he stand there: level, wide enough, nobody there
+standOk local.a local.g:{
+	if( !( waitthread flat local.g ) ){ end 0 }
+	if( waitthread narrow local.g ){ end 0 }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL || !isAlive local.p ){ continue }
+		if( vector_length( local.p.origin - local.g ) < 56 ){ end 0 }
+	}
+	for( local.k = 1; local.k <= 5; local.k++ ){
+		local.m = level.coop_psqM[local.a.coop_psqSid][local.k]
+		if( local.m == NIL || local.m == NULL || local.m == local.a ){ continue }
+		if( !isAlive local.m ){ continue }
+		if( vector_length( local.m.origin - local.g ) < 48 ){ end 0 }
+	}
+}end 1
+
+// 2 = a straight walk, 1 = the graph takes him there without a long way round, 0 = neither
+canReach local.a local.g:{
+	if( waitthread mgLine local.a.origin local.g ){ end 2 }
+	local.pd = waitthread coop_mod/sqgheng.scr::pathLen local.a local.g
+	if( local.pd <= 0 ){ end 0 }
+	if( local.pd > ( vector_length( local.g - local.a.origin ) * 2.5 ) + 192 ){ end 0 }
+}end 1
+
+// the nearest place round local.c where he may stand and which he can reach, or NIL (at most 8 looks at the ways)
+freeNear local.a local.c:{
+	local.asked = 0
+	for( local.ring = 0; local.ring <= 4; local.ring++ ){
+		local.rr = 0
+		if( local.ring == 1 ){ local.rr = 64 }
+		if( local.ring == 2 ){ local.rr = 112 }
+		if( local.ring == 3 ){ local.rr = 176 }
+		if( local.ring == 4 ){ local.rr = 256 }
+		for( local.j = 0; local.j < 8; local.j++ ){
+			if( local.ring == 0 && local.j > 0 ){ break }
+			local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.c + ( vector_scale ( angles_toforward ( 0 ( local.j * 45 ) 0 ) ) local.rr ) + ( 0 0 48 ) )
+			if( local.g == NIL ){ continue }
+			local.dz = local.g[2] - local.c[2]
+			if( local.dz > 120 || local.dz < ( 0 - 120 ) ){ continue }
+			if( !( waitthread standOk local.a local.g ) ){ continue }
+			local.asked++
+			if( local.asked > 8 ){ end NIL }
+			if( ( waitthread canReach local.a local.g ) > 0 ){ end local.g }
+		}
+	}
+}end NIL
+
+// the follow place for a wedge slot. NIL = none for now, he stays where he is
+followSpot local.a local.slot local.mpos:{
+	if( level.coop_sqPathEng != 1 ){ end local.slot }
+	local.can = waitthread canReach local.a local.slot
+	if( local.can > 0 && ( waitthread standOk local.a local.slot ) ){ end local.slot }
+	local.g = waitthread freeNear local.a local.slot
+	if( local.g != NIL ){ end local.g }
+	if( local.can > 0 ){ end local.slot }		// a narrow place is better than being left behind
+	// the slot cannot be reached. If the player can, only the slot is bad: no order. If he cannot either, it is the man
+	// who stands off the graph: the old order, and with it the way out in a straight line (walkOut)
+	if( ( waitthread coop_mod/sqgheng.scr::pathLen local.a local.mpos ) > 0 ){ end NIL }
+}end local.slot
+
+// once a second for a man who follows and is near enough: has he stood still for 2 s in a bad place, or on a dead order?
+stillCheck local.a local.da:{
+	if( !( waitthread usable local.a ) || local.a.coop_sqHold != NIL ){ end }
+	if( local.a.coop_psqMgWork == 1 || local.a.coop_psqPacking == 1 || local.a.coop_allyDown == 1 ){ end }
+	local.o = local.a.coop_psqStO
+	local.a.coop_psqStO = local.a.origin
+	if( local.a.coop_psqStN == NIL ){ local.a.coop_psqStN = 0 }
+	if( local.o == NIL ){ end }
+	if( vector_length( local.a.origin - local.o ) >= 16 ){ local.a.coop_psqStN = 0; end }
+	local.a.coop_psqStN++
+	if( local.a.coop_psqStN < 2 || local.da > 240 ){ end }
+	local.bad = 0
+	if( !( waitthread flat local.a.origin ) ){ local.bad = 1 }
+	else if( waitthread narrow local.a.origin ){ local.bad = 2 }
+	if( local.bad > 0 && local.a.coop_psqPlT != NIL ){
+		if( level.time - local.a.coop_psqPlT < 30 ){ local.bad = 0 }	// once is enough: no wandering to and fro
+	}
+	if( local.bad > 0 ){
+		local.a.coop_psqPlT = level.time
+		local.g = waitthread freeNear local.a local.a.origin
+		if( local.g == NIL ){ local.a.coop_psqStN = 0 - 6; end }	// nowhere better: asked again in 8 s
+		local.a.coop_psqStN = 0
+		local.a.coop_psqOrdP = NIL
+		thread asideGo local.a NIL local.g ( "place " + local.bad )
+		end
+	}
+	if( local.a.coop_psqOrdP != NIL && local.a.pathdist == 0 ){
+		if( ( waitthread flatDist local.a.origin local.a.coop_psqOrdP ) > 120 ){
+			// a dead goal, and he stands well: it is dropped, or the engine asks for that way every 5 s
+			println( "^~^~^ SQASIDE ent " + local.a.entnum + " drops a goal without a way " + local.a.coop_psqOrdP )
+			local.a walkto local.a.origin
+			waitthread post local.a local.a.origin 240
+		}
+		local.a.coop_psqOrdP = NIL
+	}
+}end
+
+// four times a second: does a player walk against one of this squad's men?
+asideWatch local.sid:{
+	while( level.coop_psqEnd[local.sid] != 1 ){
+		wait 0.25
+		if( getcvar( "coop_sqAside" ) == "0" ){ continue }
+		for( local.i = 1; local.i <= $player.size; local.i++ ){
+			local.p = $player[local.i]
+			local.m = NULL
+			if( local.p != NULL ){
+				if( isAlive local.p && local.p.dmteam != "spectator" ){ local.m = local.p.coop_pushing }
+			}
+			if( local.m == NIL || local.m == NULL ){ local.n[local.i] = 0; continue }
+			if( local.m.coop_psqSid != local.sid ){ local.n[local.i] = 0; continue }
+			if( local.n[local.i] == NIL ){ local.n[local.i] = 0 }
+			if( local.n[local.i] > 0 ){
+				if( local.w[local.i] != local.m.entnum || vector_length( local.p.origin - local.o[local.i] ) > 24 ){ local.n[local.i] = 0 }
+			}
+			if( local.n[local.i] == 0 ){
+				local.w[local.i] = local.m.entnum
+				local.o[local.i] = local.p.origin
+			}
+			local.n[local.i]++
+			if( local.n[local.i] < 4 ){ continue }		// 3/4 s against the same man, and no step ahead
+			local.n[local.i] = 0
+			if( !( waitthread usable local.m ) ){ continue }
+			if( local.m.coop_psqMgWork == 1 || local.m.coop_psqPacking == 1 || local.m.coop_allyDown == 1 ){ continue }
+			local.g = waitthread asideSpot local.m local.p
+			if( local.g == NIL ){
+				println( "^~^~^ SQASIDE ent " + local.m.entnum + " has no room to step aside at " + local.m.origin )
+				local.n[local.i] = 0 - 4
+				continue
+			}
+			thread asideGo local.m local.p local.g "push"
+		}
+	}
+}end
+
+// where he steps to: beside the player's way first, then on ahead of him to the first place wide enough. NIL = nowhere
+asideSpot local.a local.p:{
+	local.v = local.a.origin - local.p.origin
+	local.v[2] = 0
+	local.yaw = local.p.viewangles[1]		// (the player stands on him)
+	if( vector_length local.v > 12 ){
+		local.va = vector_toangles local.v
+		local.yaw = local.va[1]
+	}
+	local.r[1] = 64; local.r[2] = 96; local.r[3] = 144; local.r[4] = 96; local.r[5] = 160; local.r[6] = 240; local.r[7] = 340
+	local.asked = 0
+	for( local.i = 1; local.i <= 7; local.i++ ){
+		for( local.j = 1; local.j <= 5; local.j++ ){
+			if( local.i <= 3 ){
+				if( local.j == 5 ){ break }
+				local.an = 90
+				if( local.j > 2 ){ local.an = 60 }
+				if( local.j == 2 || local.j == 4 ){ local.an = 0 - local.an }
+			} else {
+				local.an = ( local.j - 3 ) * 20
+			}
+			local.g = waitthread coop_mod/officer.scr::coop_find_ground ( local.a.origin + ( vector_scale ( angles_toforward ( 0 ( local.yaw + local.an ) 0 ) ) local.r[local.i] ) + ( 0 0 48 ) )
+			if( local.g == NIL ){ continue }
+			local.dz = local.g[2] - local.a.origin[2]
+			if( local.dz < 0 ){ local.dz = 0 - local.dz }
+			if( local.dz > ( 32 + ( local.r[local.i] * 0.8 ) ) ){ continue }
+			if( !( waitthread standOk local.a local.g ) ){ continue }
+			local.asked++
+			if( local.asked > 8 ){ end NIL }
+			if( ( waitthread canReach local.a local.g ) > 0 ){ end local.g }
+		}
+	}
+}end NIL
+
+// he walks there. local.p = the player he makes room for (NIL: he only changes his place)
+asideGo local.a local.p local.g local.why:{
+	if( !( waitthread usable local.a ) ){ end }
+	local.a.coop_psqBusy = 1
+	local.held = 0
+	if( local.a.coop_sqHold != NIL ){
+		// as on a run of an order: a new order breaks it off (squadcmd.scr::moveTake), and upkeep does not take it for a mission move
+		local.held = 1
+		local.a.coop_sqMoving = 1
+		local.a.coop_sqAbort = 0
+	}
+	local.a.enableEnemy = 0
+	local.from = local.a.origin
+	local.way = NIL
+	local.a.movedoneradius = 16
+	if( ( waitthread mgLine local.a.origin local.g ) ){
+		local.way = spawn info_waypoint
+		local.way.origin = local.g
+		local.a walkto local.way
+	} else {
+		local.a walkto local.g
+	}
+	waitthread post local.a local.g 240
+	local.o = local.a.origin
+	local.still = 0
+	for( local.t = 0; local.t < 32; local.t++ ){
+		wait 0.25
+		if( local.a == NULL ){ break }
+		if( !isAlive local.a ){ break }
+		if( local.held == 1 && local.a.coop_sqAbort == 1 ){ break }
+		if( ( waitthread flatDist local.a.origin local.g ) < 22 ){ break }
+		if( vector_length( local.a.origin - local.o ) > 5 ){ local.still = 0 } else { local.still++ }
+		local.o = local.a.origin
+		if( local.still >= 8 ){ break }
+	}
+	if( local.way != NIL && local.way != NULL ){ local.way remove }
+	if( local.a == NULL ){ end }
+	if( !isAlive local.a ){ local.a.coop_psqBusy = 0; local.a.coop_sqMoving = 0; end }
+	local.left = waitthread flatDist local.a.origin local.g
+	println( "^~^~^ SQASIDE ent " + local.a.entnum + " " + local.why + " from " + local.from + " to " + local.a.origin + " left " + int( local.left ) + " held " + local.held + " t " + level.time )
+	local.a.enableEnemy = 1
+	local.a forceactivate
+	if( local.held == 1 ){
+		// back to his order once the player is past his place, at the latest after 6 s
+		for( local.t = 0; local.t < 24; local.t++ ){
+			if( local.a.coop_sqAbort == 1 || local.a.coop_sqHold == NIL || local.p == NIL || local.p == NULL ){ break }
+			if( ( waitthread flatDist local.p.origin local.a.coop_sqHold ) > 110 ){ break }
+			wait 0.25
+			if( local.a == NULL ){ end }
+			if( !isAlive local.a ){ break }
+		}
+		local.a.coop_sqMoving = 0
+	}
+	local.a.coop_psqBusy = 0
+	waitthread post local.a local.a.origin 240
+	if( local.held == 1 && local.a.coop_sqAbort != 1 && local.a.coop_sqHold != NIL && isAlive local.a ){
+		thread coop_mod/squadcmd.scr::backToCover local.a
+	}
+}end
 
 
 // the player whose muzzle local.g is in front of (within 420u down his aim, 30u + 4% to the side), or NIL
