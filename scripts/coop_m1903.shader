@@ -231,13 +231,20 @@ coop_m1903_p14_foley
 	}
 }
 
+// [bug-14036] body.JPG in this folder is another gun's picture (one shared file name in the author's pack); the picture of
+// the same rifle with the grenade cup is laid out for this mesh. Drawn 1.8 times as bright, like the pack's other sheets.
 coop_m1903_SMLEbody
 {
-	qer_editorimage textures/coop_m1903/body.JPG
+	qer_editorimage textures/coop_m1903/body-grenade.jpg
 	cull none
 	{
-		map textures/coop_m1903/body.JPG
+		map textures/hzm/east/smle_body.jpg
 		rgbGen lightingSpherical
+	}
+	{
+		map $whiteimage
+		blendFunc GL_DST_COLOR GL_ONE
+		rgbGen const 0.80 0.80 0.80
 	}
 }
 
@@ -251,12 +258,13 @@ coop_m1903_SMLEbolt
 	}
 }
 
+// [bug-14036] stuff.JPG is another gun's beige picture too: blued steel (docs/tools/weapon_hd/smle_steel.py)
 coop_m1903_SMLEstuff
 {
 	qer_editorimage textures/coop_m1903/stuff.JPG
 	cull none
 	{
-		map textures/coop_m1903/stuff.JPG
+		map textures/hzm/east/smle_steel.jpg
 		rgbGen lightingSpherical
 	}
 }
