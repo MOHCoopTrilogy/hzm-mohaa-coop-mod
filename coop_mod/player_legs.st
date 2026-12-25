@@ -1630,7 +1630,7 @@ state REVIVE_MEDIC
 
 	legs
 	{
-		coop_dbno_medic : default
+		coop_revive_kneel : default
 	}
 
 	states
@@ -2511,6 +2511,38 @@ state EMOTE_LOBBY_SELECT
 	}
 }
 
+
+// HZM coop [heal 2026-12-25] the helper gets up as the man he treated does. Forced by dbno.scr when the revive lands, and only
+// while his legs are still in REVIVE_MEDIC. Any move, jump, shot or aim leaves it through the normal blend.
+state REVIVE_MEDIC_UP
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_revive_up : default
+	}
+
+	states
+	{
+		STAND : ANIMDONE_LEGS
+		STAND : FORWARD
+		STAND : BACKWARD
+		STAND : STRAFE_LEFT
+		STAND : STRAFE_RIGHT
+		STAND : +JUMP
+		STAND : +CROUCH
+		FALL : FALLING
+		STAND : ATTACK_PRIMARY_BUTTON
+		STAND : +ATTACK_SECONDARY_BUTTON
+		STAND : COOP_ADS
+		STAND : +HAS_WEAPON
+		STAND : -HAS_WEAPON
+	}
+}
 
 ////////////////////////////////////////////////////////////////
 //

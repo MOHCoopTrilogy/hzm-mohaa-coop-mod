@@ -4938,7 +4938,7 @@ state COOP_SELFHEAL
 		coop_supine_aim		: COOP_SUPINE
 		coop_prone_aim			: POSITION_TYPE "prone"
 
-		coop_selfheal			: default
+		coop_heal_self			: default
 	}
 
 	states
@@ -4950,6 +4950,33 @@ state COOP_SELFHEAL
 		//Safe against sticking: medkit_use forces STAND at ALL FOUR of its exits (completion, gone
 		//inactive, moved too far), and KILLED above outranks it.
 		COOP_SELFHEAL			: ANIMDONE_TORSO
+	}
+}
+
+// HZM coop [heal 2026-12-25] the same for the medkit on a teammate (medkit.scr::medkit_teamheal), hands out in front of him
+state COOP_MATEHEAL
+{
+	movetype legs
+
+	camera behind
+
+	entrycommands
+	{
+		viewmodelanim idle
+	}
+
+	action
+	{
+		coop_supine_aim		: COOP_SUPINE
+		coop_prone_aim			: POSITION_TYPE "prone"
+
+		coop_heal_mate			: default
+	}
+
+	states
+	{
+		KILLED				: KILLED
+		COOP_MATEHEAL			: ANIMDONE_TORSO
 	}
 }
 
