@@ -167,7 +167,7 @@ state AIM
 		coop_aim_smg			: IS_WEAPON_ACTIVE "mainhand" "MP40"
 		coop_aim_mg			: IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		coop_aim_rifle			: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
-		coop_aim_pistol			: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		coop_aim_pistol_2h		: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"	//[pistol 2h 2026-12-25] both hands on it
 		coop_aim_rifle			: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
 		coop_aim_smg			: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
 		coop_aim_mg			: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
@@ -316,7 +316,7 @@ state COVER_PEEK_TORSO
 		coop_aim_smg			: IS_WEAPON_ACTIVE "mainhand" "MP40"
 		coop_aim_mg			: IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		coop_aim_rifle			: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
-		coop_aim_pistol			: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		coop_aim_pistol_2h		: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"	//[pistol 2h 2026-12-25] both hands on it
 		coop_aim_rifle			: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
 		coop_aim_smg			: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
 		coop_aim_mg			: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
@@ -545,6 +545,7 @@ state ATTACK_PISTOL_PRIMARY_AIM
 		// per-gun standing poses below would otherwise put an upright torso on a flat body.
 		coop_supine_shoot		: COOP_SUPINE
 		coop_prone_shoot_pistol	: POSITION_TYPE "prone"
+		coop_fire_pistol_2h		: COOP_ADS	//[pistol 2h 2026-12-25] fires in the same two-handed hold; the rows below only serve a shot after the sights went down
 
 		beretta_stand_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Beretta" POSITION_TYPE "standing" MOVEMENT_TYPE "running"
 		beretta_crouch_run_fire		: IS_WEAPON_ACTIVE "mainhand" "Beretta" POSITION_TYPE "crouching" MOVEMENT_TYPE "running"
@@ -1127,6 +1128,7 @@ state ATTACK_PISTOL_PRIMARY
 		// `first fire` notetrack and would discharge a round every time you worked the bolt.
 		coop_supine_shoot		: COOP_SUPINE
 		coop_prone_shoot_pistol	: POSITION_TYPE "prone"
+		coop_fire_pistol_2h		: COOP_ADS	//[pistol 2h 2026-12-25] the aimed shot out of a cover peek; from the hip it stays one-handed
 
 		// Fire from the hip when jogging, from the shoulder when
 		// walking, or standing
