@@ -293,50 +293,50 @@ coop_colt1911w_SMLEscope
 
 coop_colt1911w_webleybody
 {
-	qer_editorimage textures/coop_colt1911w/body.jpg
+	qer_editorimage textures/hzm/east/webley6_body.jpg
 	cull none
 	{
-		map textures/coop_colt1911w/body.jpg
+		map textures/hzm/east/webley6_body.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_colt1911w_webleystuff
 {
-	qer_editorimage textures/coop_colt1911w/stuff.jpg
+	qer_editorimage textures/hzm/east/webley6_parts.jpg
 	cull none
 	{
-		map textures/coop_colt1911w/stuff.jpg
+		map textures/hzm/east/webley6_parts.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_colt1911w_webleystuff2
 {
-	qer_editorimage textures/coop_colt1911w/stuff2.jpg
+	qer_editorimage textures/hzm/east/webley6_guard.jpg
 	cull none
 	{
-		map textures/coop_colt1911w/stuff2.jpg
+		map textures/hzm/east/webley6_guard.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_colt1911w_webleykamer
 {
-	qer_editorimage textures/coop_colt1911w/cylinder.jpg
+	qer_editorimage textures/hzm/east/webley6_cylinder.jpg
 	cull none
 	{
-		map textures/coop_colt1911w/cylinder.jpg
+		map textures/hzm/east/webley6_cylinder.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_colt1911w_webleyloop
 {
-	qer_editorimage textures/coop_colt1911w/loop.jpg
+	qer_editorimage textures/hzm/east/webley6_barrel.jpg
 	cull none
 	{
-		map textures/coop_colt1911w/loop.jpg
+		map textures/hzm/east/webley6_barrel.jpg
 		rgbGen lightingSpherical
 	}
 }

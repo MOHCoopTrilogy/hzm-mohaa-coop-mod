@@ -83,40 +83,40 @@ coop_g98_bayonet
 
 coop_g98_g98_bolt2
 {
-	qer_editorimage textures/coop_g98/bolt2.jpg
+	qer_editorimage textures/hzm/east/g98_sleeve.jpg
 	cull none
 	{
-		map textures/coop_g98/bolt2.jpg
+		map textures/hzm/east/g98_sleeve.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98_g98_bolt
 {
-	qer_editorimage textures/coop_g98/bolt.jpg
+	qer_editorimage textures/hzm/east/g98_bolt.jpg
 	cull none
 	{
-		map textures/coop_g98/bolt.jpg
+		map textures/hzm/east/g98_bolt.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98_g98_stuff
 {
-	qer_editorimage textures/coop_g98/stuff.jpg
+	qer_editorimage textures/hzm/east/g98_steel.jpg
 	cull none
 	{
-		map textures/coop_g98/stuff.jpg
+		map textures/hzm/east/g98_steel.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98_g98_body
 {
-	qer_editorimage textures/coop_g98/body.jpg
+	qer_editorimage textures/hzm/east/g98_body.jpg
 	cull none
 	{
-		map textures/coop_g98/body.jpg
+		map textures/hzm/east/g98_body.jpg
 		rgbGen lightingSpherical
 	}
 }

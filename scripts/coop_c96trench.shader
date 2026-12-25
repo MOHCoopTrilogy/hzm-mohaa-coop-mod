@@ -353,30 +353,30 @@ coop_c96trench_Rifleround
 
 coop_c96trench_c96_body
 {
-	qer_editorimage textures/coop_c96trench/body.jpg
+	qer_editorimage textures/hzm/east/c96t_body.jpg
 	cull none
 	{
-		map textures/coop_c96trench/body.jpg
+		map textures/hzm/east/c96t_body.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_c96trench_c96_stuff
 {
-	qer_editorimage textures/coop_c96trench/stuff.jpg
+	qer_editorimage textures/hzm/east/c96t_grip.jpg
 	cull none
 	{
-		map textures/coop_c96trench/stuff.jpg
+		map textures/hzm/east/c96t_grip.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_c96trench_c96_stuff2
 {
-	qer_editorimage textures/coop_c96trench/stuff2.jpg
+	qer_editorimage textures/hzm/east/c96t_back.jpg
 	cull none
 	{
-		map textures/coop_c96trench/stuff2.jpg
+		map textures/hzm/east/c96t_back.jpg
 		rgbGen lightingSpherical
 	}
 }

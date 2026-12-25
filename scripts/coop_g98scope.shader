@@ -83,50 +83,50 @@ coop_g98scope_bayonet
 
 coop_g98scope_g98_bolt2
 {
-	qer_editorimage textures/coop_g98scope/bolt2.jpg
+	qer_editorimage textures/hzm/east/g98_sleeve.jpg
 	cull none
 	{
-		map textures/coop_g98scope/bolt2.jpg
+		map textures/hzm/east/g98_sleeve.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98scope_g98_bolt
 {
-	qer_editorimage textures/coop_g98scope/bolt.jpg
+	qer_editorimage textures/hzm/east/g98_bolt.jpg
 	cull none
 	{
-		map textures/coop_g98scope/bolt.jpg
+		map textures/hzm/east/g98_bolt.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98scope_g98_stuff
 {
-	qer_editorimage textures/coop_g98scope/stuff.jpg
+	qer_editorimage textures/hzm/east/g98_steel.jpg
 	cull none
 	{
-		map textures/coop_g98scope/stuff.jpg
+		map textures/hzm/east/g98_steel.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98scope_g98_body
 {
-	qer_editorimage textures/coop_g98scope/body.jpg
+	qer_editorimage textures/hzm/east/g98_body.jpg
 	cull none
 	{
-		map textures/coop_g98scope/body.jpg
+		map textures/hzm/east/g98_body.jpg
 		rgbGen lightingSpherical
 	}
 }
 
 coop_g98scope_g98_scope
 {
-	qer_editorimage textures/coop_g98scope/scope.jpg
+	qer_editorimage textures/hzm/east/g98_scope.jpg
 	cull none
 	{
-		map textures/coop_g98scope/scope.jpg
+		map textures/hzm/east/g98_scope.jpg
 		rgbGen lightingSpherical
 	}
 }
