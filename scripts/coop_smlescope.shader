@@ -233,18 +233,19 @@ coop_smlescope_p14_foley
 
 // [bug-14036] body.JPG in this folder is another gun's picture (one shared file name in the author's pack); the picture of
 // the same rifle with the grenade cup is laid out for this mesh. Drawn 1.8 times as bright, like the pack's other sheets.
+// [bug-14139] smle_stock.jpg is 3.6 times as bright as the first picture (a dark one falls apart in colour patches when compressed); half of it = 1.8
 coop_smlescope_SMLEbody
 {
 	qer_editorimage textures/coop_smlescope/body-grenade.jpg
 	cull none
 	{
-		map textures/hzm/east/smle_body.jpg
+		map textures/hzm/east/smle_stock.jpg
 		rgbGen lightingSpherical
 	}
 	{
 		map $whiteimage
-		blendFunc GL_DST_COLOR GL_ONE
-		rgbGen const 0.80 0.80 0.80
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen const 0.50 0.50 0.50
 	}
 }
 
