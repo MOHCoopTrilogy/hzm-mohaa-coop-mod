@@ -2749,7 +2749,7 @@ state DBNO_COLLAPSE
 
 	legs
 	{
-		coop_dbno_collapse : default
+		coop_dbno_fall : default
 	}
 
 	states
