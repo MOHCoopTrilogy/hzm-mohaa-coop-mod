@@ -5160,7 +5160,8 @@ state COOP_GETUP_OUT
 
 	states
 	{
-		COOP_GETUP_RAISE		: IS_NEW_WEAPONCLASS "mainhand" "rifle"
+		// NEW_WEAPON must be asked here too: without it the +NEW_WEAPON of the next state counts the same rifle as a second new one
+		COOP_GETUP_RAISE		: NEW_WEAPON IS_NEW_WEAPONCLASS "mainhand" "rifle"
 		STAND				: default
 	}
 }
