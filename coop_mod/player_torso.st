@@ -5048,7 +5048,7 @@ state COOP_SELFHEAL
 		coop_supine_aim		: COOP_SUPINE
 		coop_prone_aim			: POSITION_TYPE "prone"
 
-		coop_heal_self			: default
+		coop_selfheal			: default
 	}
 
 	states
