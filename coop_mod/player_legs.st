@@ -631,6 +631,7 @@ state CROUCH_IDLE
 		// fire while the player is under something they cannot stand up into.
 		PRONE_IDLE				: COOP_PRONE
 
+		CROUCH_SPRINT			: COOP_CROUCH_SPRINT HAS_VELOCITY !BLOCKED "2"
 		CROUCH_RUN_FORWARD		: RUN FORWARD HAS_VELOCITY !BLOCKED "2"
 		CROUCH_RUN_BACKWARD		: RUN BACKWARD HAS_VELOCITY !BLOCKED "2"
 		CROUCH_RUN_LEFT			: RUN STRAFE_LEFT HAS_VELOCITY !BLOCKED "2"
@@ -687,6 +688,7 @@ state CROUCH_WALK_FORWARD
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
+		CROUCH_SPRINT			: COOP_CROUCH_SPRINT HAS_VELOCITY !BLOCKED "2"
 
 		FALL_DUCKED				: FALLING
 
@@ -932,6 +934,7 @@ state CROUCH_RUN_FORWARD
 		// HZM coop [user 2026-08-24] prone must be reachable while MOVING too - only
 		// CROUCH_IDLE had this at first, so holding crouch while walking silently did nothing.
 		PRONE_IDLE				: COOP_PRONE
+		CROUCH_SPRINT			: COOP_CROUCH_SPRINT HAS_VELOCITY !BLOCKED "2"
 
 		FALL_DUCKED				: FALLING
 
@@ -954,6 +957,50 @@ state CROUCH_RUN_FORWARD
 		// restart if our weapon has changed
 		CROUCH_RUN_FORWARD	: +HAS_WEAPON
 		CROUCH_RUN_FORWARD	: -HAS_WEAPON
+	}
+}
+
+// HZM coop [crouch sprint 2026-12-25] already crouched, then sprint key + forward (Player::TickSprint, coop_crouchSprint). The
+// crouch hull stays and the stand-up rows are the crouch run's, so a low ceiling keeps him down. A slide is not this state.
+state CROUCH_SPRINT
+{
+	entrycommands
+	{
+		modheight "duck"
+		movementstealth "0.25"
+		moveposflags "crouching" "running"
+	}
+
+	legs
+	{
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
+		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "PIAT"
+		coop_crouchsprint_pistol : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		coop_crouchsprint_grenade : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		coop_crouchsprint_2h : default
+	}
+
+	states
+	{
+		CROUCH_RUN_FORWARD	: !COOP_CROUCH_SPRINT
+
+		COVER_WALL			: COOP_COVER !COOP_COVER_PEEK
+		COVER_LOW			: COOP_COVER_LOW
+		PRONE_IDLE			: COOP_PRONE
+
+		FALL_DUCKED			: FALLING
+
+		STAND				: JUMP CHECK_HEIGHT "stand"
+		STAND				: +CROUCH CHECK_HEIGHT "stand"
+		STAND				: VIEW_IN_WATER CHECK_HEIGHT "stand"
+
+		CROUCH_IDLE			: !HAS_VELOCITY
+		CROUCH_IDLE			: BLOCKED "2"
+
+		CROUCH_SPRINT		: +HAS_WEAPON
+		CROUCH_SPRINT		: -HAS_WEAPON
 	}
 }
 
@@ -1630,7 +1677,7 @@ state REVIVE_MEDIC
 
 	legs
 	{
-		coop_dbno_medic : default
+		coop_revive_kneel : default
 	}
 
 	states
@@ -2512,6 +2559,38 @@ state EMOTE_LOBBY_SELECT
 }
 
 
+// HZM coop [heal 2026-12-25] the helper gets up as the man he treated does. Forced by dbno.scr when the revive lands, and only
+// while his legs are still in REVIVE_MEDIC. Any move, jump, shot or aim leaves it through the normal blend.
+state REVIVE_MEDIC_UP
+{
+	entrycommands
+	{
+		moveposflags "standing"
+	}
+
+	legs
+	{
+		coop_revive_up : default
+	}
+
+	states
+	{
+		STAND : ANIMDONE_LEGS
+		STAND : FORWARD
+		STAND : BACKWARD
+		STAND : STRAFE_LEFT
+		STAND : STRAFE_RIGHT
+		STAND : +JUMP
+		STAND : +CROUCH
+		FALL : FALLING
+		STAND : ATTACK_PRIMARY_BUTTON
+		STAND : +ATTACK_SECONDARY_BUTTON
+		STAND : COOP_ADS
+		STAND : +HAS_WEAPON
+		STAND : -HAS_WEAPON
+	}
+}
+
 ////////////////////////////////////////////////////////////////
 //
 // HZM coop - SPRINT [212]
@@ -2533,12 +2612,23 @@ state SPRINT_FORWARD
 
 	legs
 	{
-		// [user 2026-08-18] "the thompson sprint should be used for all two handed weapons":
-		// one-handed classes keep the alert dash, everything else (rifle/smg/mg/heavy/items)
-		// runs the Omaha Thompson beach charge (coop_sprint_2h). Condition syntax copied
-		// verbatim from the STAND idle block - .st errors ERR_DROP the server at first spawn.
-		coop_sprint_forward : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
-		coop_sprint_forward : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		// HZM coop [sprint 2026-12-25] one sprint per weapon; replaces the shared Omaha charge [2026-08-18] for guns.
+		// The mine detectors (class grenade), binoculars, papers and empty hands keep the clip they had.
+		coop_sprint_forward : IS_WEAPON_ACTIVE "mainhand" "Minedetector"
+		coop_sprint_forward : IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat"
+		coop_sprint_mp44 : IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		coop_sprint_mp40 : IS_WEAPON_ACTIVE "mainhand" "MP40"
+		coop_sprint_shotgun : IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
+		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "PIAT"
+		coop_sprint_pistol : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		coop_sprint_grenade : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		coop_sprint_rifle : IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		coop_sprint_smg : IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		coop_sprint_mg : IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		coop_sprint_rifle : IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
 		coop_sprint_2h : default
 	}
 
@@ -2547,6 +2637,10 @@ state SPRINT_FORWARD
 		// exit the INSTANT sprint ends - checked before everything else. No ANIMDONE
 		// self-transition: alert_sprint.skc is a looping anim (re-entry is a stick hazard).
 		RUN_FORWARD : !COOP_SPRINTING
+
+		// the clip belongs to the weapon now: a change on the run picks the new one, as in RUN_FORWARD
+		SPRINT_FORWARD : +HAS_WEAPON
+		SPRINT_FORWARD : -HAS_WEAPON
 
 		FALL : FALLING
 
@@ -2655,7 +2749,7 @@ state DBNO_COLLAPSE
 
 	legs
 	{
-		coop_dbno_collapse : default
+		coop_dbno_fall : default
 	}
 
 	states
@@ -2664,6 +2758,12 @@ state DBNO_COLLAPSE
 	}
 }
 
+//[downed 2026-12-25] A DOWNED PLAYER ON HIS BACK AND ON HIS BELLY. COOP_DOWNED (coop_setdbno, dbno.scr) picks this set; the PvP
+// revive (mp_dbno.scr) does not set it and keeps DBNO_IDLE <-> DBNO_CRAWL as before.
+// Back: IDLE (writhes), AIM (pistol up: COOP_DOWNED_ARMED = fired, aimed or reloaded in the last 1.5 s), SCOOT (backward).
+// Forward or sideways: OVER -> DRAG, and he stays on his BELLY when he stops, so tapping the key does not roll him to and fro.
+// ROLLBACK when he goes backward or has to be on his back (COOP_DOWNED_ONBACK: he is being revived, or loads a revolver).
+// All of them keep moveposflags "crouching": that is what sets his speed and his height, and neither changes here.
 state DBNO_IDLE
 {
 	entrycommands
@@ -2678,12 +2778,158 @@ state DBNO_IDLE
 
 	states
 	{
+		DBNO_SCOOT : COOP_DOWNED BACKWARD HAS_VELOCITY
+		DBNO_SCOOT : COOP_DOWNED_ONBACK HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED FORWARD HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_LEFT HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_RIGHT HAS_VELOCITY
+		DBNO_AIM : COOP_DOWNED_ARMED
+
 		DBNO_CRAWL : FORWARD HAS_VELOCITY
 		DBNO_CRAWL : BACKWARD HAS_VELOCITY
 		DBNO_CRAWL : STRAFE_LEFT HAS_VELOCITY
 		DBNO_CRAWL : STRAFE_RIGHT HAS_VELOCITY
 
 		DBNO_IDLE : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_AIM
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_aim : default
+	}
+
+	states
+	{
+		DBNO_SCOOT : COOP_DOWNED BACKWARD HAS_VELOCITY
+		DBNO_SCOOT : COOP_DOWNED_ONBACK HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED FORWARD HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_LEFT HAS_VELOCITY
+		DBNO_OVER : COOP_DOWNED STRAFE_RIGHT HAS_VELOCITY
+		DBNO_IDLE : !COOP_DOWNED_ARMED
+
+		DBNO_AIM : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_OVER
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_over : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_ROLLBACK : ANIMDONE_LEGS COOP_DOWNED_ONBACK
+		DBNO_ROLLBACK : ANIMDONE_LEGS BACKWARD HAS_VELOCITY
+		DBNO_DRAG : ANIMDONE_LEGS HAS_VELOCITY
+		DBNO_BELLY : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_DRAG
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_drag : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_ROLLBACK : COOP_DOWNED_ONBACK
+		DBNO_ROLLBACK : BACKWARD HAS_VELOCITY
+		DBNO_BELLY : !HAS_VELOCITY
+
+		DBNO_DRAG : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_BELLY
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_belly : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_ROLLBACK : COOP_DOWNED_ONBACK
+		DBNO_ROLLBACK : BACKWARD HAS_VELOCITY
+		DBNO_DRAG : HAS_VELOCITY
+
+		DBNO_BELLY : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_ROLLBACK
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_rollback : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_SCOOT : ANIMDONE_LEGS BACKWARD HAS_VELOCITY
+		DBNO_AIM : ANIMDONE_LEGS COOP_DOWNED_ARMED
+		DBNO_IDLE : ANIMDONE_LEGS
+	}
+}
+
+state DBNO_SCOOT
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_scoot : default
+	}
+
+	states
+	{
+		DBNO_IDLE : !COOP_DOWNED
+		DBNO_AIM : !HAS_VELOCITY COOP_DOWNED_ARMED
+		DBNO_IDLE : !HAS_VELOCITY
+		DBNO_OVER : FORWARD !COOP_DOWNED_ONBACK
+		DBNO_OVER : STRAFE_LEFT !BACKWARD !COOP_DOWNED_ONBACK
+		DBNO_OVER : STRAFE_RIGHT !BACKWARD !COOP_DOWNED_ONBACK
+
+		DBNO_SCOOT : ANIMDONE_LEGS
 	}
 }
 
@@ -2717,6 +2963,24 @@ state DBNO_BLEEDOUT
 	legs
 	{
 		coop_dbno_bleedout : default
+	}
+
+	states
+	{
+	}
+}
+
+// [downed 2026-12-25] the end on his belly: he lies still, no way out but the respawn or a forced state (dbno.scr::dbno_slump)
+state DBNO_BELLY_LAST
+{
+	entrycommands
+	{
+		moveposflags "crouching"
+	}
+
+	legs
+	{
+		coop_dbno_belly : default
 	}
 
 	states
@@ -3372,49 +3636,56 @@ state LIMP_RIGHT
 	}
 }
 
-// [user 2026-08-10] SELF-REVIVE GET-UP. Two states so the rise is staged the way the retail
-// animations were authored: struggle up onto the knees and HOLD there while the medkit is being
-// applied, then rise to the feet only when it actually completes.
-state DBNO_GETUP_KNEES
+// HZM coop [getup 2026-12-25, user "Really just the single getting up used after DBNO if you can make the animation smooth
+// from being down/injured to getting up"] ONE movement from the injured pose (DBNO_IDLE) to the feet, for every co-op revive.
+// While he is being treated he stays in DBNO_IDLE: the old rise to the knees (0.2 s, then a hold) is gone, so a cancelled
+// channel has nothing to undo. Two states, one clip: DBNO_GETUP holds while he is on the ground, dbno.scr::dbno_getup moves
+// him to DBNO_GETUP_FREE once he is in the crouch, where moving / firing / aiming leaves the clip through a normal blend.
+// The same alias in both, so the clip runs on (Player::SetPartAnim returns early). Torso: COOP_GETUP, then the weapon raise.
+state DBNO_GETUP
 {
 	entrycommands
 	{
-		moveposflags "crouching"
+		moveposflags "standing"
 	}
 
 	legs
 	{
-		coop_dbno_floortoknees : default
+		coop_dbno_getup : default
 	}
 
 	states
 	{
-		DBNO_GETUP_HOLD : ANIMDONE_LEGS
+		STAND : ANIMDONE_LEGS
 	}
 }
 
-// Kneeling hold - loops for as long as the channel runs. The script forces the next state on
-// completion and forces DBNO_IDLE back if the player cancels or is knocked down again.
-state DBNO_GETUP_HOLD
+state DBNO_GETUP_FREE
 {
 	entrycommands
 	{
-		moveposflags "crouching"
+		moveposflags "standing"
 	}
 
 	legs
 	{
-		coop_dbno_kneesidle : default
+		coop_dbno_getup : default
 	}
 
 	states
 	{
-		DBNO_GETUP_HOLD : ANIMDONE_LEGS
+		STAND : ANIMDONE_LEGS
+		STAND : FORWARD HAS_VELOCITY
+		STAND : BACKWARD HAS_VELOCITY
+		STAND : STRAFE_LEFT HAS_VELOCITY
+		STAND : STRAFE_RIGHT HAS_VELOCITY
+		STAND : +JUMP
+		STAND : ATTACK_PRIMARY_BUTTON
+		STAND : COOP_ADS
 	}
 }
 
-// The actual rise. Exits to STAND on its own when the animation finishes, so the script does not
-// have to time it.
+// The multiplayer revive (coop_mod/mp_dbno.scr) only: from the ground straight to the feet with the stock clip.
 state DBNO_GETUP_STAND
 {
 	entrycommands
