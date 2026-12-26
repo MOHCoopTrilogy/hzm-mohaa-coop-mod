@@ -3641,7 +3641,7 @@ state LIMP_RIGHT
 // While he is being treated he stays in DBNO_IDLE: the old rise to the knees (0.2 s, then a hold) is gone, so a cancelled
 // channel has nothing to undo. Two states, one clip: DBNO_GETUP holds while he is on the ground, dbno.scr::dbno_getup moves
 // him to DBNO_GETUP_FREE once he is in the crouch, where moving / firing / aiming leaves the clip through a normal blend.
-// The same alias in both, so the clip runs on (Player::SetPartAnim returns early). Torso: COOP_GETUP / COOP_GETUP_FREE.
+// The same alias in both, so the clip runs on (Player::SetPartAnim returns early). Torso: COOP_GETUP, then the weapon raise.
 state DBNO_GETUP
 {
 	entrycommands
@@ -3660,7 +3660,6 @@ state DBNO_GETUP
 	}
 }
 
-// keep the exits the same as COOP_GETUP_FREE's in player_torso.st, so both halves leave in one frame
 state DBNO_GETUP_FREE
 {
 	entrycommands

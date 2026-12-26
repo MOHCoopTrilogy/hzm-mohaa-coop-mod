@@ -5090,9 +5090,9 @@ state COOP_MATEHEAL
 	}
 }
 
-// HZM coop [getup 2026-12-25] the upper body while a revived player gets up (legs DBNO_GETUP / DBNO_GETUP_FREE): action none, so
+// HZM coop [getup 2026-12-25] the upper body while a revived player gets up (legs DBNO_GETUP): action none, so
 // the whole body follows the clip. The weapons are given back 0.1 s into it (dbno.scr / medkit.scr, order untouched) and the
-// pending one waits here: no NEW_WEAPON row, so the raise plays when he is up and not over a man on his back. Entered only by
+// pending one waits here: no NEW_WEAPON row, so the raise plays once he is off the ground and not over a man on his back. Entered only by
 // dbno.scr::dbno_getup. ANIMDONE_LEGS ends it even if that thread is gone.
 state COOP_GETUP
 {
@@ -5122,38 +5122,8 @@ state COOP_GETUP
 	}
 }
 
-// keep the exits the same as DBNO_GETUP_FREE's in player_legs.st
-state COOP_GETUP_FREE
-{
-	movetype legs
-
-	camera behind
-
-	action
-	{
-		none				: default
-	}
-
-	states
-	{
-		KILLED				: KILLED
-
-		VEHICLE_START			: IS_USING_VEHICLE
-		TURRET_START			: IS_USING_TURRET
-		LADDER_IDLE_LEFT		: ON_LADDER
-
-		COOP_GETUP_OUT			: ANIMDONE_LEGS
-		COOP_GETUP_OUT			: FORWARD HAS_VELOCITY
-		COOP_GETUP_OUT			: BACKWARD HAS_VELOCITY
-		COOP_GETUP_OUT			: STRAFE_LEFT HAS_VELOCITY
-		COOP_GETUP_OUT			: STRAFE_RIGHT HAS_VELOCITY
-		COOP_GETUP_OUT			: +JUMP
-		COOP_GETUP_OUT			: ATTACK_PRIMARY_BUTTON
-		COOP_GETUP_OUT			: COOP_ADS
-	}
-}
-
-// after the get-up: a rifle is already in his hands, so it only comes up once instead of being taken from his back first
+// the end of the get-up (dbno.scr::dbno_getup, as soon as he can move): the weapon comes up while the legs finish their clip.
+// A rifle is already in his hands, so it only comes up once instead of being taken from his back first
 state COOP_GETUP_OUT
 {
 	movetype legs
