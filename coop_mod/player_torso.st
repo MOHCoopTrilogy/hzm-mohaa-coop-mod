@@ -5118,7 +5118,7 @@ state COOP_GETUP
 		TURRET_START			: IS_USING_TURRET
 		LADDER_IDLE_LEFT		: ON_LADDER
 
-		STAND				: ANIMDONE_LEGS
+		COOP_GETUP_OUT			: ANIMDONE_LEGS
 	}
 }
 
@@ -5142,14 +5142,50 @@ state COOP_GETUP_FREE
 		TURRET_START			: IS_USING_TURRET
 		LADDER_IDLE_LEFT		: ON_LADDER
 
-		STAND				: ANIMDONE_LEGS
-		STAND				: FORWARD HAS_VELOCITY
-		STAND				: BACKWARD HAS_VELOCITY
-		STAND				: STRAFE_LEFT HAS_VELOCITY
-		STAND				: STRAFE_RIGHT HAS_VELOCITY
-		STAND				: +JUMP
-		STAND				: ATTACK_PRIMARY_BUTTON
-		STAND				: COOP_ADS
+		COOP_GETUP_OUT			: ANIMDONE_LEGS
+		COOP_GETUP_OUT			: FORWARD HAS_VELOCITY
+		COOP_GETUP_OUT			: BACKWARD HAS_VELOCITY
+		COOP_GETUP_OUT			: STRAFE_LEFT HAS_VELOCITY
+		COOP_GETUP_OUT			: STRAFE_RIGHT HAS_VELOCITY
+		COOP_GETUP_OUT			: +JUMP
+		COOP_GETUP_OUT			: ATTACK_PRIMARY_BUTTON
+		COOP_GETUP_OUT			: COOP_ADS
+	}
+}
+
+// after the get-up: a rifle is already in his hands, so it only comes up once instead of being taken from his back first
+state COOP_GETUP_OUT
+{
+	movetype legs
+
+	states
+	{
+		COOP_GETUP_RAISE		: IS_NEW_WEAPONCLASS "mainhand" "rifle"
+		STAND				: default
+	}
+}
+
+state COOP_GETUP_RAISE
+{
+	movetype legs
+
+	entrycommands
+	{
+		exec coop_mod/weaponstate.scr "RAISE_WEAPON"
+		viewmodelanim pullout
+		correctweaponattachments
+	}
+
+	action
+	{
+		coop_getup_raise		: default
+	}
+
+	states
+	{
+		STAND				: KILLED
+		STAND				: ANIMDONE_TORSO
+		RAISE_ABORT			: +NEW_WEAPON
 	}
 }
 
