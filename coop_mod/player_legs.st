@@ -973,12 +973,14 @@ state CROUCH_SPRINT
 
 	legs
 	{
-		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
-		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
-		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
-		coop_crouchsprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "PIAT"
+		// rocket tubes and grenades: the crouched run they had, at crouched sprint speed (no approved clip yet)
+		bazooka_crouch_run_fwd : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		bazooka_crouch_run_fwd : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		bazooka_crouch_run_fwd : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
+		unarmed_crouch_run_fwd : IS_WEAPON_ACTIVE "mainhand" "PIAT"
 		coop_crouchsprint_pistol : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
-		coop_crouchsprint_grenade : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		steilhandgranate_crouch_run_fwd : IS_WEAPON_ACTIVE "mainhand" "Stielhandgranate"
+		grenade_crouch_run_fwd : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
 		coop_crouchsprint_2h : default
 	}
 
@@ -2613,18 +2615,18 @@ state SPRINT_FORWARD
 	legs
 	{
 		// HZM coop [sprint 2026-12-25] one sprint per weapon; replaces the shared Omaha charge [2026-08-18] for guns.
-		// The mine detectors (class grenade), binoculars, papers and empty hands keep the clip they had.
+		// The mine detectors (class grenade), binoculars, papers, grenades, rocket tubes and empty hands keep the clip they had.
 		coop_sprint_forward : IS_WEAPON_ACTIVE "mainhand" "Minedetector"
 		coop_sprint_forward : IS_WEAPON_ACTIVE "mainhand" "Minensuchgerat"
 		coop_sprint_mp44 : IS_WEAPON_ACTIVE "mainhand" "StG 44"
 		coop_sprint_mp40 : IS_WEAPON_ACTIVE "mainhand" "MP40"
 		coop_sprint_shotgun : IS_WEAPON_ACTIVE "mainhand" "Shotgun"
-		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
-		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
-		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
-		coop_sprint_bazooka : IS_WEAPON_ACTIVE "mainhand" "PIAT"
+		coop_sprint_2h : IS_WEAPON_ACTIVE "mainhand" "Bazooka"
+		coop_sprint_2h : IS_WEAPON_ACTIVE "mainhand" "Panzerschreck"
+		coop_sprint_2h : IS_WEAPON_ACTIVE "mainhand" "Panzerfaust"
+		coop_sprint_2h : IS_WEAPON_ACTIVE "mainhand" "PIAT"
 		coop_sprint_pistol : IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
-		coop_sprint_grenade : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
+		coop_sprint_forward : IS_WEAPONCLASS_ACTIVE "mainhand" "grenade"
 		coop_sprint_rifle : IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
 		coop_sprint_smg : IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
 		coop_sprint_mg : IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
