@@ -1,10 +1,12 @@
-# MOH Coop Trilogy — mod source (HZM Extended)
+# Medal of Honor Ultimate Assault — mod source (HZM Extended)
 
-This repository is the **mod source tree** for [MOH Coop Trilogy](https://github.com/MOHCoopTrilogy/releases): game scripts (`.scr`), configs, UI, sounds, and textures for cooperative play through all three *Medal of Honor: Allied Assault War Chest* campaigns (Allied Assault, Spearhead, Breakthrough) on OpenMOHAA.
+This repository is the **mod source tree** for [Medal of Honor Ultimate Assault](https://github.com/MOHCoopTrilogy/releases): game scripts (`.scr`), configs, UI, sounds, and textures for cooperative play through all three *Medal of Honor: Allied Assault War Chest* campaigns (Allied Assault, Spearhead, Breakthrough) on OpenMOHAA.
+
+Formerly MOH Coop Trilogy. Unofficial fan-made mod. Not affiliated with or endorsed by Electronic Arts.
 
 It is a fork of the original **[HaZardModding Coop Mod](https://github.com/HaZardModding/hzm-mohaa-coop-mod)** by chrissstrahl / HaZardModding — all coop-framework credit belongs there. Development happens on the `coop-wip` branch; large binary assets (HD packs, built pk3s) are intentionally not tracked here and ship via Releases instead.
 
-**Just want to play?** Don't clone this — get the installer from the [MOH Coop Trilogy releases page](https://github.com/MOHCoopTrilogy/releases). It bundles this mod, the engine, and all HD content, and auto-updates at launch.
+**Just want to play?** Don't clone this — get the installer from the [Medal of Honor Ultimate Assault releases page](https://github.com/MOHCoopTrilogy/releases). It bundles this mod, the engine, and all HD content, and auto-updates at launch.
 
 ## Related repos
 
