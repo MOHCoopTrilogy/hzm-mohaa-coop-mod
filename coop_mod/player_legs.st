@@ -3056,8 +3056,59 @@ state COVER_WALL
 	legs
 	{
 		// [cover v3] the hold faces the OPEN side: the AI cornering set has both hands-free holds
-		coop_cover_wall_r	: COOP_COVER_OPENRIGHT
-		coop_cover_wall		: default
+		// [bug-14775] a hold for every class (the rifle clip used to stand for all of them)
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Shotgun (Double Barrel)"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "Shotgun (Double Barrel)"
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Gewehrgranate"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "Gewehrgranate"
+		zzz_wall_heavy_r	: COOP_COVER_OPENRIGHT IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
+		zzz_wall_heavy	: IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
+		zzz_wall_mglow_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Portable MG42"
+		zzz_wall_mglow	: IS_WEAPON_ACTIVE "mainhand" "Portable MG42"
+		zzz_wall_mglow_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "MG42"
+		zzz_wall_mglow	: IS_WEAPON_ACTIVE "mainhand" "MG42"
+		zzz_wall_cal30_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "M1919 30cal"
+		zzz_wall_cal30	: IS_WEAPON_ACTIVE "mainhand" "M1919 30cal"
+		zzz_wall_smg_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Thompson (M3 Grease Gun)"
+		zzz_wall_smg	: IS_WEAPON_ACTIVE "mainhand" "Thompson (M3 Grease Gun)"
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "M1 Garand (Pacific)"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "M1 Garand (Pacific)"
+		zzz_wall_garand_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
+		zzz_wall_garand	: IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Thompson"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Thompson"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "MP28"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "MP28"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		zzz_wall_thompson_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
+		zzz_wall_mg_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		zzz_wall_mg	: IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		zzz_wall_mg_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "StG44 Scoped"
+		zzz_wall_mg	: IS_WEAPON_ACTIVE "mainhand" "StG44 Scoped"
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "FG 42"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "FG 42"
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPON_ACTIVE "mainhand" "FG 42 Irons"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "FG 42 Irons"
+		zzz_wall_bar_r	: COOP_COVER_OPENRIGHT IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		zzz_wall_bar	: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		zzz_wall_smg_r	: COOP_COVER_OPENRIGHT IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		zzz_wall_smg	: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		zzz_wall_rifle_r	: COOP_COVER_OPENRIGHT IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		zzz_wall_rifle	: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		zzz_wall_pistol_r	: COOP_COVER_OPENRIGHT IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		zzz_wall_pistol	: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		zzz_wall_empty_r	: COOP_COVER_OPENRIGHT
+		zzz_wall_empty	: default
 	}
 
 	states
@@ -3365,7 +3416,32 @@ state COVER_LOW_PEEK
 
 	legs
 	{
-		coop_cover_wall : default
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "Shotgun"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "Shotgun (Double Barrel)"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "Gewehrgranate"
+		zzz_wall_heavy	: IS_WEAPONCLASS_ACTIVE "mainhand" "heavy"
+		zzz_wall_mglow	: IS_WEAPON_ACTIVE "mainhand" "Portable MG42"
+		zzz_wall_mglow	: IS_WEAPON_ACTIVE "mainhand" "MG42"
+		zzz_wall_cal30	: IS_WEAPON_ACTIVE "mainhand" "M1919 30cal"
+		zzz_wall_smg	: IS_WEAPON_ACTIVE "mainhand" "Thompson (M3 Grease Gun)"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "M1 Garand (Pacific)"
+		zzz_wall_garand	: IS_WEAPON_ACTIVE "mainhand" "M1 Garand"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Thompson"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Thompson 50rd"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "PPSH SMG"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Sten Mark II"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "MP28"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "Type 100 SMG"
+		zzz_wall_thompson	: IS_WEAPON_ACTIVE "mainhand" "MP40 (MP18)"
+		zzz_wall_mg	: IS_WEAPON_ACTIVE "mainhand" "StG 44"
+		zzz_wall_mg	: IS_WEAPON_ACTIVE "mainhand" "StG44 Scoped"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "FG 42"
+		zzz_wall_rifle	: IS_WEAPON_ACTIVE "mainhand" "FG 42 Irons"
+		zzz_wall_bar	: IS_WEAPONCLASS_ACTIVE "mainhand" "mg"
+		zzz_wall_smg	: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		zzz_wall_rifle	: IS_WEAPONCLASS_ACTIVE "mainhand" "rifle"
+		zzz_wall_pistol	: IS_WEAPONCLASS_ACTIVE "mainhand" "pistol"
+		zzz_wall_empty	: default
 	}
 
 	states
