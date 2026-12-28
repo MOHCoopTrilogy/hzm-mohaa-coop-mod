@@ -3056,6 +3056,9 @@ state COVER_WALL
 	legs
 	{
 		// [cover v3] the hold faces the OPEN side: the AI cornering set has both hands-free holds
+		// [bug-14775] submachine guns: the rifle clip put the Thompson straight up with the left forearm across the face
+		coop_cover_wall_smg_r	: COOP_COVER_OPENRIGHT IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
+		coop_cover_wall_smg	: IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
 		coop_cover_wall_r	: COOP_COVER_OPENRIGHT
 		coop_cover_wall		: default
 	}
@@ -3365,6 +3368,7 @@ state COVER_LOW_PEEK
 
 	legs
 	{
+		coop_cover_wall_smg : IS_WEAPONCLASS_ACTIVE "mainhand" "smg"
 		coop_cover_wall : default
 	}
 
