@@ -7,8 +7,9 @@
 //
 // The card is DRAWN by cgame (code/cgame/cg_coopdebrief.c): an animated service-record sheet, the XP bar filling
 // through every rank crossed (flash, insignia swap, ping, PROMOTED stamp), the category tally typed in line by line,
-// then one card per new unlock with its picture. Skippable on the client (USE / JUMP), and never on the server's
-// clock: xp.scr::xp_summary still holds coop_xpSummaryTime and the map change follows it whatever the client shows.
+// then one card per new unlock with its picture. Skippable on the client (USE / JUMP). xp.scr::xp_summary holds the map
+// for coop_xpSummaryTime (or what the longest sequence needs) whatever the client shows - and since bug-15106 a player who
+// turns the challenge pages himself is waited for, see THE WAIT below.
 //
 // WIRE: per-player `iprint` lines (reliable server commands, same channel and same colour-byte guard as the event
 // feed's ~f tags), each   ~d<op>~<fields joined by "|">   - sent in ONE frame by db2_send, then ~dG~ starts it:
@@ -17,16 +18,35 @@
 //   ~dT~label|xp                                                 a tally line (kills, valor ...), only non-zero ones
 //   ~dU~kind|picture shader|name|what it is                      one unlock card, in the order they were earned
 //   ~dM~n                                                        "+n more" (cards past the cap of 6)
+//   ~dN~n                                                        challenges completed on this map
+//   ~dC~title|description                                        one line of the CHALLENGES COMPLETED sheet, all of them
+//   ~dW~hold|limit                                               this server takes "Continue": seconds it holds the map for
+//                                                                everybody, seconds a reader can add
 //   ~dG~                                                         go
+//   ~dS~own|ready|players|left                                   after go: own state as heard here (0, 1 turning pages,
+//                                                                2 Continue), players ready, players, seconds left (0 = the
+//                                                                usual time still runs)
 // Text: no "|", no "~", no double quote (db2_clean). A client advertises the cgame in its userinfo
 // (cg_hzmDebrief 1); any other client keeps the old script card (xp.scr::xp_summary_card, slots 62-73 / 127-134).
 // coop_debrief2 0 on the server forces the old card for everybody.
+//
+// THE WAIT [bug-15106, user 2026-12-28: the server waits while someone is reading, until everyone has pressed ready or 60
+// seconds have passed, so one player cannot hold the squad forever]. cgame sends the client command `coopdebrief <n>`
+// (game.dll puts it into self.coop_dbInput): 1 = this player turns the challenge pages himself, 2 = he pressed Continue on
+// the finished sheet (the Use key, the lobby's ready key; before that sheet the same key still skips, which is why the
+// lobby's input bridge cannot tell the two apart here). db2_gate reads it, readygate.scr::coop_readyGateTally counts.
+//   everybody ready            the map changes at once
+//   usual time over            it changes unless somebody turns pages and has not pressed Continue; then it waits for him,
+//                              coop_debriefWait seconds at most (autoexec.cfg, 60; 0 = never)
+// A player who touches nothing, an older cgame (it ignores ~dW~ and sends nothing) and a dedicated server with nobody at the
+// keys keep the usual time to the second.
 //
 // The per-map reveal list (player.flags coop_mapRevealList, "token^name" entries joined by "~", stamped with the map
 // name like coop_mapUnlockList) is fed by challenges.scr::chal_add_unlock (every reward token, rank grants included)
 // and feed.scr::feed_mapList (medals, challenges, prestige stars).
 //
-// COOP ONLY: called from xp.scr / challenges.scr / feed.scr coop paths; MP never reaches it. No wait anywhere.
+// COOP ONLY: called from xp.scr / challenges.scr / feed.scr coop paths; MP never reaches it. The only waits are the
+// waitframes of db2_send between batches of challenge lines.
 //=========================================================================
 
 //=========================================================================
@@ -261,7 +281,8 @@ db2_send local.p:{
 		}
 	}
 
-	// this map's completed challenges: the Service Record's own title and description (chal_def), up to two pages
+	// this map's completed challenges: the Service Record's own title and description (chal_def), every one of them
+	// (120 = what cgame keeps). A frame's pause after every six: a long list is a lot of script work and of lines
 	local.cl = ""
 	if( local.p.flags["coop_mapChalStamp"] == level.coop_mapname ){ local.cl = local.p.flags["coop_mapChalList"] }
 	if( local.cl == NIL ){ local.cl = "" }
@@ -276,11 +297,13 @@ db2_send local.p:{
 			if( local.field != "" ){
 				local.ci = int( local.field )
 				local.nch++
-				if( local.nchSent < 12 ){
+				if( local.nchSent < 120 ){
 					local.ct = waitthread db2_clean level.coop_chal_title[local.ci]
 					local.cd = waitthread db2_clean level.coop_chal_desc[local.ci]
 					local.chalLine[local.nchSent] = ( local.ct + "|" + local.cd )
 					local.nchSent++
+					if( ( local.nchSent % 6 ) == 0 ){ waitframe }
+					if( local.p == NULL ){ end }
 				}
 			}
 			local.field = ""
@@ -300,7 +323,7 @@ db2_send local.p:{
 		if( local.done == 1 ){
 			if( local.field != "" ){
 				local.nch++
-				if( local.nchSent < 12 ){
+				if( local.nchSent < 120 ){
 					if( local.field == "b" ){
 						local.chalLine[local.nchSent] = "Mentioned in Dispatches|Every Daily Order you could do today, done"
 					} else {
@@ -321,6 +344,8 @@ db2_send local.p:{
 		local.p iprint ( "~dN~" + local.nch ) 0
 		for( local.i = 0; local.i < local.nchSent; local.i++ ){
 			local.p iprint ( "~dC~" + local.chalLine[local.i] ) 0
+			if( ( local.i % 12 ) == 11 ){ waitframe }
+			if( local.p == NULL ){ end }
 		}
 	}
 
@@ -361,7 +386,6 @@ db2_send local.p:{
 		}
 	}
 	if( local.extra > 0 ){ local.p iprint ( "~dM~" + local.extra ) 0 }
-	local.p iprint "~dG~" 0
 
 	// how long this player's sequence runs (cg_coopdebrief.c timings): xp.scr::xp_summary holds the map at least that
 	// long, capped there at 50 s. In 0.65 s, the bar 2.5 / 4.5 / 6.5 s (no / one / several promotions), the tally
@@ -377,13 +401,91 @@ db2_send local.p:{
 	}
 	local.nc = local.n
 	if( local.extra > 0 ){ local.nc++ }
+	// (the time covers two pages: more of them share it, cgame shortens its holds, and a player who wants to read turns the
+	// pages himself - so the usual time does not grow with the list)
 	// challenge pages: 0.42 s in, 0.35 s a line, 2 s + 1.5 s a line hold (DB_ChalHold, bug-13529), 0.32 s out (6 lines a page)
 	local.chS = 0
-	if( local.nchSent > 0 ){
-		local.chS = ( local.nchSent * 1.85 ) + 2.75
-		if( local.nchSent > 6 ){ local.chS = local.chS + 2.75 }
+	local.nchT = local.nchSent
+	if( local.nchT > 12 ){ local.nchT = 12 }
+	if( local.nchT > 0 ){
+		local.chS = ( local.nchT * 1.85 ) + 2.75
+		if( local.nchT > 6 ){ local.chS = local.chS + 2.75 }
 	}
 	local.need = 0.65 + local.bar + ( local.nt * 0.3 ) + 1 + local.chS + ( local.nc * 3 ) + 4
 	if( level.coop_db2Need == NIL || level.coop_db2Need < local.need ){ level.coop_db2Need = local.need }
+
+	// the hold this need comes to (xp.scr::xp_summary: at least coop_xpSummaryTime, capped at 50), then go
+	local.hold = local.need
+	if( local.hold > 50 ){ local.hold = 50 }
+	if( level.coop_db2Hold != NIL && local.hold < level.coop_db2Hold ){ local.hold = level.coop_db2Hold }
+	local.p.coop_dbInput = 0
+	local.p.flags["coop_dbRead"] = 0
+	local.p.flags["coop_gateReady"] = 0
+	local.p.flags["coop_dbStat"] = ""
+	local.p.flags["coop_dbSent"] = 1
+	local.lim = waitthread db2_limit
+	local.p iprint ( "~dW~" + int( local.hold ) + "|" + local.lim ) 0
+	local.p iprint "~dG~" 0
 	println ( "^~^~^ DB2 sent cl=" + local.p.entnum + " rank " + local.rank0 + "->" + local.rank1 + " xp " + local.from + "->" + local.total + " chal " + local.nch + " cards " + local.n + " more " + local.extra + " need " + local.need )
+}end
+
+//=========================================================================
+// db2_limit - seconds the map change waits for players who are still turning pages: coop_debriefWait, 60 when unset
+//=========================================================================
+db2_limit:{
+	local.v = getcvar "coop_debriefWait"
+	if( local.v == "" ){ local.v = 60 }
+	local.v = int( local.v )
+	if( local.v < 0 ){ local.v = 0 }
+	end local.v
+}end
+
+//=========================================================================
+// db2_gate <left> - one look at the squad (xp.scr::xp_summary, four times a second while the debrief is up).
+//   level.coop_db2Go       1 = everybody pressed Continue
+//   level.coop_db2Readers  players turning pages who have not pressed it
+// left = seconds until the wait for readers ends, 0 while the usual time still runs. Tells every client its state when
+// something changed.
+//=========================================================================
+db2_gate local.left:{
+	local.readers = 0
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.flags["coop_dbSent"] != 1 ){ continue }
+		local.inp = local.p.coop_dbInput
+		if( local.inp == 1 && local.p.flags["coop_dbRead"] != 1 ){
+			local.p.flags["coop_dbRead"] = 1
+			println ( "^~^~^ DB2 gate cl=" + local.p.entnum + " turns pages t=" + level.time )
+		}
+		if( local.inp == 2 && local.p.flags["coop_gateReady"] != 1 ){
+			local.p.flags["coop_gateReady"] = 1
+			println ( "^~^~^ DB2 gate cl=" + local.p.entnum + " continue t=" + level.time )
+		}
+		if( local.p.flags["coop_dbRead"] == 1 && local.p.flags["coop_gateReady"] != 1 ){ local.readers++ }
+	}
+	level.coop_db2Readers = local.readers
+
+	waitthread coop_mod/readygate.scr::coop_readyGateTally
+	local.n = level.coop_gateN
+	local.r = level.coop_gateR
+	// 4 s: the awards and saves of the mission end are through by then
+	if( local.n >= 1 && local.r >= local.n && ( level.time - level.coop_db2T0 ) >= 4 ){ level.coop_db2Go = 1 }
+
+	local.wt = 0
+	if( local.left > 0 ){ local.wt = 1 }
+	for( local.i = 1; local.i <= $player.size; local.i++ ){
+		local.p = $player[local.i]
+		if( local.p == NULL ){ continue }
+		if( local.p.flags["coop_dbSent"] != 1 ){ continue }
+		local.own = 0
+		if( local.p.flags["coop_dbRead"] == 1 ){ local.own = 1 }
+		if( local.p.flags["coop_gateReady"] == 1 ){ local.own = 2 }
+		local.st = ( local.own + "|" + local.r + "|" + local.n )
+		local.key = ( local.st + "|" + local.wt )
+		if( local.own == 0 && local.r == 0 && local.wt == 0 ){ continue }	// nothing to tell yet
+		if( local.p.flags["coop_dbStat"] == local.key ){ continue }
+		local.p.flags["coop_dbStat"] = local.key
+		local.p iprint ( "~dS~" + local.st + "|" + int( local.left ) ) 0
+	}
 }end
