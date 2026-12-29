@@ -113,3 +113,18 @@ textures/hud/coop_surrender_icon
 		rgbGen identity
 	}
 }
+// [bug-15099] the officer eagle as a compass bar mark (cg_drawtools.cpp CG_CompassBarOfficersDraw): the art of
+// coop_officer_icon made for 13-70 px (dark rim, lifted gold; docs/tools/gen_officer_bar_icon.py). Mipmaps stay on - it is
+// drawn far below its size - and colour / alpha come from R_SetColor (the fade).
+textures/hud/coop_officer_bar
+{
+	surfaceparm nolightmap
+	nopicmip
+	cull none
+	{
+		clampmap textures/hud/coop_officer_bar.tga
+		blendFunc blend
+		rgbGen global
+		alphaGen global
+	}
+}
