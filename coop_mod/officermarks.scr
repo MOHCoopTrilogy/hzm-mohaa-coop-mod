@@ -1,0 +1,200 @@
+//=========================================================================
+// officermarks.scr - HZM coop: a spotted officer's eagle on every player's compass bar   [bug-15099, owner 2026-12-28]
+//=========================================================================
+// "lets add the officers eagle on the compass if he is spotted by a player" / "it should disappear after some time if we
+// lose sight of him". Any player who really sees a living officer puts his eagle on EVERY player's bar. It follows him
+// while anybody sees him, then stays at the last seen spot, fades and goes. Seen again = back at once, dead = gone.
+// Nothing is sent before a player has seen him. Display only: no AI, alarm or disguise state is read or written, and
+// level.coop_officer_lastseen / _contact are the OFFICER's sight of the players, never used here.
+//   thread coop_mod/officermarks.scr::watch <actor>     once per officer, where he gets his overhead eagle
+// Wire (the objmarks.scr / squadcmd.scr one): coop_offMarks "ent:state:x:y:z,..." ints, "-" = none. state 100 = seen now,
+// 99 = last seen spot, 98..1 = the same, fading. Sent when it changes and every 4 s regardless (stufftext is lossy, T8).
+// Drawn by cg_drawtools.cpp CG_CompassBarOfficers*; an exe without it ignores the cvar.
+// coop_officerMarkOn 0 (server) = never publish.
+//=========================================================================
+
+// ALL THE NUMBERS. A map may set level.coop_ofmHold before its officer spawns.
+values:{
+	if( level.coop_ofmHold == NIL ){ level.coop_ofmHold = 10.0 }	// seconds the mark outlives the last sight of him, fade included
+	level.coop_ofmFade  = 2.0	// the last seconds of the hold fade out
+	level.coop_ofmTick  = 0.25	// seconds between two sight checks
+	level.coop_ofmRange = 6000	// farthest sight, units
+	level.coop_ofmFog   = 0.828	// share of the fog distance a man can still be made out at: the engine's own number for AI sight
+	level.coop_ofmTanH  = 1.0	// half the picture's width, as a tangent: 45 degrees to each side (a 16:9 screen shows 48)
+	level.coop_ofmTanV  = 0.6	// half its height: 31 degrees up and down (the screen shows 32)
+	level.coop_ofmBlind = 0.7	// a downed player counts until this share of his bleed-out is gone (the screen is dark by then)
+}end
+
+watch local.o:{
+	if( getcvar( "coop_officerMarkOn" ) == "0" ){ end }
+	if( local.o == NIL || local.o == NULL ){ end }
+	waitthread values
+	if( level.coop_ofmN == NIL ){ level.coop_ofmN = 0 }
+	level.coop_ofmN++
+	local.i = level.coop_ofmN
+	level.coop_ofmE[local.i] = local.o
+	level.coop_ofmId[local.i] = local.o.entnum
+	level.coop_ofmLive[local.i] = 1
+	level.coop_ofmSt[local.i] = 0
+	level.coop_ofmSeen[local.i] = 0
+	level.coop_ofmPos[local.i] = local.o.origin
+	level.coop_ofmPosT[local.i] = 0
+	thread fell local.i
+	if( level.coop_ofmRun != 1 ){ thread loop }
+}end
+
+// his death takes the eagle off every bar in the same frame, not at the next check
+fell local.i:{
+	local.o = level.coop_ofmE[local.i]
+	local.o waittill death
+	if( level.coop_ofmLive[local.i] != 1 ){ end }
+	waitthread over local.i
+	waitthread publish 0
+}end
+
+over local.i:{
+	level.coop_ofmLive[local.i] = 0
+	println( "^~^~^ OFFMARK ent " + level.coop_ofmId[local.i] + " over, state was " + level.coop_ofmSt[local.i] + " t " + level.time )
+	level.coop_ofmSt[local.i] = 0
+}end
+
+loop:{
+	level.coop_ofmRun = 1
+	local.force = 0
+	local.rest = 0
+	while( 1 ){
+		local.live = 0
+		local.lim = $world.farplane
+		if( local.lim == NIL || local.lim <= 0 ){ local.lim = level.coop_ofmRange } else { local.lim = local.lim * level.coop_ofmFog }
+		if( local.lim > level.coop_ofmRange ){ local.lim = level.coop_ofmRange }
+		for( local.i = 1; local.i <= level.coop_ofmN; local.i++ ){
+			if( level.coop_ofmLive[local.i] != 1 ){ continue }
+			waitthread update local.i local.lim
+			if( level.coop_ofmLive[local.i] != 1 ){ continue }
+			local.live++
+		}
+		local.all = 0
+		if( level.time >= local.force ){ local.all = 1 ; local.force = level.time + 4 }
+		waitthread publish local.all
+		// every officer is dead: the empty list goes out twice more, then the loop rests until the next officer
+		if( local.live == 0 ){
+			if( local.all == 1 ){ local.rest++ }
+			if( local.rest >= 3 ){ level.coop_ofmRun = 0 ; end }
+		} else {
+			local.rest = 0
+		}
+		wait level.coop_ofmTick
+	}
+}end
+
+// the list to every player who does not have it yet; local.all = 1 to everybody
+publish local.all:{
+	local.n = 0
+	local.s = ""
+	for( local.i = 1; local.i <= level.coop_ofmN && local.n < 8; local.i++ ){
+		if( level.coop_ofmLive[local.i] != 1 || level.coop_ofmSt[local.i] == 0 ){ continue }
+		local.q = level.coop_ofmPos[local.i]
+		if( local.n > 0 ){ local.s = local.s + "," }
+		local.s = local.s + level.coop_ofmId[local.i] + ":" + level.coop_ofmSt[local.i] + ":" + int( local.q[0] ) + ":" + int( local.q[1] ) + ":" + int( local.q[2] )
+		local.n++
+	}
+	if( local.n == 0 ){ local.s = "-" }
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.p = $player[local.k]
+		if( local.p == NULL ){ continue }
+		if( local.all == 1 || local.p.flags["coop_ofmS"] != local.s ){
+			local.p.flags["coop_ofmS"] = local.s
+			local.p stufftext ( "set coop_offMarks " + local.s )
+		}
+	}
+}end
+
+// one officer, one check: his state and published spot
+update local.i local.lim:{
+	local.o = level.coop_ofmE[local.i]
+	local.id = level.coop_ofmId[local.i]
+	local.ok = 0
+	if( local.o != NIL && local.o != NULL ){
+		if( isAlive local.o ){ if( local.o.team == "german" ){ local.ok = 1 } }	// a recruited one is ours: no eagle
+	}
+	if( local.ok == 0 ){
+		waitthread over local.i
+		end
+	}
+	local.by = waitthread seenBy local.o local.lim
+	local.was = level.coop_ofmSt[local.i]
+	if( local.by != 0 ){
+		level.coop_ofmSeen[local.i] = level.time
+		level.coop_ofmSt[local.i] = 100
+		// his place goes out when it is news: at once on a new sighting, else after 32 units and at most twice a second.
+		// A player who has him in his own picture draws him from there and never waits for this
+		local.now = local.o.origin
+		local.age = level.time - level.coop_ofmPosT[local.i]
+		if( local.was != 100 || ( local.age >= 0.5 && ( vector_length ( local.now - level.coop_ofmPos[local.i] ) ) >= 32 ) ){
+			level.coop_ofmPos[local.i] = local.now
+			level.coop_ofmPosT[local.i] = level.time
+		}
+		level.coop_ofmLast[local.i] = local.now
+		if( local.was != 100 ){ println( "^~^~^ OFFMARK ent " + local.id + " seen by player ent " + local.by + " at " + local.now + " t " + level.time ) }
+		end
+	}
+	if( local.was == 0 ){ end }
+	if( local.was == 100 ){
+		level.coop_ofmPos[local.i] = level.coop_ofmLast[local.i]
+		println( "^~^~^ OFFMARK ent " + local.id + " out of sight, last at " + level.coop_ofmLast[local.i] + " t " + level.time )
+	}
+	local.left = level.coop_ofmHold - ( level.time - level.coop_ofmSeen[local.i] )
+	if( local.left <= 0 ){
+		level.coop_ofmSt[local.i] = 0
+		println( "^~^~^ OFFMARK ent " + local.id + " gone, unseen for " + ( level.time - level.coop_ofmSeen[local.i] ) + " s" )
+		end
+	}
+	local.st = 99
+	if( local.left < level.coop_ofmFade ){
+		local.st = int( 99.0 * local.left / level.coop_ofmFade )
+		if( local.st < 1 ){ local.st = 1 }
+	}
+	level.coop_ofmSt[local.i] = local.st
+}end
+
+// the entity number + 1 of the first player who sees him, 0 = nobody. The cheap tests come first; only a player who looks
+// his way from near enough costs a trace (2 at the most). [bug-14111] real eye heights, the boat camera, solid things only
+// (mask 1: walls and closed doors hide him, men and invisible clips do not)
+seenBy local.o local.lim:{
+	if( local.o.flags["coop_smokeHold"] == 1 ){ end 0 }	// hidden in his own smoke screen
+	local.base = local.o.origin
+	local.head = NIL
+	for( local.k = 1; local.k <= $player.size; local.k++ ){
+		local.p = $player[local.k]
+		if( local.p == NULL || local.p == NIL ){ continue }
+		if( !isAlive local.p || local.p.dmteam == "spectator" || local.p.flags["coop_isActive"] != 1 ){ continue }
+		if( local.p.flags["coop_dbno_active"] == 1 ){
+			local.bt = local.p.flags["coop_dbno_timer_actual"]
+			local.be = local.p.flags["coop_dbno_elapsed"]
+			if( local.bt != NIL && local.be != NIL ){ if( local.be >= ( local.bt * level.coop_ofmBlind ) ){ continue } }
+		}
+		local.eye = local.p.origin + ( 0 0 82 )
+		local.pos = local.p getposition
+		if( local.pos == "crouching" ){ local.eye = local.p.origin + ( 0 0 48 ) }
+		if( local.pos == "prone" ){ local.eye = local.p.origin + ( 0 0 16 ) }
+		local.ang = local.p.viewangles
+		if( local.p.inBoatCamera == 1 && local.p.boatCamera != NIL && local.p.boatCamera != NULL ){
+			local.eye = local.p.boatCamera.origin
+			local.ang = local.p.boatCamera.angles
+		}
+		local.d = ( local.base + ( 0 0 60 ) ) - local.eye
+		if( ( vector_length local.d ) > local.lim ){ continue }
+		local.x = vector_dot local.d ( angles_toforward local.ang )
+		if( local.x <= 0 ){ continue }
+		if( ( abs( vector_dot local.d ( angles_toleft local.ang ) ) ) > ( local.x * level.coop_ofmTanH ) ){ continue }
+		if( ( abs( vector_dot local.d ( angles_toup local.ang ) ) ) > ( local.x * level.coop_ofmTanV ) ){ continue }
+		if( local.head == NIL ){
+			local.head = local.o gettagposition "Bip01 Head"
+			local.mid = local.base + ( vector_scale ( local.head - local.base ) 0.6 )
+		}
+		if( ( sighttrace local.eye local.head 1 ) == 1 || ( sighttrace local.eye local.mid 1 ) == 1 ){
+			local.r = local.p.entnum + 1
+			end local.r
+		}
+	}
+}end 0
